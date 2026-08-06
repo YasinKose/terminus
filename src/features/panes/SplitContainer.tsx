@@ -2,11 +2,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { PaneNode, SplitContainer as SplitNode } from "./model";
 import { MIN_PANE_SIZE_PX } from "./constants";
 import { PaneDivider } from "./PaneDivider";
-import { normalizeSizes, resizeSplit } from "./tree";
+import { findNode, normalizeSizes, resizeSplit } from "./tree";
 
 export type SplitContainerProps = {
   node: SplitNode;
   root: PaneNode;
+  focusedLeafId?: string | null;
   renderChild: (child: PaneNode) => React.ReactNode;
   onTreeChange: (next: PaneNode) => void;
 };
@@ -34,6 +35,7 @@ function clampPair(
 export function SplitContainerView({
   node,
   root,
+  focusedLeafId,
   renderChild,
   onTreeChange,
 }: SplitContainerProps) {
@@ -150,29 +152,37 @@ export function SplitContainerView({
           : "flex h-full min-h-0 w-full min-w-0 flex-col"
       }
     >
-      {node.children.map((child, index) => (
-        <div key={child.id} className="contents">
-          <div
-            data-testid={`pane-region-${child.id}`}
-            className="min-h-0 min-w-0 overflow-hidden"
-            style={{
-              flexGrow: sizes[index] ?? 0,
-              flexShrink: 1,
-              flexBasis: 0,
-            }}
-          >
-            {renderChild(child)}
+      {node.children.map((child, index) => {
+        const hiddenByFocus =
+          Boolean(focusedLeafId) && findNode(child, focusedLeafId!) === null;
+        return (
+          <div key={child.id} className="contents">
+            <div
+              data-testid={`pane-region-${child.id}`}
+              className={
+                hiddenByFocus
+                  ? "hidden min-h-0 min-w-0 overflow-hidden"
+                  : "min-h-0 min-w-0 overflow-hidden"
+              }
+              style={{
+                flexGrow: sizes[index] ?? 0,
+                flexShrink: 1,
+                flexBasis: 0,
+              }}
+            >
+              {renderChild(child)}
+            </div>
+            {index < node.children.length - 1 && !focusedLeafId ? (
+              <PaneDivider
+                direction={node.direction}
+                splitId={node.id}
+                index={index}
+                onPointerDown={(e) => handlePointerDown(index, e)}
+              />
+            ) : null}
           </div>
-          {index < node.children.length - 1 ? (
-            <PaneDivider
-              direction={node.direction}
-              splitId={node.id}
-              index={index}
-              onPointerDown={(e) => handlePointerDown(index, e)}
-            />
-          ) : null}
-        </div>
-      ))}
+        );
+      })}
       {dragging ? (
         <div
           data-testid={`pane-drag-overlay-${node.id}`}

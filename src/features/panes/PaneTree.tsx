@@ -29,7 +29,12 @@ import type { PaneNode, TerminalLeaf } from "./model";
 import { createTerminalLeaf } from "./model";
 import { usePaneDragStore } from "./paneDragStore";
 import { SplitContainerView } from "./SplitContainer";
-import { renameTerminal, setTerminalProfile, splitPane } from "./tree";
+import {
+  findNode,
+  renameTerminal,
+  setTerminalProfile,
+  splitPane,
+} from "./tree";
 import { useTranslation } from "react-i18next";
 
 export type PaneTreeProps = {
@@ -37,6 +42,7 @@ export type PaneTreeProps = {
   projectId: string;
   workspaceId: string;
   activePaneId?: string | null;
+  focusedPaneId?: string | null;
   onTreeChange: (next: PaneNode) => void;
   onActivatePane?: (paneId: string) => void;
   onDragCommit?: () => void;
@@ -342,12 +348,16 @@ export function PaneTree({
   projectId,
   workspaceId,
   activePaneId = null,
+  focusedPaneId = null,
   onTreeChange,
   onActivatePane,
   onDragCommit,
 }: PaneTreeProps) {
   const profiles = useProfileStore((state) => state.profiles);
   const toggleFocusMode = useSettingsStore((state) => state.toggleFocusMode);
+
+  const focusedLeafId =
+    focusedPaneId && findNode(root, focusedPaneId) ? focusedPaneId : null;
 
   const handleRenameTerminal = useCallback(
     (terminalId: string, title: string) => {
@@ -404,6 +414,7 @@ export function PaneTree({
         <SplitContainerView
           node={node}
           root={root}
+          focusedLeafId={focusedLeafId}
           onTreeChange={onTreeChange}
           renderChild={renderNode}
         />
@@ -411,6 +422,7 @@ export function PaneTree({
     },
     [
       activePaneId,
+      focusedLeafId,
       handleRenameTerminal,
       handleSelectProfile,
       handleSplit,

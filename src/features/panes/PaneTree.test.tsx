@@ -367,4 +367,58 @@ describe("PaneTree", () => {
       profileId: "fish",
     });
   });
+
+  describe("focus rendering", () => {
+    const focusRoot = () =>
+      split("s-root", "row", [
+        createTerminalLeaf("t-a"),
+        split("s-nested", "column", [
+          createTerminalLeaf("t-b"),
+          createTerminalLeaf("t-c"),
+        ]),
+      ]);
+
+    it("hides regions not containing the focused leaf and drops dividers", () => {
+      render(
+        <PaneTree
+          root={focusRoot()}
+          projectId="p1"
+          workspaceId="ws-1"
+          focusedPaneId="t-c"
+          onTreeChange={() => undefined}
+        />,
+      );
+
+      // class token check (not string includes — avoids matching overflow-hidden)
+      expect(screen.getByTestId("pane-region-t-a")).toHaveClass("hidden");
+      expect(screen.getByTestId("pane-region-t-b")).toHaveClass("hidden");
+      expect(screen.getByTestId("pane-region-t-c")).not.toHaveClass("hidden");
+      expect(screen.getByTestId("pane-region-s-nested")).not.toHaveClass(
+        "hidden",
+      );
+      // hidden panes stay mounted (no unmount, PTY-safe)
+      expect(screen.getByTestId("terminal-t-a")).toBeTruthy();
+      expect(screen.getByTestId("terminal-t-b")).toBeTruthy();
+      // no dividers while focused
+      expect(
+        document.querySelectorAll("[data-testid^='pane-divider']"),
+      ).toHaveLength(0);
+    });
+
+    it("renders the normal layout when focusedPaneId is stale", () => {
+      render(
+        <PaneTree
+          root={focusRoot()}
+          projectId="p1"
+          workspaceId="ws-1"
+          focusedPaneId="gone"
+          onTreeChange={() => undefined}
+        />,
+      );
+      expect(screen.getByTestId("pane-region-t-a")).not.toHaveClass("hidden");
+      expect(
+        document.querySelectorAll("[data-testid^='pane-divider']").length,
+      ).toBeGreaterThan(0);
+    });
+  });
 });

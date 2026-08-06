@@ -136,6 +136,10 @@ export function WorkspaceArea({
         },
       );
       await activateWorkspace(result.destWorkspaceId);
+      useUiStore.getState().clearFocusedPanes([
+        result.sourceWorkspaceId,
+        result.destWorkspaceId,
+      ]);
     },
     [activateWorkspace, saveTwoWorkspaces, saveWorkspace, workspaces],
   );

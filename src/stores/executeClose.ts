@@ -3,6 +3,7 @@ import type { PaneNode } from "@/features/panes/model";
 import { getDefaultTerminalRuntimeRegistry } from "@/features/terminal/runtime";
 import { useTerminalStore } from "@/features/terminal/terminalStore";
 import { useProjectStore } from "@/features/projects/projectStore";
+import { useUiStore } from "@/features/ui/uiStore";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import { errorCode, errorMessage } from "@/lib/errors";
 import type { WorkspaceRecord, WorkspaceView } from "@/lib/tauri/contracts";
@@ -78,6 +79,14 @@ export async function executeClose(
         throw new Error(`workspace not found: ${request.workspaceId}`);
       }
       await closeSession(request.sessionId, ptyApi, registry);
+      if (
+        useUiStore.getState().focusedPanes[request.workspaceId] ===
+        request.sessionId
+      ) {
+        useUiStore
+          .getState()
+          .setFocusedPane(request.workspaceId, null);
+      }
       const root = parseRoot(ws.rootJson);
       if (!root) {
         await useWorkspaceStore.getState().saveWorkspace({
@@ -113,6 +122,7 @@ export async function executeClose(
         await closeSession(id, ptyApi, registry);
       }
       await useWorkspaceStore.getState().removeWorkspace(request.workspaceId);
+      useUiStore.getState().clearFocusedPanes([request.workspaceId]);
       break;
     }
     case "project": {
@@ -126,6 +136,9 @@ export async function executeClose(
         }
       }
       await useProjectStore.getState().removeProject(request.projectId);
+      useUiStore
+        .getState()
+        .clearFocusedPanes(workspaces.map((w) => w.id));
       break;
     }
     case "application": {

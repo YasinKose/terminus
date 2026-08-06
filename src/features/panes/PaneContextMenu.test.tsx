@@ -42,6 +42,7 @@ describe("PaneContextMenu", () => {
 
     expect(screen.getByRole("menuitem", { name: "Split right" })).toBeVisible();
     expect(screen.getByRole("menuitem", { name: "Split down" })).toBeVisible();
+    expect(screen.getByRole("menuitem", { name: "Focus" })).toBeVisible();
     expect(
       screen.getByRole("menuitem", { name: "Rename terminal…" }),
     ).toBeVisible();

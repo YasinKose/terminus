@@ -382,10 +382,12 @@
     "renameTitle": "Terminali yeniden adlandır",
     "renameDescription": "Bu ad çalışma alanında kalır ve kabuğun ayarladığı başlıklardan önceliklidir.",
     "terminalName": "Terminal adı",
+    "focus": "Bölmeye odaklan",
+    "unfocus": "Odaktan çık",
     "menu": {
       "splitRight": "Sağa böl",
       "splitDown": "Aşağı böl",
-      "focusMode": "Odak modu",
+      "focus": "Odak",
       "rename": "Terminali yeniden adlandır…",
       "profile": "Profil",
       "globalDefault": "Genel varsayılan — {{name}}",

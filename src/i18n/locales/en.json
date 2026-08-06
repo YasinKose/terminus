@@ -382,10 +382,12 @@
     "renameTitle": "Rename terminal",
     "renameDescription": "This name stays with the workspace and takes priority over titles set by the shell.",
     "terminalName": "Terminal name",
+    "focus": "Focus pane",
+    "unfocus": "Exit focus",
     "menu": {
       "splitRight": "Split right",
       "splitDown": "Split down",
-      "focusMode": "Focus mode",
+      "focus": "Focus",
       "rename": "Rename terminal…",
       "profile": "Profile",
       "globalDefault": "Global default — {{name}}",

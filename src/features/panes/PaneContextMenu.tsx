@@ -50,7 +50,7 @@ export function PaneContextMenu({
           {t("panes.menu.splitDown")}
         </ContextMenuItem>
         <ContextMenuItem onSelect={onToggleFocus}>
-          {t("panes.menu.focusMode")}
+          {t("panes.menu.focus")}
         </ContextMenuItem>
         <ContextMenuSeparator />
         <ContextMenuItem onSelect={onRename}>

@@ -1,6 +1,8 @@
 import { useCallback, useId, useRef, useState } from "react";
 import {
   GripVertical,
+  Maximize2,
+  Minimize2,
   Pencil,
   SquareSplitHorizontal,
   SquareSplitVertical,
@@ -22,7 +24,6 @@ import { TerminalStatus } from "@/features/terminal/TerminalStatus";
 import { useTerminalStore } from "@/features/terminal/terminalStore";
 import { useProfileStore } from "@/features/profiles/profileStore";
 import { paneProfileLabel } from "@/features/profiles/profileModel";
-import { useSettingsStore } from "@/features/settings/settingsStore";
 import type { ProfileRecord } from "@/lib/tauri/contracts";
 import { useCloseRequestStore } from "@/stores/closeRequestStore";
 import { DropZoneOverlay } from "./DropZoneOverlay";
@@ -54,6 +55,7 @@ export type PaneTreeProps = {
     options?: { activePaneId?: string },
   ) => void;
   onActivatePane?: (paneId: string) => void;
+  onToggleFocusPane?: (paneId: string) => void;
   onDragCommit?: () => void;
 };
 
@@ -62,6 +64,8 @@ function TerminalLeafView({
   projectId,
   workspaceId,
   activePaneId,
+  focusedLeafId,
+  singleLeaf,
   profiles,
   onActivate,
   onDragCommit,
@@ -74,6 +78,8 @@ function TerminalLeafView({
   projectId: string;
   workspaceId: string;
   activePaneId?: string | null;
+  focusedLeafId: string | null;
+  singleLeaf: boolean;
   profiles: ProfileRecord[];
   onActivate?: (paneId: string) => void;
   onDragCommit?: () => void;
@@ -93,6 +99,7 @@ function TerminalLeafView({
   const endDrag = usePaneDragStore((s) => s.endDrag);
   const session = useTerminalStore((s) => s.sessions[leaf.id]);
   const focused = activePaneId === leaf.id;
+  const isFocused = focusedLeafId === leaf.id;
   const displayTitle =
     leaf.titleOverride?.trim() ||
     session?.title?.trim() ||
@@ -292,6 +299,29 @@ function TerminalLeafView({
               >
                 <SquareSplitVertical aria-hidden className="size-3.5" />
               </button>
+              {!singleLeaf ? (
+                <button
+                  type="button"
+                  data-testid={`focus-pane-${leaf.id}`}
+                  aria-pressed={isFocused}
+                  aria-label={isFocused ? t("panes.unfocus") : t("panes.focus")}
+                  className={
+                    isFocused
+                      ? "inline-flex size-6 shrink-0 items-center justify-center rounded-md text-foreground outline-none transition duration-150 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/35"
+                      : "inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 outline-none transition duration-150 group-hover/pane:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/35"
+                  }
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onToggleFocus();
+                  }}
+                >
+                  {isFocused ? (
+                    <Minimize2 aria-hidden className="size-3.5" />
+                  ) : (
+                    <Maximize2 aria-hidden className="size-3.5" />
+                  )}
+                </button>
+              ) : null}
               <button
                 type="button"
                 data-testid={`close-pane-${leaf.id}`}
@@ -384,10 +414,10 @@ export function PaneTree({
   focusedPaneId = null,
   onTreeChange,
   onActivatePane,
+  onToggleFocusPane,
   onDragCommit,
 }: PaneTreeProps) {
   const profiles = useProfileStore((state) => state.profiles);
-  const toggleFocusMode = useSettingsStore((state) => state.toggleFocusMode);
 
   const focusedLeafId =
     focusedPaneId && findNode(root, focusedPaneId) ? focusedPaneId : null;
@@ -432,13 +462,15 @@ export function PaneTree({
             projectId={projectId}
             workspaceId={workspaceId}
             activePaneId={activePaneId}
+            focusedLeafId={focusedLeafId}
+            singleLeaf={root.type === "terminal"}
             profiles={profiles}
             onActivate={onActivatePane}
             onDragCommit={onDragCommit}
             onRename={handleRenameTerminal}
             onSelectProfile={handleSelectProfile}
             onSplit={handleSplit}
-            onToggleFocus={toggleFocusMode}
+            onToggleFocus={() => onToggleFocusPane?.(node.id)}
           />
         );
       }
@@ -461,11 +493,11 @@ export function PaneTree({
       handleSplit,
       onActivatePane,
       onDragCommit,
+      onToggleFocusPane,
       onTreeChange,
       profiles,
       projectId,
       root,
-      toggleFocusMode,
       workspaceId,
     ],
   );

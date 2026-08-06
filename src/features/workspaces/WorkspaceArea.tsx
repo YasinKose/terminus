@@ -7,6 +7,7 @@ import {
   type DragCommitResult,
 } from "@/features/panes/PaneDragController";
 import { usePaneDragStore } from "@/features/panes/paneDragStore";
+import { useUiStore } from "@/features/ui/uiStore";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import { Button } from "@/components/ui/button";
 import { SquareTerminal } from "lucide-react";
@@ -50,6 +51,8 @@ export function WorkspaceArea({
   const saveTwoWorkspaces = useWorkspaceStore((s) => s.saveTwoWorkspaces);
   const activateWorkspace = useWorkspaceStore((s) => s.activateWorkspace);
   const endDrag = usePaneDragStore((s) => s.endDrag);
+  const focusedPanes = useUiStore((s) => s.focusedPanes);
+  const toggleFocusedPane = useUiStore((s) => s.toggleFocusedPane);
 
   const initialized = workspaces.filter((w) => w.initialized);
 
@@ -74,6 +77,10 @@ export function WorkspaceArea({
       next: PaneNode,
       options?: { activePaneId?: string },
     ) => {
+      const ui = useUiStore.getState();
+      if (options?.activePaneId && ui.focusedPanes[workspace.id]) {
+        ui.setFocusedPane(workspace.id, null);
+      }
       void saveWorkspace({
         ...workspace,
         rootJson: JSON.stringify(next),
@@ -226,10 +233,14 @@ export function WorkspaceArea({
                 projectId={projectId}
                 workspaceId={ws.id}
                 activePaneId={ws.activePaneId}
+                focusedPaneId={focusedPanes[ws.id] ?? null}
                 onTreeChange={(next, options) =>
                   handleTreeChange(ws, next, options)
                 }
                 onActivatePane={(paneId) => handleActivatePane(ws, paneId)}
+                onToggleFocusPane={(paneId) =>
+                  toggleFocusedPane(ws.id, paneId)
+                }
                 onDragCommit={handleDragCommit}
               />
             )}

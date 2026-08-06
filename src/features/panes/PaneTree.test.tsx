@@ -476,4 +476,58 @@ describe("PaneTree", () => {
       expect((region as SplitContainer).direction).toBe("column");
     });
   });
+
+  describe("focus button", () => {
+    const twoLeaves = () =>
+      split("s-root", "row", [
+        createTerminalLeaf("t-a"),
+        createTerminalLeaf("t-b"),
+      ]);
+
+    it("reports a focus toggle for its own pane", async () => {
+      const user = userEvent.setup();
+      const onToggleFocusPane = vi.fn();
+      render(
+        <PaneTree
+          root={twoLeaves()}
+          projectId="p1"
+          workspaceId="ws-1"
+          onTreeChange={() => undefined}
+          onToggleFocusPane={onToggleFocusPane}
+        />,
+      );
+
+      await user.click(screen.getByTestId("focus-pane-t-b"));
+      expect(onToggleFocusPane).toHaveBeenCalledWith("t-b");
+    });
+
+    it("shows pressed state and stays visible while focused", () => {
+      render(
+        <PaneTree
+          root={twoLeaves()}
+          projectId="p1"
+          workspaceId="ws-1"
+          focusedPaneId="t-b"
+          onTreeChange={() => undefined}
+          onToggleFocusPane={() => undefined}
+        />,
+      );
+      const btn = screen.getByTestId("focus-pane-t-b");
+      expect(btn.getAttribute("aria-pressed")).toBe("true");
+      expect(btn.className).not.toContain("opacity-0");
+    });
+
+    it("is not rendered for a single-leaf workspace", () => {
+      render(
+        <PaneTree
+          root={createTerminalLeaf("t-only")}
+          projectId="p1"
+          workspaceId="ws-1"
+          onTreeChange={() => undefined}
+          onToggleFocusPane={() => undefined}
+        />,
+      );
+      expect(screen.queryByTestId("focus-pane-t-only")).toBeNull();
+    });
+  });
 });

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { PaneNode, SplitContainer as SplitNode } from "./model";
 import { MIN_PANE_SIZE_PX } from "./constants";
 import { PaneDivider } from "./PaneDivider";
+import { beginPaneLayoutDrag, endPaneLayoutDrag } from "./paneLayoutDrag";
 import { findNode, normalizeSizes, resizeSplit } from "./tree";
 
 export type SplitContainerProps = {
@@ -103,6 +104,8 @@ export function SplitContainerView({
     if (result.ok) {
       onTreeChange(result.value);
     }
+    // Release layout-drag gate so TerminalHost flushes one PTY resize.
+    endPaneLayoutDrag();
   }, [node.id, node.sizes, onTreeChange, root]);
 
   // Keep latest callbacks in refs so window listeners registered on
@@ -111,6 +114,16 @@ export function SplitContainerView({
   applyDragRef.current = applyDrag;
   const commitDragRef = useRef(commitDrag);
   commitDragRef.current = commitDrag;
+
+  // If the split unmounts mid-drag, still drop the gate.
+  useEffect(() => {
+    return () => {
+      if (dragRef.current) {
+        dragRef.current = null;
+        endPaneLayoutDrag();
+      }
+    };
+  }, []);
 
   const handlePointerDown = (
     index: number,
@@ -127,6 +140,8 @@ export function SplitContainerView({
       pointerId,
     };
     setDragging(true);
+    // Suppress PTY SIGWINCH for the duration of the hold-drag.
+    beginPaneLayoutDrag();
 
     // Register immediately on press so hold→move→release works without
     // waiting for React commit (overlay-only handlers + capture mismatch

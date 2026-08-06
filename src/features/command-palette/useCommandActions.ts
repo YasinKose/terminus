@@ -88,6 +88,12 @@ export function useCommandActions(options: {
       }
       const result = mutator(root, ws.activePaneId);
       if (!result) return;
+      // Command-scope splits (newTerminal / split*) must match header-split
+      // behavior: exit per-pane Focus so the new leaf is not CSS-hidden.
+      const ui = useUiStore.getState();
+      if (ui.focusedPanes[ws.id]) {
+        ui.setFocusedPane(ws.id, null);
+      }
       await saveWorkspace({
         ...ws,
         rootJson: JSON.stringify(result.root),

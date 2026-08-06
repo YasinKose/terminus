@@ -1,5 +1,33 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- Per-pane Focus mode: maximize one terminal pane via CSS hide of sibling
+  branches (no remount / no PTY impact); ephemeral `focusedPanes` map in
+  `uiStore` (never persisted). Header Focus button (Maximize2/Minimize2),
+  context-menu Focus, and ⌘⇧F / Ctrl+Shift+F toggle the focused pane for the
+  active workspace.
+- Per-pane split toolbar buttons (horizontal / vertical) on each terminal
+  header; split activation travels through a single `saveWorkspace` with
+  `activePaneId` so a second save cannot clobber `rootJson`.
+- Zen mode (formerly sidebar "Focus mode"): ⌘⇧Z / Ctrl+Shift+Z hides the
+  project sidebar; command palette entry `toggleZen`.
+
+### Changed
+
+- Renamed settings/store APIs: `focusMode` → `zenMode`,
+  `toggleFocusMode` → `toggleZenMode`. `toggleFocus` now means per-pane Focus.
+- Context menu label "Focus mode" → "Focus" (en/tr i18n).
+
+### Fixed
+
+- Clear stale Focus state when closing the focused pane, closing a
+  workspace/project, splitting while focused (header **and** command-palette /
+  shortcut splits), or completing a cross-workspace pane drag (source +
+  destination workspaces).
+
 ## 0.2.2 — 2026-07-28
 
 ### Added

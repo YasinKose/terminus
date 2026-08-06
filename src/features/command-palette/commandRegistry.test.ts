@@ -1,9 +1,11 @@
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createTerminalLeaf } from "@/features/panes/model";
 import {
   setProjectStoreWorkspaceBridge,
   useProjectStore,
 } from "@/features/projects/projectStore";
+import { useUiStore } from "@/features/ui/uiStore";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import type {
   ProjectRecord,
@@ -171,5 +173,53 @@ describe("useCommandActions workspace persistence", () => {
       await result.current.prevWorkspace();
     });
     expect(persistSelection).toHaveBeenCalledWith("p1", "w1");
+  });
+
+  it("clears per-pane focus when splitting via command actions", async () => {
+    const p1 = project();
+    const root = {
+      type: "split" as const,
+      id: "s-1",
+      direction: "row" as const,
+      children: [createTerminalLeaf("t-a"), createTerminalLeaf("t-b")],
+      sizes: [50, 50],
+    };
+    const w1 = workspace("w1", "One", 0);
+    w1.rootJson = JSON.stringify(root);
+    w1.activePaneId = "t-a";
+    const api = createWorkspaceApi(p1, [w1]);
+    useProjectStore.setState({
+      projects: [p1],
+      activeProjectId: "p1",
+      bootstrapped: true,
+    });
+    useWorkspaceStore.setState({
+      workspaces: [],
+      activeWorkspaceId: null,
+    });
+    useProjectStore.getState().setApi(api);
+    useWorkspaceStore.getState().setApi(api);
+    useWorkspaceStore.getState().hydrateFromBootstrap([w1]);
+    setProjectStoreWorkspaceBridge(useWorkspaceStore.getState());
+    await useWorkspaceStore.getState().activateWorkspace("w1");
+    useUiStore.setState({ focusedPanes: { w1: "t-a" } });
+
+    let leafSeq = 0;
+    vi.stubGlobal("crypto", {
+      randomUUID: () => {
+        leafSeq += 1;
+        return `id-${leafSeq}`;
+      },
+    });
+
+    const { result } = renderHook(() =>
+      useCommandActions({ setPaletteOpen: vi.fn() }),
+    );
+
+    await act(async () => {
+      await result.current.splitHorizontal();
+    });
+
+    expect(useUiStore.getState().focusedPanes["w1"]).toBeNull();
   });
 });

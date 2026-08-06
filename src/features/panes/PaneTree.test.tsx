@@ -207,19 +207,25 @@ describe("PaneTree", () => {
       button: 0,
     });
 
-    const overlay = screen.getByTestId("pane-drag-overlay-s-resize");
-    fireEvent.pointerMove(overlay, {
-      clientX: 120,
-      clientY: 100,
-      pointerId: 1,
-    });
+    expect(screen.getByTestId("pane-drag-overlay-s-resize")).toBeTruthy();
+    window.dispatchEvent(
+      new PointerEvent("pointermove", {
+        clientX: 120,
+        clientY: 100,
+        pointerId: 1,
+        bubbles: true,
+      }),
+    );
     expect(onTreeChange).not.toHaveBeenCalled();
 
-    fireEvent.pointerUp(overlay, {
-      clientX: 120,
-      clientY: 100,
-      pointerId: 1,
-    });
+    window.dispatchEvent(
+      new PointerEvent("pointerup", {
+        clientX: 120,
+        clientY: 100,
+        pointerId: 1,
+        bubbles: true,
+      }),
+    );
 
     expect(onTreeChange).toHaveBeenCalledTimes(1);
     const next = onTreeChange.mock.calls[0]![0] as SplitContainer;
@@ -268,17 +274,23 @@ describe("PaneTree", () => {
       pointerId: 1,
       button: 0,
     });
-    const overlay = screen.getByTestId("pane-drag-overlay-s-min");
-    fireEvent.pointerMove(overlay, {
-      clientX: 0,
-      clientY: 100,
-      pointerId: 1,
-    });
-    fireEvent.pointerUp(overlay, {
-      clientX: 0,
-      clientY: 100,
-      pointerId: 1,
-    });
+    expect(screen.getByTestId("pane-drag-overlay-s-min")).toBeTruthy();
+    window.dispatchEvent(
+      new PointerEvent("pointermove", {
+        clientX: 0,
+        clientY: 100,
+        pointerId: 1,
+        bubbles: true,
+      }),
+    );
+    window.dispatchEvent(
+      new PointerEvent("pointerup", {
+        clientX: 0,
+        clientY: 100,
+        pointerId: 1,
+        bubbles: true,
+      }),
+    );
 
     const next = onTreeChange.mock.calls[0]![0] as SplitContainer;
     expect(next.sizes[0]).toBeGreaterThanOrEqual(20 - 0.01);
@@ -322,17 +334,23 @@ describe("PaneTree", () => {
       pointerId: 1,
       button: 0,
     });
-    const overlay = screen.getByTestId("pane-drag-overlay-s-col");
-    fireEvent.pointerMove(overlay, {
-      clientX: 100,
-      clientY: 100,
-      pointerId: 1,
-    });
-    fireEvent.pointerUp(overlay, {
-      clientX: 100,
-      clientY: 100,
-      pointerId: 1,
-    });
+    expect(screen.getByTestId("pane-drag-overlay-s-col")).toBeTruthy();
+    window.dispatchEvent(
+      new PointerEvent("pointermove", {
+        clientX: 100,
+        clientY: 100,
+        pointerId: 1,
+        bubbles: true,
+      }),
+    );
+    window.dispatchEvent(
+      new PointerEvent("pointerup", {
+        clientX: 100,
+        clientY: 100,
+        pointerId: 1,
+        bubbles: true,
+      }),
+    );
 
     const next = onTreeChange.mock.calls[0]![0] as SplitContainer;
     expect(next.direction).toBe("column");

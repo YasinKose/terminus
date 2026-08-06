@@ -9,6 +9,7 @@ import {
   type PaneNode,
   type SplitContainer,
 } from "./model";
+import { collectTerminalIds } from "./tree";
 
 vi.mock("@/features/terminal/TerminalPane", () => ({
   TerminalPane: ({ sessionId }: { sessionId: string }) => (
@@ -419,6 +420,60 @@ describe("PaneTree", () => {
       expect(
         document.querySelectorAll("[data-testid^='pane-divider']").length,
       ).toBeGreaterThan(0);
+    });
+  });
+
+  describe("pane header split buttons", () => {
+    it("splits this pane horizontally and reports the new pane as active in one call", async () => {
+      const user = userEvent.setup();
+      const onTreeChange = vi.fn();
+      const root = split("s-root", "row", [
+        createTerminalLeaf("t-a"),
+        createTerminalLeaf("t-b"),
+      ]);
+
+      render(
+        <PaneTree
+          root={root}
+          projectId="p1"
+          workspaceId="ws-1"
+          onTreeChange={onTreeChange}
+        />,
+      );
+
+      await user.click(screen.getByTestId("split-pane-h-t-b"));
+
+      expect(onTreeChange).toHaveBeenCalledOnce();
+      const [nextRoot, options] = onTreeChange.mock.calls[0]!;
+      const ids = collectTerminalIds(nextRoot);
+      expect(ids).toHaveLength(3);
+      expect(options?.activePaneId).toBeTruthy();
+      expect(ids).toContain(options!.activePaneId);
+    });
+
+    it("splits this pane vertically (column direction)", async () => {
+      const user = userEvent.setup();
+      const onTreeChange = vi.fn();
+      const root = split("s-root", "row", [
+        createTerminalLeaf("t-a"),
+        createTerminalLeaf("t-b"),
+      ]);
+
+      render(
+        <PaneTree
+          root={root}
+          projectId="p1"
+          workspaceId="ws-1"
+          onTreeChange={onTreeChange}
+        />,
+      );
+
+      await user.click(screen.getByTestId("split-pane-v-t-b"));
+
+      const [nextRoot] = onTreeChange.mock.calls[0]!;
+      const region = (nextRoot as SplitContainer).children[1]!;
+      expect(region.type).toBe("split");
+      expect((region as SplitContainer).direction).toBe("column");
     });
   });
 });

@@ -1,5 +1,11 @@
 import { useCallback, useId, useRef, useState } from "react";
-import { GripVertical, Pencil, X } from "lucide-react";
+import {
+  GripVertical,
+  Pencil,
+  SquareSplitHorizontal,
+  SquareSplitVertical,
+  X,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -43,7 +49,10 @@ export type PaneTreeProps = {
   workspaceId: string;
   activePaneId?: string | null;
   focusedPaneId?: string | null;
-  onTreeChange: (next: PaneNode) => void;
+  onTreeChange: (
+    next: PaneNode,
+    options?: { activePaneId?: string },
+  ) => void;
   onActivatePane?: (paneId: string) => void;
   onDragCommit?: () => void;
 };
@@ -206,7 +215,7 @@ function TerminalLeafView({
           data-testid={`pane-leaf-${leaf.id}`}
           data-pane-id={leaf.id}
           data-active-pane={focused ? "true" : "false"}
-          className="terminus-pane relative h-full min-h-0 w-full min-w-0"
+          className="terminus-pane group/pane relative h-full min-h-0 w-full min-w-0"
           onMouseDown={() => onActivate?.(leaf.id)}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
@@ -259,6 +268,30 @@ function TerminalLeafView({
               >
                 {profileLabel}
               </span>
+              <button
+                type="button"
+                data-testid={`split-pane-h-${leaf.id}`}
+                className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 outline-none transition duration-150 group-hover/pane:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/35"
+                aria-label={t("panes.menu.splitRight")}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSplit(leaf.id, "row");
+                }}
+              >
+                <SquareSplitHorizontal aria-hidden className="size-3.5" />
+              </button>
+              <button
+                type="button"
+                data-testid={`split-pane-v-${leaf.id}`}
+                className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 outline-none transition duration-150 group-hover/pane:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/35"
+                aria-label={t("panes.menu.splitDown")}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSplit(leaf.id, "column");
+                }}
+              >
+                <SquareSplitVertical aria-hidden className="size-3.5" />
+              </button>
               <button
                 type="button"
                 data-testid={`close-pane-${leaf.id}`}
@@ -385,7 +418,7 @@ export function PaneTree({
         leaf,
         crypto.randomUUID(),
       );
-      if (updated.ok) onTreeChange(updated.value);
+      if (updated.ok) onTreeChange(updated.value, { activePaneId: leaf.id });
     },
     [onTreeChange, root],
   );

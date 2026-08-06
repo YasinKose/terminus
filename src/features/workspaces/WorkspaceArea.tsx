@@ -69,10 +69,17 @@ export function WorkspaceArea({
   }, [activeWorkspaceId, workspaces, saveWorkspace]);
 
   const handleTreeChange = useCallback(
-    (workspace: WorkspaceView, next: PaneNode) => {
+    (
+      workspace: WorkspaceView,
+      next: PaneNode,
+      options?: { activePaneId?: string },
+    ) => {
       void saveWorkspace({
         ...workspace,
         rootJson: JSON.stringify(next),
+        ...(options?.activePaneId
+          ? { activePaneId: options.activePaneId }
+          : {}),
       });
     },
     [saveWorkspace],
@@ -219,7 +226,9 @@ export function WorkspaceArea({
                 projectId={projectId}
                 workspaceId={ws.id}
                 activePaneId={ws.activePaneId}
-                onTreeChange={(next) => handleTreeChange(ws, next)}
+                onTreeChange={(next, options) =>
+                  handleTreeChange(ws, next, options)
+                }
                 onActivatePane={(paneId) => handleActivatePane(ws, paneId)}
                 onDragCommit={handleDragCommit}
               />

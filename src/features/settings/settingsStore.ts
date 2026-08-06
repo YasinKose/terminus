@@ -38,7 +38,7 @@ export interface SettingsStoreState {
   shortcutRecording: boolean;
   settingsOpen: boolean;
   settingsTab: "profiles" | "shortcuts" | "confirmations" | "appearance";
-  focusMode: boolean;
+  zenMode: boolean;
   confirmTerminalClose: boolean;
   confirmWorkspaceClose: boolean;
   language: SupportedLanguage;
@@ -47,8 +47,8 @@ export interface SettingsStoreState {
   hydrateFromBootstrap: (settings: Record<string, unknown>) => void;
   setSettingsOpen: (open: boolean) => void;
   setSettingsTab: (tab: SettingsStoreState["settingsTab"]) => void;
-  setFocusMode: (on: boolean) => void;
-  toggleFocusMode: () => void;
+  setZenMode: (on: boolean) => void;
+  toggleZenMode: () => void;
   setConfirmTerminalClose: (confirm: boolean) => Promise<void>;
   setConfirmWorkspaceClose: (confirm: boolean) => Promise<void>;
   setLanguage: (language: SupportedLanguage) => Promise<void>;
@@ -70,7 +70,7 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
   shortcutRecording: false,
   settingsOpen: false,
   settingsTab: "shortcuts",
-  focusMode: false,
+  zenMode: false,
   confirmTerminalClose: true,
   confirmWorkspaceClose: true,
   language: detectSystemLanguage(),
@@ -114,8 +114,8 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
 
   setSettingsOpen: (open) => set({ settingsOpen: open }),
   setSettingsTab: (tab) => set({ settingsTab: tab }),
-  setFocusMode: (on) => set({ focusMode: on }),
-  toggleFocusMode: () => set((s) => ({ focusMode: !s.focusMode })),
+  setZenMode: (on) => set({ zenMode: on }),
+  toggleZenMode: () => set((s) => ({ zenMode: !s.zenMode })),
   setConfirmTerminalClose: async (confirm) => {
     await api.saveSetting(CONFIRM_TERMINAL_CLOSE_KEY, confirm);
     set({ confirmTerminalClose: confirm });

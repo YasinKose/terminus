@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from "react";
 import { createTerminalLeaf, type PaneNode } from "@/features/panes/model";
-import { collectTerminalIds, splitPane } from "@/features/panes/tree";
+import { collectTerminalIds, findNode, splitPane } from "@/features/panes/tree";
 import { useProjectStore } from "@/features/projects/projectStore";
 import { useSettingsStore } from "@/features/settings/settingsStore";
 import { useUiStore } from "@/features/ui/uiStore";
@@ -41,7 +41,7 @@ export function useCommandActions(options: {
   const toggleTasksPanel = useUiStore((s) => s.toggleTasksPanel);
   const toggleTmuxPanel = useUiStore((s) => s.toggleTmuxPanel);
   const setSettingsOpen = useSettingsStore((s) => s.setSettingsOpen);
-  const toggleFocusMode = useSettingsStore((s) => s.toggleFocusMode);
+  const toggleZenMode = useSettingsStore((s) => s.toggleZenMode);
 
   const newWorkspace = useCallback(async () => {
     if (!activeProjectId) return;
@@ -141,6 +141,28 @@ export function useCommandActions(options: {
     });
   }, [activeWorkspaceId, t, workspaces]);
 
+  const toggleFocusPane = useCallback(async () => {
+    if (!activeWorkspaceId) return;
+    const ws = workspaces.find((w) => w.id === activeWorkspaceId);
+    if (!ws) return;
+    const ui = useUiStore.getState();
+    if (ui.focusedPanes[ws.id]) {
+      ui.setFocusedPane(ws.id, null);
+      return;
+    }
+    const root = parseRoot(ws.rootJson);
+    if (!root || root.type === "terminal") return;
+    const target =
+      ws.activePaneId && findNode(root, ws.activePaneId)
+        ? ws.activePaneId
+        : collectTerminalIds(root)[0] ?? null;
+    if (!target) return;
+    ui.setFocusedPane(ws.id, target);
+    if (ws.activePaneId !== target) {
+      await saveWorkspace({ ...ws, activePaneId: target });
+    }
+  }, [activeWorkspaceId, saveWorkspace, workspaces]);
+
   const nextWorkspace = useCallback(async () => {
     if (!activeProjectId) return;
     const list = listForProject(activeProjectId);
@@ -163,7 +185,10 @@ export function useCommandActions(options: {
     () => ({
       openSettings: () => setSettingsOpen(true),
       toggleSidebar,
-      toggleFocus: toggleFocusMode,
+      toggleFocus: () => {
+        void toggleFocusPane();
+      },
+      toggleZen: toggleZenMode,
       toggleGitPanel,
       toggleSnippetsPanel,
       toggleTasksPanel,
@@ -205,7 +230,8 @@ export function useCommandActions(options: {
       setPaletteOpen,
       setSettingsOpen,
       splitInDirection,
-      toggleFocusMode,
+      toggleFocusPane,
+      toggleZenMode,
       toggleGitPanel,
       toggleSnippetsPanel,
       toggleTasksPanel,

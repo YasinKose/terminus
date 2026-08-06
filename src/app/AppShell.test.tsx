@@ -209,7 +209,7 @@ function resetStores(api: WorkspaceApi) {
     navigatorModifiers: { ...DEFAULT_NAVIGATOR_MODIFIERS },
     shortcutRecording: false,
     settingsOpen: false,
-    focusMode: false,
+    zenMode: false,
   });
   useRecoveryStore.setState({
     status: { kind: "idle" },

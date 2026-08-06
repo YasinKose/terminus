@@ -100,7 +100,7 @@ export function AppShell({
   const sourceProjectId = useSourcePreviewStore((s) => s.projectId);
   const openSource = useSourcePreviewStore((s) => s.open);
   const closeSource = useSourcePreviewStore((s) => s.close);
-  const focusMode = useSettingsStore((s) => s.focusMode);
+  const zenMode = useSettingsStore((s) => s.zenMode);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const commandContext = useCommandActions({ setPaletteOpen });
 
@@ -281,7 +281,7 @@ export function AppShell({
           workspaceActionsDisabled={!activeWorkspaceId}
         />
         <div className="flex min-h-0 flex-1">
-          {!focusMode && (
+          {!zenMode && (
             <ProjectSidebar
               projects={projects}
               workspaces={workspaces}

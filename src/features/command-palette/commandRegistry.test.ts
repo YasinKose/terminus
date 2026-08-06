@@ -17,6 +17,7 @@ const ctx = {
   openSettings: vi.fn(),
   toggleSidebar: vi.fn(),
   toggleFocus: vi.fn(),
+  toggleZen: vi.fn(),
   toggleGitPanel: vi.fn(),
   toggleSnippetsPanel: vi.fn(),
   toggleTasksPanel: vi.fn(),
@@ -47,8 +48,9 @@ describe("commandRegistry", () => {
   it("filters by label", () => {
     const cmds = buildCommands(ctx);
     const filtered = filterCommands(cmds, "sidebar");
-    expect(filtered).toHaveLength(1);
-    expect(filtered[0]?.id).toBe("toggleSidebar");
+    expect(filtered.map((c) => c.id).sort()).toEqual(
+      ["toggleSidebar", "toggleZen"].sort(),
+    );
   });
 
   it("runs command functions", async () => {

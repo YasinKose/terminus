@@ -14,7 +14,7 @@ describe("settingsStore", () => {
       shortcutRecording: false,
       settingsOpen: false,
       settingsTab: "shortcuts",
-      focusMode: false,
+      zenMode: false,
       confirmTerminalClose: true,
       confirmWorkspaceClose: true,
     });

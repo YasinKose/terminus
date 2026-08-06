@@ -49,6 +49,9 @@ function runCommand(id: ShortcutCommandId, ctx: CommandContext): void {
     case "toggleFocus":
       ctx.toggleFocus();
       break;
+    case "toggleZen":
+      ctx.toggleZen();
+      break;
     case "toggleSidebar":
       ctx.toggleSidebar();
       break;

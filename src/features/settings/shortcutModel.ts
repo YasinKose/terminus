@@ -9,6 +9,7 @@ export type ShortcutCommandId =
   | "splitVertical"
   | "closePane"
   | "toggleFocus"
+  | "toggleZen"
   | "toggleSidebar"
   | "nextWorkspace"
   | "prevWorkspace"
@@ -43,7 +44,8 @@ export const SHORTCUT_COMMANDS: {
   { id: "splitHorizontal", label: "Split horizontal" },
   { id: "splitVertical", label: "Split vertical" },
   { id: "closePane", label: "Close pane" },
-  { id: "toggleFocus", label: "Toggle focus mode" },
+  { id: "toggleFocus", label: "Focus pane" },
+  { id: "toggleZen", label: "Toggle zen mode" },
   { id: "toggleSidebar", label: "Toggle sidebar" },
   { id: "nextWorkspace", label: "Next workspace" },
   { id: "prevWorkspace", label: "Previous workspace" },
@@ -58,6 +60,7 @@ export const DEFAULT_SHORTCUTS: ShortcutMap = {
   splitVertical: { key: "d", meta: false, ctrl: true, alt: false, shift: true },
   closePane: { key: "w", meta: true, ctrl: false, alt: false, shift: false },
   toggleFocus: { key: "f", meta: true, ctrl: false, alt: false, shift: true },
+  toggleZen: { key: "z", meta: true, ctrl: false, alt: false, shift: true },
   toggleSidebar: { key: "b", meta: true, ctrl: false, alt: false, shift: false },
   nextWorkspace: { key: "]", meta: true, ctrl: false, alt: false, shift: false },
   prevWorkspace: { key: "[", meta: true, ctrl: false, alt: false, shift: false },
@@ -113,6 +116,13 @@ export function defaultShortcutsForPlatform(
     },
     toggleFocus: {
       key: "f",
+      meta: false,
+      ctrl: true,
+      alt: false,
+      shift: true,
+    },
+    toggleZen: {
+      key: "z",
       meta: false,
       ctrl: true,
       alt: false,

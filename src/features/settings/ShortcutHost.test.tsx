@@ -12,7 +12,8 @@ function ShortcutHarness() {
     () => ({
       openSettings: () => undefined,
       toggleSidebar: () => undefined,
-      toggleFocus: () => undefined,
+      toggleFocus: () => setLastCommand("focus"),
+      toggleZen: () => setLastCommand("zen"),
       toggleGitPanel: () => undefined,
       toggleSnippetsPanel: () => undefined,
       toggleTasksPanel: () => undefined,
@@ -110,5 +111,33 @@ describe("ShortcutHost", () => {
     expect(screen.getByRole("status", { name: "Last command" })).toHaveTextContent(
       "vertical",
     );
+  });
+
+  it("dispatches pane focus for Meta+Shift+F (default toggleFocus chord)", () => {
+    render(<ShortcutHarness />);
+
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Terminal input" }), {
+      key: "f",
+      metaKey: true,
+      shiftKey: true,
+    });
+
+    expect(
+      screen.getByRole("status", { name: "Last command" }),
+    ).toHaveTextContent("focus");
+  });
+
+  it("dispatches zen mode for Meta+Shift+Z (default toggleZen chord)", () => {
+    render(<ShortcutHarness />);
+
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Terminal input" }), {
+      key: "z",
+      metaKey: true,
+      shiftKey: true,
+    });
+
+    expect(
+      screen.getByRole("status", { name: "Last command" }),
+    ).toHaveTextContent("zen");
   });
 });

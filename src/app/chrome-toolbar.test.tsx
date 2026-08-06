@@ -174,7 +174,7 @@ function resetStores(api: WorkspaceApi) {
     activeWorkspaceId: null,
   });
   useUiStore.setState({ sidebarCollapsed: false });
-  useSettingsStore.setState({ settingsOpen: false, focusMode: false });
+  useSettingsStore.setState({ settingsOpen: false, zenMode: false });
   useRecoveryStore.setState({
     status: { kind: "idle" },
     busy: false,

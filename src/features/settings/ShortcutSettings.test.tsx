@@ -18,6 +18,7 @@ function SettingsWithShortcutHost() {
       openSettings: () => undefined,
       toggleSidebar: () => undefined,
       toggleFocus: () => undefined,
+      toggleZen: () => undefined,
       toggleGitPanel: () => undefined,
       toggleSnippetsPanel: () => undefined,
       toggleTasksPanel: () => undefined,

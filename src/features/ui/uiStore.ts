@@ -17,6 +17,10 @@ export interface UiStoreState {
   toggleSnippetsPanel: () => void;
   toggleTasksPanel: () => void;
   toggleTmuxPanel: () => void;
+  focusedPanes: Record<string, string | null>;
+  setFocusedPane: (workspaceId: string, paneId: string | null) => void;
+  toggleFocusedPane: (workspaceId: string, paneId: string) => void;
+  clearFocusedPanes: (workspaceIds: string[]) => void;
 }
 
 export const useUiStore = create<UiStoreState>((set, get) => ({
@@ -44,4 +48,23 @@ export const useUiStore = create<UiStoreState>((set, get) => ({
   toggleSnippetsPanel: () => get().toggleSidePanel("snippets"),
   toggleTasksPanel: () => get().toggleSidePanel("tasks"),
   toggleTmuxPanel: () => get().toggleSidePanel("tmux"),
+  focusedPanes: {},
+  setFocusedPane: (workspaceId, paneId) =>
+    set((s) => ({
+      focusedPanes: { ...s.focusedPanes, [workspaceId]: paneId },
+    })),
+  toggleFocusedPane: (workspaceId, paneId) =>
+    set((s) => ({
+      focusedPanes: {
+        ...s.focusedPanes,
+        [workspaceId]:
+          s.focusedPanes[workspaceId] === paneId ? null : paneId,
+      },
+    })),
+  clearFocusedPanes: (workspaceIds) =>
+    set((s) => {
+      const next = { ...s.focusedPanes };
+      for (const id of workspaceIds) delete next[id];
+      return { focusedPanes: next };
+    }),
 }));

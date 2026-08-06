@@ -23,7 +23,6 @@ import { TerminalPane } from "@/features/terminal/TerminalPane";
 import { TerminalStatus } from "@/features/terminal/TerminalStatus";
 import { useTerminalStore } from "@/features/terminal/terminalStore";
 import { useProfileStore } from "@/features/profiles/profileStore";
-import { paneProfileLabel } from "@/features/profiles/profileModel";
 import type { ProfileRecord } from "@/lib/tauri/contracts";
 import { useCloseRequestStore } from "@/stores/closeRequestStore";
 import { DropZoneOverlay } from "./DropZoneOverlay";
@@ -104,11 +103,6 @@ function TerminalLeafView({
     leaf.titleOverride?.trim() ||
     session?.title?.trim() ||
     t("terminal.defaultTitle");
-  const profileLabel = paneProfileLabel(
-    leaf.profileId,
-    profiles,
-    t("settings.profiles.systemShell"),
-  );
 
   const isDragging = drag.status === "dragging";
   const isSource =
@@ -268,13 +262,6 @@ function TerminalLeafView({
                   className="size-3 shrink-0 text-muted-foreground opacity-0 transition-opacity duration-150 group-hover/title:opacity-80 group-focus-visible/title:opacity-80"
                 />
               </button>
-              <span
-                data-testid={`pane-profile-${leaf.id}`}
-                className="max-w-28 shrink-0 truncate rounded-md bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground"
-                title={t("panes.profile", { name: profileLabel })}
-              >
-                {profileLabel}
-              </span>
               <button
                 type="button"
                 data-testid={`split-pane-h-${leaf.id}`}

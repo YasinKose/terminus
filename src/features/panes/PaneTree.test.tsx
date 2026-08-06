@@ -340,7 +340,7 @@ describe("PaneTree", () => {
     expect(next.sizes[0]).toBeCloseTo(25, 0);
   });
 
-  it("shows profile label and pins a profile from the context menu", async () => {
+  it("pins a profile from the context menu", async () => {
     const onTreeChange = vi.fn();
     const root = createTerminalLeaf("terminal-1");
 
@@ -353,9 +353,7 @@ describe("PaneTree", () => {
       />,
     );
 
-    expect(screen.getByTestId("pane-profile-terminal-1")).toHaveTextContent(
-      "Zsh",
-    );
+    expect(screen.queryByTestId("pane-profile-terminal-1")).toBeNull();
 
     fireEvent.contextMenu(screen.getByTestId("pane-leaf-terminal-1"));
     fireEvent.click(await screen.findByText("Profile"));

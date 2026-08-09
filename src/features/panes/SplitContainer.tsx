@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { PaneNode, SplitContainer as SplitNode } from "./model";
 import { MIN_PANE_SIZE_PX } from "./constants";
 import { PaneDivider } from "./PaneDivider";
-import { beginPaneLayoutDrag, endPaneLayoutDrag } from "./paneLayoutDrag";
 import { findNode, normalizeSizes, resizeSplit } from "./tree";
 
 export type SplitContainerProps = {
@@ -85,10 +84,7 @@ export function SplitContainerView({
       next[i] = leftPct;
       next[i + 1] = rightPct;
       const normalized = normalizeSizes(next);
-      const sizesNext = normalized.ok ? normalized.value : next;
-      // Keep ref in sync immediately so pointerup can commit before React re-renders.
-      visualRef.current = sizesNext;
-      setVisualSizes(sizesNext);
+      setVisualSizes(normalized.ok ? normalized.value : next);
     },
     [node.direction],
   );
@@ -104,26 +100,7 @@ export function SplitContainerView({
     if (result.ok) {
       onTreeChange(result.value);
     }
-    // Release layout-drag gate so TerminalHost flushes one PTY resize.
-    endPaneLayoutDrag();
   }, [node.id, node.sizes, onTreeChange, root]);
-
-  // Keep latest callbacks in refs so window listeners registered on
-  // pointerdown always call current apply/commit (no useEffect lag).
-  const applyDragRef = useRef(applyDrag);
-  applyDragRef.current = applyDrag;
-  const commitDragRef = useRef(commitDrag);
-  commitDragRef.current = commitDrag;
-
-  // If the split unmounts mid-drag, still drop the gate.
-  useEffect(() => {
-    return () => {
-      if (dragRef.current) {
-        dragRef.current = null;
-        endPaneLayoutDrag();
-      }
-    };
-  }, []);
 
   const handlePointerDown = (
     index: number,
@@ -131,36 +108,34 @@ export function SplitContainerView({
   ) => {
     if (event.button !== 0) return;
     event.preventDefault();
-    event.stopPropagation();
-
-    const pointerId = event.pointerId;
+    const target = event.currentTarget;
+    if (typeof target.setPointerCapture === "function") {
+      target.setPointerCapture(event.pointerId);
+    }
     dragRef.current = {
       index,
       startSizes: [...(visualSizes ?? node.sizes)],
-      pointerId,
+      pointerId: event.pointerId,
     };
     setDragging(true);
-    // Suppress PTY SIGWINCH for the duration of the hold-drag.
-    beginPaneLayoutDrag();
+  };
 
-    // Register immediately on press so hold→move→release works without
-    // waiting for React commit (overlay-only handlers + capture mismatch
-    // previously forced a second click to finish the drag).
-    const onMove = (moveEvent: PointerEvent) => {
-      if (!dragRef.current || moveEvent.pointerId !== pointerId) return;
-      moveEvent.preventDefault();
-      applyDragRef.current(moveEvent.clientX, moveEvent.clientY);
-    };
-    const onUp = (upEvent: PointerEvent) => {
-      if (!dragRef.current || upEvent.pointerId !== pointerId) return;
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-      window.removeEventListener("pointercancel", onUp);
-      commitDragRef.current();
-    };
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
-    window.addEventListener("pointercancel", onUp);
+  const handlePointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragRef.current) return;
+    applyDrag(event.clientX, event.clientY);
+  };
+
+  const handlePointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragRef.current) return;
+    const target = event.currentTarget;
+    if (typeof target.releasePointerCapture === "function") {
+      try {
+        target.releasePointerCapture(event.pointerId);
+      } catch {
+        void 0;
+      }
+    }
+    commitDrag();
   };
 
   const isRow = node.direction === "row";
@@ -213,7 +188,9 @@ export function SplitContainerView({
           data-testid={`pane-drag-overlay-${node.id}`}
           className="fixed inset-0 z-50"
           style={{ cursor: isRow ? "col-resize" : "row-resize" }}
-          aria-hidden
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerUp}
         />
       ) : null}
     </div>

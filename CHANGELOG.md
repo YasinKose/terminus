@@ -20,6 +20,9 @@
 - Renamed settings/store APIs: `focusMode` → `zenMode`,
   `toggleFocusMode` → `toggleZenMode`. `toggleFocus` now means per-pane Focus.
 - Context menu label "Focus mode" → "Focus" (en/tr i18n).
+- Split-divider resize uses the full-surface overlay again (pointer capture on
+  the divider + move/up on the overlay) instead of window-level listeners and
+  the deferred PTY-resize drag gate (`paneLayoutDrag` removed).
 
 ### Fixed
 
@@ -27,6 +30,11 @@
   workspace/project, splitting while focused (header **and** command-palette /
   shortcut splits), or completing a cross-workspace pane drag (source +
   destination workspaces).
+
+### Added
+
+- Pane header shows the terminal profile label badge again (truncated, with
+  profile name tooltip).
 
 ## 0.2.2 — 2026-07-28
 

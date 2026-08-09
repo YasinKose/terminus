@@ -13,11 +13,6 @@ import {
   resetParkingContainerForTests,
 } from "@/features/terminal/runtime";
 import type { TerminalAdapter } from "@/features/terminal/runtime";
-import {
-  __resetPaneLayoutDragForTests,
-  beginPaneLayoutDrag,
-  endPaneLayoutDrag,
-} from "@/features/panes/paneLayoutDrag";
 import { TerminalHost } from "./TerminalHost";
 import { TerminalPane } from "./TerminalPane";
 import {
@@ -160,7 +155,6 @@ describe("TerminalHost lifecycle", () => {
     document.body.innerHTML = "";
     resetParkingContainerForTests();
     resetTerminalStoreForTests();
-    __resetPaneLayoutDragForTests();
     const fake = createFakeAdapterFactory();
     adapters = fake.adapters;
     registry = new TerminalRuntimeRegistry({
@@ -176,7 +170,6 @@ describe("TerminalHost lifecycle", () => {
     registry.disposeAll();
     resetParkingContainerForTests();
     resetTerminalStoreForTests();
-    __resetPaneLayoutDragForTests();
     vi.useRealTimers();
     document.body.innerHTML = "";
   });
@@ -418,59 +411,6 @@ describe("TerminalHost lifecycle", () => {
     expect(last.sessionId).toBe("t1");
     expect(last.rows).toBe(40);
     expect(last.cols).toBe(120);
-  });
-
-  it("defers PTY resize while a split-divider layout drag is active", async () => {
-    const { container } = render(
-      <TerminalHost
-        sessionId="t1"
-        projectId="p1"
-        registry={registry}
-        ptyApi={pty.api}
-        cols={80}
-        rows={24}
-      />,
-    );
-
-    await waitFor(() => expect(pty.openCalls).toHaveLength(1));
-
-    const host = container.querySelector(
-      "[data-terminus-host]",
-    ) as HTMLElement;
-    Object.defineProperty(host, "clientWidth", {
-      configurable: true,
-      get: () => 800,
-    });
-    Object.defineProperty(host, "clientHeight", {
-      configurable: true,
-      get: () => 600,
-    });
-    const adapter = adapters.get("t1")!;
-    adapter.proposedCols = 100;
-    adapter.proposedRows = 30;
-
-    beginPaneLayoutDrag();
-    act(() => {
-      fireEvent(host, new Event("resize-request"));
-    });
-    await act(async () => {
-      vi.advanceTimersByTime(100);
-    });
-    expect(pty.resizeCalls).toHaveLength(0);
-
-    adapter.proposedCols = 140;
-    adapter.proposedRows = 45;
-    endPaneLayoutDrag();
-    await act(async () => {
-      vi.advanceTimersByTime(100);
-    });
-
-    await waitFor(() => {
-      expect(pty.resizeCalls.length).toBeGreaterThanOrEqual(1);
-    });
-    const last = pty.resizeCalls[pty.resizeCalls.length - 1]!;
-    expect(last.cols).toBe(140);
-    expect(last.rows).toBe(45);
   });
 
   it("output is written to the runtime, never stored in Zustand", async () => {

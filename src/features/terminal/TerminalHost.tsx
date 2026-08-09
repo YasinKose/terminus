@@ -16,10 +16,6 @@ import { sanitizeTitle } from "./osc";
 import { useTerminalStore } from "./terminalStore";
 import { useAppearanceStore } from "@/features/appearance/appearanceStore";
 import { terminalPresentationFromAppearance } from "@/features/appearance/presets";
-import {
-  isPaneLayoutDragging,
-  onPaneLayoutDragEnd,
-} from "@/features/panes/paneLayoutDrag";
 
 const RESIZE_DEBOUNCE_MS = 80;
 const DEFAULT_COLS = 80;
@@ -246,11 +242,6 @@ export function TerminalHost({
       runtime.fit();
       const size = runtime.getProposedSize();
       if (size.cols <= 0 || size.rows <= 0) return;
-      // During split-divider drag: visual fit only. Defer PTY/SIGWINCH until
-      // release so the shell does not reprint the prompt on every pixel move.
-      if (isPaneLayoutDragging()) {
-        return;
-      }
       if (
         size.cols === lastSizeRef.current.cols &&
         size.rows === lastSizeRef.current.rows
@@ -275,11 +266,6 @@ export function TerminalHost({
     host.addEventListener("visibilitychange", onHostResizeRequest);
     document.addEventListener("visibilitychange", onVisibility);
 
-    // When divider drag ends, flush one fit + PTY resize for this host.
-    const unsubLayoutDragEnd = onPaneLayoutDragEnd(() => {
-      scheduleResize();
-    });
-
     let ro: ResizeObserver | null = null;
     if (typeof ResizeObserver !== "undefined") {
       ro = new ResizeObserver(() => {
@@ -299,7 +285,6 @@ export function TerminalHost({
       host.removeEventListener("resize-request", onHostResizeRequest);
       host.removeEventListener("visibilitychange", onHostResizeRequest);
       document.removeEventListener("visibilitychange", onVisibility);
-      unsubLayoutDragEnd();
       ro?.disconnect();
       unsubActivity();
       projector.dispose();

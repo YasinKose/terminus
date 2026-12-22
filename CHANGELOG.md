@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## 0.2.7 — 2026-12-22
+
 ### Added
 
 - Desktop notifications when a program such as Claude Code waits for your

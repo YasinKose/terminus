@@ -146,7 +146,8 @@ describe("createLiveXtermAdapter appearance", () => {
       lineHeight: 1.4,
       cursorStyle: "bar",
       cursorBlink: false,
-      minimumContrastRatio: 4.5,
+      minimumContrastRatio: 1,
+      allowTransparency: true,
     });
   });
 
@@ -297,6 +298,50 @@ describe("createLiveXtermAdapter appearance", () => {
     expect(resizeRequested).toHaveBeenCalled();
     expect(term?.clearTextureAtlas).toHaveBeenCalled();
     expect(term?.options.fontFamily).toBe(fontFamily);
+  });
+});
+
+describe("createLiveXtermAdapter pixel alignment", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("realigns the font when the window moves to another display", () => {
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+      measureText: () => ({ width: 602 }),
+    } as never);
+    const listeners: Array<() => void> = [];
+    const removed = vi.fn();
+    vi.stubGlobal("devicePixelRatio", 2);
+    vi.stubGlobal("matchMedia", () => ({
+      addEventListener: (_: string, listener: () => void) =>
+        listeners.push(listener),
+      removeEventListener: removed,
+    }));
+    xtermHarness.terminals.length = 0;
+    const adapter = createLiveXtermAdapter("terminal-1", {
+      enableWebgl: false,
+      appearance: {
+        ...terminalPresentationFromAppearance(DEFAULT_APPEARANCE),
+        fontSize: 14,
+      },
+    });
+    const parent = document.createElement("div");
+    const resizeRequested = vi.fn();
+    parent.addEventListener("resize-request", resizeRequested);
+    adapter.open(parent);
+    const term = xtermHarness.terminals[0];
+    expect(term?.options.fontSize).toBeCloseTo(17 / (0.602 * 2), 1);
+
+    vi.stubGlobal("devicePixelRatio", 1);
+    listeners[0]?.();
+    expect(term?.options.fontSize).toBe(14);
+    expect(resizeRequested).toHaveBeenCalled();
+    expect(listeners).toHaveLength(2);
+
+    adapter.dispose();
+    expect(removed).toHaveBeenCalledTimes(2);
   });
 });
 

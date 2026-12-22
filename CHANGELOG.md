@@ -10,6 +10,14 @@
   that side.
 - Files dropped on a terminal insert their quoted paths.
 
+### Fixed
+
+- Progress bars made of block characters no longer show dark seams.
+- Dark themes show the exact colors programs ask for instead of brightening
+  dim ones.
+- Letters are no longer squeezed together when their width is not a whole
+  number of pixels.
+
 ## 0.2.5 — 2026-12-22
 
 ### Added

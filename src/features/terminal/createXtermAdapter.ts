@@ -12,6 +12,7 @@ import { openWebUrl } from "@/lib/tauri/links";
 import { isSupportedOscNotification, parseOsc7Cwd } from "./osc";
 import { resolveClipboardKeyAction } from "./clipboardKeys";
 import { isNewLineKey, NEW_LINE_INPUT } from "./newLineKey";
+import { measureLetterAdvance, pixelAlignedFontSize } from "./pixelAlignedFont";
 import {
   detectDesktopPlatform,
   type DesktopPlatform,
@@ -77,6 +78,7 @@ export function createLiveXtermAdapter(
     options.appearance ??
     terminalPresentationFromAppearance(DEFAULT_APPEARANCE);
   let fontLoadSequence = 0;
+  let stopWatchingPixelRatio: (() => void) | null = null;
   let onDataHandler: ((data: string) => void) | null = options.onData ?? null;
   let onTitleHandler: ((title: string) => void) | null =
     options.onTitleChange ?? null;
@@ -103,6 +105,35 @@ export function createLiveXtermAdapter(
     },
   };
 
+  const alignedFontSize = (): number => {
+    const { fontFamily, fontSize, fontWeight } = currentAppearance;
+    return pixelAlignedFontSize(
+      fontSize,
+      measureLetterAdvance(document, fontFamily, fontWeight),
+      window.devicePixelRatio,
+    );
+  };
+
+  // The aligned size depends on the display the window is on.
+  const watchPixelRatio = (): void => {
+    stopWatchingPixelRatio?.();
+    stopWatchingPixelRatio = null;
+    if (typeof window.matchMedia !== "function") return;
+    const query = window.matchMedia(
+      `(resolution: ${window.devicePixelRatio}dppx)`,
+    );
+    const onChange = () => {
+      watchPixelRatio();
+      if (disposed || !term) return;
+      term.options.fontSize = alignedFontSize();
+      fitAddon?.fit();
+      requestResize();
+    };
+    query.addEventListener?.("change", onChange);
+    stopWatchingPixelRatio = () =>
+      query.removeEventListener?.("change", onChange);
+  };
+
   const ensure = (): Terminal => {
     if (disposed) {
       throw new Error("xterm adapter disposed");
@@ -111,8 +142,12 @@ export function createLiveXtermAdapter(
       term = new Terminal({
         scrollback,
         allowProposedApi: true,
+        // Otherwise the softened edge of a glyph is painted as solid
+        // background over its neighbour, leaving seams in progress bars.
+        allowTransparency: true,
         linkHandler,
         ...currentAppearance,
+        fontSize: alignedFontSize(),
       });
       fitAddon = new FitAddon();
       term.loadAddon(fitAddon);
@@ -224,6 +259,7 @@ export function createLiveXtermAdapter(
         // re-measures when the option value changes.
         term.options.fontFamily = "monospace";
         term.options.fontFamily = fontFamily;
+        term.options.fontSize = alignedFontSize();
         term.clearTextureAtlas();
         fitAddon?.fit();
         requestResize();
@@ -238,6 +274,7 @@ export function createLiveXtermAdapter(
       t.open(parent);
       fitAddon?.fit();
       refitAfterFontLoad();
+      watchPixelRatio();
       if (wantWebgl) {
         void import("@xterm/addon-webgl")
           .then(({ WebglAddon }) => {
@@ -275,6 +312,8 @@ export function createLiveXtermAdapter(
     dispose() {
       if (disposed) return;
       disposed = true;
+      stopWatchingPixelRatio?.();
+      stopWatchingPixelRatio = null;
       for (const d of disposables) {
         try {
           d.dispose();
@@ -358,7 +397,7 @@ export function createLiveXtermAdapter(
       if (disposed) return;
       currentAppearance = appearance;
       if (!term) return;
-      term.options = { ...appearance };
+      term.options = { ...appearance, fontSize: alignedFontSize() };
       fitAddon?.fit();
       requestResize();
       refitAfterFontLoad();

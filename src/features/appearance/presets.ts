@@ -632,6 +632,8 @@ export function terminalPresentationFromAppearance(
     cursorInactiveStyle: "outline",
     cursorBlink: appearance.terminal.cursorBlink,
     customGlyphs: true,
-    minimumContrastRatio: 4.5,
+    // Show the colors programs ask for. Most assume a dark terminal, so the
+    // light theme still needs help to keep their text readable.
+    minimumContrastRatio: appearance.presetId === "paper" ? 4.5 : 1,
   };
 }

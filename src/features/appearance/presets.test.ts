@@ -256,13 +256,17 @@ describe("appearance presets", () => {
       lineHeight: 1.35,
       cursorStyle: "underline",
       cursorBlink: false,
-      minimumContrastRatio: 4.5,
+      minimumContrastRatio: 1,
       fontWeight: 400,
       fontWeightBold: 600,
       customGlyphs: true,
       cursorInactiveStyle: "outline",
     });
     expect(presentation?.fontFamily).toMatch(/^"MesloLGS NF"/);
+    expect(
+      buildPresentation?.(parseAppearanceSettings({ presetId: "paper" }))
+        .minimumContrastRatio,
+    ).toBe(4.5);
   });
 });
 

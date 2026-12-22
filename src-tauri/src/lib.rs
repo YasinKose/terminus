@@ -99,6 +99,7 @@ pub fn run() {
             commands::tasks_save_board,
             commands::tmux_detect,
             commands::tmux_list_sessions,
+            commands::open_web_url,
             commands::update_check,
             commands::update_download,
             commands::update_install,

@@ -67,6 +67,18 @@ function runCommand(id: ShortcutCommandId, ctx: CommandContext): void {
     case "findInTerminal":
       ctx.findInTerminal();
       break;
+    case "focusPaneLeft":
+      void ctx.focusNeighborPane("left");
+      break;
+    case "focusPaneRight":
+      void ctx.focusNeighborPane("right");
+      break;
+    case "focusPaneUp":
+      void ctx.focusNeighborPane("top");
+      break;
+    case "focusPaneDown":
+      void ctx.focusNeighborPane("bottom");
+      break;
   }
 }
 

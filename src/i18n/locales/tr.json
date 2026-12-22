@@ -272,6 +272,10 @@
     "splitHorizontal": "Yatay böl",
     "splitVertical": "Dikey böl",
     "findInTerminal": "Terminalde bul",
+    "focusPaneLeft": "Soldaki bölmeye geç",
+    "focusPaneRight": "Sağdaki bölmeye geç",
+    "focusPaneUp": "Üstteki bölmeye geç",
+    "focusPaneDown": "Alttaki bölmeye geç",
     "closePane": "Bölmeyi kapat",
     "nextWorkspace": "Sonraki çalışma alanı",
     "prevWorkspace": "Önceki çalışma alanı",
@@ -619,7 +623,9 @@
     "loadTerminalFont": "Terminal fontu yüklenemedi",
     "terminalFontMissing": "Bu font bu bilgisayarda yüklü değil.",
     "listTerminalFonts": "Yüklü fontlar listelenemedi",
-    "savePreference": "Ayar kaydedilemedi"
+    "savePreference": "Ayar kaydedilemedi",
+    "openLink": "Bağlantı açılamadı",
+    "fileDrop": "Bırakılan dosyalar dinlenemedi"
   },
   "updates": {
     "titlebar": "{{version}} sürümüne güncelle",
@@ -633,7 +639,8 @@
       "manual": "Bu kurulum kendini güncelleyemez. Yeni paketi şu sayfadan indirin:",
       "download": "İndir",
       "install": "Kur ve yeniden başlat",
-      "later": "Sonra"
+      "later": "Sonra",
+      "openPage": "Sayfayı aç"
     },
     "settings": {
       "title": "Güncellemeler",

@@ -18,6 +18,8 @@ const xtermHarness = vi.hoisted(() => ({
   }>,
   fitCalls: 0,
   inputs: [] as string[],
+  openWebUrl: vi.fn(),
+  clickLink: null as null | ((event: MouseEvent, url: string) => void),
   findNext: vi.fn(),
   findPrevious: vi.fn(),
 }));
@@ -76,6 +78,16 @@ vi.mock("@xterm/addon-fit", () => ({
   FitAddon: class {
     fit() {
       xtermHarness.fitCalls += 1;
+    }
+  },
+}));
+
+vi.mock("@/lib/tauri/links", () => ({ openWebUrl: xtermHarness.openWebUrl }));
+
+vi.mock("@xterm/addon-web-links", () => ({
+  WebLinksAddon: class {
+    constructor(handler: (event: MouseEvent, url: string) => void) {
+      xtermHarness.clickLink = handler;
     }
   },
 }));
@@ -175,6 +187,24 @@ describe("createLiveXtermAdapter appearance", () => {
       "error",
       expect.anything(),
     );
+  });
+
+  it("opens links only with the platform's modifier key", () => {
+    const click = (platform: "macos" | "linux", init: MouseEventInit) => {
+      xtermHarness.openWebUrl.mockClear();
+      createLiveXtermAdapter("terminal-1", {
+        enableWebgl: false,
+        platform,
+      }).open(document.createElement("div"));
+      xtermHarness.clickLink?.(new MouseEvent("mouseup", init), "https://a.b");
+      return xtermHarness.openWebUrl.mock.calls.length;
+    };
+
+    expect(click("macos", {})).toBe(0);
+    expect(click("macos", { ctrlKey: true })).toBe(0);
+    expect(click("macos", { metaKey: true })).toBe(1);
+    expect(click("linux", { metaKey: true })).toBe(0);
+    expect(click("linux", { ctrlKey: true })).toBe(1);
   });
 
   it("counts emoji as two cells", () => {

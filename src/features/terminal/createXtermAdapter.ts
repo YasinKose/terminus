@@ -1,12 +1,14 @@
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon, type ISearchOptions } from "@xterm/addon-search";
+import { WebLinksAddon } from "@xterm/addon-web-links";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import type {
   TerminalAdapter,
   TerminalSearchDirection,
   TerminalSearchResults,
 } from "@/features/terminal/runtime";
+import { openWebUrl } from "@/lib/tauri/links";
 import { isSupportedOscNotification, parseOsc7Cwd } from "./osc";
 import { resolveClipboardKeyAction } from "./clipboardKeys";
 import { isNewLineKey, NEW_LINE_INPUT } from "./newLineKey";
@@ -84,6 +86,23 @@ export function createLiveXtermAdapter(
   let onAttentionHandler: (() => void) | null = options.onAttention ?? null;
   const disposables: Array<{ dispose: () => void }> = [];
 
+  // Links need the modifier, so plain clicks keep selecting text and reaching
+  // apps that use the mouse.
+  const linkHandler = {
+    activate(event: MouseEvent, url: string) {
+      if (platform === "macos" ? event.metaKey : event.ctrlKey) {
+        openWebUrl(url);
+      }
+    },
+    // An OSC 8 link can show any text, so reveal where it really goes.
+    hover(_event: MouseEvent, url: string) {
+      if (parentElement) parentElement.title = url;
+    },
+    leave() {
+      parentElement?.removeAttribute("title");
+    },
+  };
+
   const ensure = (): Terminal => {
     if (disposed) {
       throw new Error("xterm adapter disposed");
@@ -92,10 +111,12 @@ export function createLiveXtermAdapter(
       term = new Terminal({
         scrollback,
         allowProposedApi: true,
+        linkHandler,
         ...currentAppearance,
       });
       fitAddon = new FitAddon();
       term.loadAddon(fitAddon);
+      term.loadAddon(new WebLinksAddon(linkHandler.activate, linkHandler));
       searchAddon = new SearchAddon();
       term.loadAddon(searchAddon);
       disposables.push(
@@ -289,6 +310,9 @@ export function createLiveXtermAdapter(
         // noop
       }
       webglAddon = null;
+    },
+    paste(text: string) {
+      ensure().paste(text);
     },
     search(
       searchTerm: string,

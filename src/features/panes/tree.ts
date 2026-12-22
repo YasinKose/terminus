@@ -30,6 +30,63 @@ export function collectTerminalIds(root: PaneNode | null | undefined): string[] 
   return root.children.flatMap((child) => collectTerminalIds(child));
 }
 
+type Rect = { left: number; top: number; right: number; bottom: number };
+
+function leafRects(node: PaneNode, rect: Rect, out: Map<string, Rect>): void {
+  if (node.type === "terminal") {
+    out.set(node.id, rect);
+    return;
+  }
+  const total = node.sizes.reduce((sum, size) => sum + size, 0) || 1;
+  const row = node.direction === "row";
+  const span = row ? rect.right - rect.left : rect.bottom - rect.top;
+  let start = row ? rect.left : rect.top;
+  node.children.forEach((child, index) => {
+    const end = start + (span * (node.sizes[index] ?? 0)) / total;
+    leafRects(
+      child,
+      row
+        ? { ...rect, left: start, right: end }
+        : { ...rect, top: start, bottom: end },
+      out,
+    );
+    start = end;
+  });
+}
+
+/** The terminal next to `id` on that side, sharing the longest border. */
+export function findNeighborPane(
+  root: PaneNode,
+  id: string,
+  side: Edge,
+): string | null {
+  const rects = new Map<string, Rect>();
+  leafRects(root, { left: 0, top: 0, right: 1, bottom: 1 }, rects);
+  const from = rects.get(id);
+  if (!from) return null;
+  const opposite = {
+    left: "right",
+    right: "left",
+    top: "bottom",
+    bottom: "top",
+  } as const;
+  const [start, end] =
+    side === "left" || side === "right"
+      ? (["top", "bottom"] as const)
+      : (["left", "right"] as const);
+  const EPSILON = 1e-6;
+  let best: { id: string; shared: number } | null = null;
+  for (const [otherId, rect] of rects) {
+    if (Math.abs(rect[opposite[side]] - from[side]) > EPSILON) continue;
+    const shared =
+      Math.min(rect[end], from[end]) - Math.max(rect[start], from[start]);
+    if (otherId !== id && shared > EPSILON + (best?.shared ?? 0)) {
+      best = { id: otherId, shared };
+    }
+  }
+  return best?.id ?? null;
+}
+
 export function validatePaneTree(
   root: PaneNode | null | undefined,
 ): TreeResult<true> {

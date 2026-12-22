@@ -134,6 +134,13 @@ export class TerminalRuntime implements TerminalRuntimeHandle {
     this.adapter.setOnCwdChange?.(handler);
   }
 
+  paste(text: string): void {
+    if (this.disposed) {
+      return;
+    }
+    this.adapter.paste?.(text);
+  }
+
   search(
     term: string,
     direction: TerminalSearchDirection,

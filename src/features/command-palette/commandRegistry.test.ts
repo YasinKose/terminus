@@ -32,6 +32,7 @@ const ctx = {
   splitVertical: vi.fn(),
   closePane: vi.fn(),
   findInTerminal: vi.fn(),
+  focusNeighborPane: vi.fn(),
   nextWorkspace: vi.fn(),
   prevWorkspace: vi.fn(),
   selectProject: vi.fn(),
@@ -255,5 +256,20 @@ describe("useCommandActions workspace persistence", () => {
     const saved = useWorkspaceStore.getState().getWorkspace("w1");
     const root = JSON.parse(saved?.rootJson ?? "null");
     expect(root.children[1].initialCwd).toBe("/work/sub");
+
+    const right = saved?.activePaneId;
+    expect(right).toBe(root.children[1].id);
+    await act(async () => {
+      await result.current.focusNeighborPane("left");
+    });
+    expect(useWorkspaceStore.getState().getWorkspace("w1")?.activePaneId).toBe(
+      "t-a",
+    );
+    await act(async () => {
+      await result.current.focusNeighborPane("left");
+    });
+    expect(useWorkspaceStore.getState().getWorkspace("w1")?.activePaneId).toBe(
+      "t-a",
+    );
   });
 });

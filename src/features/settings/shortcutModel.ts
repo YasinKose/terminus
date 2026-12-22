@@ -14,7 +14,11 @@ export type ShortcutCommandId =
   | "nextWorkspace"
   | "prevWorkspace"
   | "openSettings"
-  | "findInTerminal";
+  | "findInTerminal"
+  | "focusPaneLeft"
+  | "focusPaneRight"
+  | "focusPaneUp"
+  | "focusPaneDown";
 
 export type ShortcutChord = {
   key: string;
@@ -52,6 +56,10 @@ export const SHORTCUT_COMMANDS: {
   { id: "prevWorkspace", label: "Previous workspace" },
   { id: "openSettings", label: "Open settings" },
   { id: "findInTerminal", label: "Find in terminal" },
+  { id: "focusPaneLeft", label: "Focus pane on the left" },
+  { id: "focusPaneRight", label: "Focus pane on the right" },
+  { id: "focusPaneUp", label: "Focus pane above" },
+  { id: "focusPaneDown", label: "Focus pane below" },
 ];
 
 export const DEFAULT_SHORTCUTS: ShortcutMap = {
@@ -68,6 +76,10 @@ export const DEFAULT_SHORTCUTS: ShortcutMap = {
   prevWorkspace: { key: "[", meta: true, ctrl: false, alt: false, shift: false },
   openSettings: { key: ",", meta: true, ctrl: false, alt: false, shift: false },
   findInTerminal: { key: "f", meta: true, ctrl: false, alt: false, shift: false },
+  focusPaneLeft: { key: "arrowleft", meta: true, ctrl: false, alt: true, shift: false },
+  focusPaneRight: { key: "arrowright", meta: true, ctrl: false, alt: true, shift: false },
+  focusPaneUp: { key: "arrowup", meta: true, ctrl: false, alt: true, shift: false },
+  focusPaneDown: { key: "arrowdown", meta: true, ctrl: false, alt: true, shift: false },
 };
 
 /**
@@ -194,6 +206,10 @@ export function defaultShortcutsForPlatform(
       alt: true,
       shift: false,
     },
+    focusPaneLeft: { key: "arrowleft", meta: false, ctrl: false, alt: true, shift: false },
+    focusPaneRight: { key: "arrowright", meta: false, ctrl: false, alt: true, shift: false },
+    focusPaneUp: { key: "arrowup", meta: false, ctrl: false, alt: true, shift: false },
+    focusPaneDown: { key: "arrowdown", meta: false, ctrl: false, alt: true, shift: false },
   };
 }
 

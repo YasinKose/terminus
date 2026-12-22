@@ -14,6 +14,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { useSettingsStore } from "@/features/settings/settingsStore";
 import { useTerminalStore } from "@/features/terminal/terminalStore";
+import { openWebUrl } from "@/lib/tauri/links";
 import { useUpdateStore } from "./updateStore";
 
 export const RELEASES_URL =
@@ -92,7 +93,11 @@ export function UpdateHost() {
               ? t("updates.dialog.later")
               : t("common.actions.close")}
           </AlertDialogCancel>
-          {!installable ? null : phase === "ready" || phase === "installing" ? (
+          {!installable ? (
+            <Button onClick={() => openWebUrl(RELEASES_URL)}>
+              {t("updates.dialog.openPage")}
+            </Button>
+          ) : phase === "ready" || phase === "installing" ? (
             <Button disabled={busy} onClick={() => void install()}>
               {t("updates.dialog.install")}
             </Button>

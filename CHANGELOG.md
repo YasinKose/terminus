@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Added
+
+- ⌘-click (Ctrl+click on Windows and Linux) opens web links from terminal
+  output in the browser; hovering shows the real address.
+- ⌘⌥ + arrow keys (Alt + arrow keys on Windows and Linux) move to the pane on
+  that side.
+- Files dropped on a terminal insert their quoted paths.
+
 ## 0.2.5 — 2026-12-22
 
 ### Added

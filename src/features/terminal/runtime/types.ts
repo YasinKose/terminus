@@ -18,6 +18,7 @@ export type TerminalAdapter = {
   setOnBell?: (handler: () => void) => void;
   setOnCwdChange?: (handler: (cwd: string) => void) => void;
   setOnAttention?: (handler: () => void) => void;
+  paste?: (text: string) => void;
   search?: (
     term: string,
     direction: TerminalSearchDirection,
@@ -53,6 +54,8 @@ export type TerminalRuntimeHandle = {
   setOnBell: (handler: () => void) => void;
   setOnCwdChange: (handler: (cwd: string) => void) => void;
   setOnAttention: (handler: () => void) => void;
+  /** Inserts text the way a paste does, honouring bracketed paste mode. */
+  paste: (text: string) => void;
   /** `fromLatest` restarts at the newest output, e.g. when the text changed. */
   search: (
     term: string,

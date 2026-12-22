@@ -1,6 +1,15 @@
 import { useCallback, useMemo } from "react";
-import { createTerminalLeaf, type PaneNode } from "@/features/panes/model";
-import { collectTerminalIds, findNode, splitPane } from "@/features/panes/tree";
+import {
+  createTerminalLeaf,
+  type Edge,
+  type PaneNode,
+} from "@/features/panes/model";
+import {
+  collectTerminalIds,
+  findNeighborPane,
+  findNode,
+  splitPane,
+} from "@/features/panes/tree";
 import { useProjectStore } from "@/features/projects/projectStore";
 import { useSettingsStore } from "@/features/settings/settingsStore";
 import { resolveSplitCwd } from "@/features/terminal/splitCwd";
@@ -167,6 +176,22 @@ export function useCommandActions(options: {
     if (paneId) useUiStore.getState().openTerminalSearch(paneId);
   }, [activeWorkspaceId, workspaces]);
 
+  const focusNeighborPane = useCallback(
+    async (side: Edge) => {
+      if (!activeWorkspaceId) return;
+      const ws = useWorkspaceStore.getState().getWorkspace(activeWorkspaceId);
+      const root = parseRoot(ws?.rootJson ?? null);
+      if (!ws || !root) return;
+      const current = ws.activePaneId ?? collectTerminalIds(root)[0];
+      const target = current ? findNeighborPane(root, current, side) : null;
+      if (!target) return;
+      const ui = useUiStore.getState();
+      if (ui.focusedPanes[ws.id]) ui.setFocusedPane(ws.id, target);
+      await saveWorkspace({ ...ws, activePaneId: target });
+    },
+    [activeWorkspaceId, saveWorkspace],
+  );
+
   const toggleFocusPane = useCallback(async () => {
     if (!activeWorkspaceId) return;
     const ws = workspaces.find((w) => w.id === activeWorkspaceId);
@@ -226,6 +251,7 @@ export function useCommandActions(options: {
       splitVertical: () => splitInDirection("column"),
       closePane,
       findInTerminal,
+      focusNeighborPane,
       nextWorkspace,
       prevWorkspace,
       selectProject: (projectId: string) => selectProject(projectId),
@@ -248,6 +274,7 @@ export function useCommandActions(options: {
       activeProjectId,
       closePane,
       findInTerminal,
+      focusNeighborPane,
       newTerminal,
       newWorkspace,
       nextWorkspace,

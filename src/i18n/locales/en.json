@@ -272,6 +272,10 @@
     "splitHorizontal": "Split horizontal",
     "splitVertical": "Split vertical",
     "findInTerminal": "Find in terminal",
+    "focusPaneLeft": "Focus pane on the left",
+    "focusPaneRight": "Focus pane on the right",
+    "focusPaneUp": "Focus pane above",
+    "focusPaneDown": "Focus pane below",
     "closePane": "Close pane",
     "nextWorkspace": "Next workspace",
     "prevWorkspace": "Previous workspace",
@@ -619,7 +623,9 @@
     "loadTerminalFont": "Could not load the terminal font",
     "terminalFontMissing": "The font is not installed on this computer.",
     "listTerminalFonts": "Could not list installed fonts",
-    "savePreference": "Could not save the setting"
+    "savePreference": "Could not save the setting",
+    "openLink": "Could not open the link",
+    "fileDrop": "Could not listen for dropped files"
   },
   "updates": {
     "titlebar": "Update {{version}}",
@@ -633,7 +639,8 @@
       "manual": "This installation cannot update itself. Download the new package from this page:",
       "download": "Download",
       "install": "Install and restart",
-      "later": "Later"
+      "later": "Later",
+      "openPage": "Open page"
     },
     "settings": {
       "title": "Updates",

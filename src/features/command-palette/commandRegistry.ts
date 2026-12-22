@@ -1,3 +1,4 @@
+import type { Edge } from "@/features/panes/model";
 import type { ShortcutCommandId } from "@/features/settings/shortcutModel";
 import i18n from "@/i18n";
 import type { TFunction } from "i18next";
@@ -25,6 +26,7 @@ export type CommandContext = {
   splitVertical: () => void | Promise<void>;
   closePane: () => void;
   findInTerminal: () => void;
+  focusNeighborPane: (side: Edge) => void | Promise<void>;
   nextWorkspace: () => void | Promise<void>;
   prevWorkspace: () => void | Promise<void>;
   selectProject: (projectId: string) => void | Promise<void>;
@@ -115,6 +117,30 @@ export function buildCommands(
       label: t("commands.findInTerminal"),
       keywords: ["search"],
       run: () => ctx.findInTerminal(),
+    },
+    {
+      id: "focusPaneLeft",
+      label: t("commands.focusPaneLeft"),
+      keywords: ["pane", "left"],
+      run: () => ctx.focusNeighborPane("left"),
+    },
+    {
+      id: "focusPaneRight",
+      label: t("commands.focusPaneRight"),
+      keywords: ["pane", "right"],
+      run: () => ctx.focusNeighborPane("right"),
+    },
+    {
+      id: "focusPaneUp",
+      label: t("commands.focusPaneUp"),
+      keywords: ["pane", "up"],
+      run: () => ctx.focusNeighborPane("top"),
+    },
+    {
+      id: "focusPaneDown",
+      label: t("commands.focusPaneDown"),
+      keywords: ["pane", "down"],
+      run: () => ctx.focusNeighborPane("bottom"),
     },
     {
       id: "closePane",

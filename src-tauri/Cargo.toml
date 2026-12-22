@@ -1,6 +1,6 @@
 [package]
 name = "terminus"
-version = "0.2.3"
+version = "0.2.4"
 description = "Multi-OS local terminal workspace"
 authors = ["Terminus"]
 edition = "2021"
@@ -19,7 +19,7 @@ serde_json = "1"
 thiserror = "2"
 tauri = { version = "2", features = ["macos-private-api"] }
 portable-pty = "0.9"
-rusqlite = { version = "0.37", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 parking_lot = "0.12"
 tauri-plugin-dialog = "2"

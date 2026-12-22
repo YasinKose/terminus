@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## 0.2.4 — 2026-12-22
+
 ### Added
 
 - Terminal font setting lists the monospaced fonts installed on the computer,
@@ -44,6 +46,8 @@
 - Turkish letters (ş, ı, ğ, ü, ç) looked thinner than the letters around them.
 - Emoji overlapped the next character; they now take two cells.
 - Terminal pane header icon touched the title.
+- Updated Rust dependencies with published security advisories, including the
+  bundled SQLite.
 - Clear stale Focus state when closing the focused pane, closing a
   workspace/project, splitting while focused (header **and** command-palette /
   shortcut splits), or completing a cross-workspace pane drag (source +

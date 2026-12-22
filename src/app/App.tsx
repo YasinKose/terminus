@@ -1,8 +1,8 @@
 import { useEffect } from "react";
 import { AppShell } from "@/app/AppShell";
 import { CloseHost } from "@/app/CloseHost";
+import { parseRoot } from "@/features/panes/parseRoot";
 import { collectTerminalIds } from "@/features/panes/tree";
-import type { PaneNode } from "@/features/panes/model";
 import {
   DEFAULT_PROJECT_COLOR,
   useProjectStore,
@@ -26,15 +26,6 @@ export type AppProps = {
   autoBootstrap?: boolean;
   interceptWindowClose?: boolean;
 };
-
-function parseRoot(rootJson: string | null): PaneNode | null {
-  if (!rootJson) return null;
-  try {
-    return JSON.parse(rootJson) as PaneNode;
-  } catch {
-    return null;
-  }
-}
 
 export function App({
   dialogApi = tauriDialogApi,

@@ -5,7 +5,8 @@ import {
   WorkbenchPanel,
   WorkbenchSectionHeader,
 } from "@/components/workbench/WorkbenchPanel";
-import { createTerminalLeaf, type PaneNode } from "@/features/panes/model";
+import { createTerminalLeaf } from "@/features/panes/model";
+import { parseRoot } from "@/features/panes/parseRoot";
 import { collectTerminalIds, splitPane } from "@/features/panes/tree";
 import { useTmuxStore } from "@/features/tmux/tmuxStore";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
@@ -24,15 +25,6 @@ export type TmuxPanelProps = {
   open: boolean;
   onClose: () => void;
 };
-
-function parseRoot(rootJson: string | null): PaneNode | null {
-  if (!rootJson) return null;
-  try {
-    return JSON.parse(rootJson) as PaneNode;
-  } catch {
-    return null;
-  }
-}
 
 export function TmuxPanel({ projectId, open, onClose }: TmuxPanelProps) {
   const { t } = useTranslation();

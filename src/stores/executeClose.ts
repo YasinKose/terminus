@@ -1,3 +1,4 @@
+import { parseRoot } from "@/features/panes/parseRoot";
 import { collectTerminalIds, removePane } from "@/features/panes/tree";
 import type { PaneNode } from "@/features/panes/model";
 import { getDefaultTerminalRuntimeRegistry } from "@/features/terminal/runtime";
@@ -21,15 +22,6 @@ export type ExecuteCloseDeps = {
   registry?: { delete: (sessionId: string) => void; disposeAll?: () => void };
   destroyWindow?: () => Promise<void>;
 };
-
-function parseRoot(rootJson: string | null): PaneNode | null {
-  if (!rootJson) return null;
-  try {
-    return JSON.parse(rootJson) as PaneNode;
-  } catch {
-    return null;
-  }
-}
 
 function toRecord(ws: WorkspaceView, root: PaneNode | null): WorkspaceRecord {
   return {

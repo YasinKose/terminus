@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   collectTerminalIds,
-  movePaneBetweenWorkspaces,
   removePane,
   setTerminalProfile,
   splitPane,
   swapPanes,
 } from "./tree";
+import { commitDrag } from "./PaneDragController";
 import type { PaneNode, TerminalLeaf } from "./model";
 import { createTerminalLeaf } from "./model";
 import { TerminalRuntimeRegistry } from "@/features/terminal/runtime/TerminalRuntimeRegistry";
@@ -106,27 +106,28 @@ describe("pane identity invariants", () => {
     };
     const dest: PaneNode = leaf("dest-leaf");
 
-    const moved = movePaneBetweenWorkspaces(source, dest, "move-me", true);
-    expect(moved.ok).toBe(true);
-    if (!moved.ok) return;
-
-    expect(moved.value.moved.id).toBe("move-me");
-    expect(collectTerminalIds(moved.value.destRoot)).toContain("move-me");
-    expect(collectTerminalIds(moved.value.sourceRoot)).toEqual(["stay"]);
+    const moved = commitDrag(
+      {
+        status: "dragging",
+        source: {
+          paneId: "move-me",
+          workspaceId: "src",
+          projectId: "p1",
+          pointerId: 1,
+        },
+        over: { kind: "workspace", workspaceId: "dest" },
+      },
+      { src: source, dest },
+    );
+    if (!moved.ok || moved.kind !== "cross-workspace") {
+      throw new Error("expected a move");
+    }
+    expect(collectTerminalIds(moved.destRoot)).toContain("move-me");
+    expect(collectTerminalIds(moved.sourceRoot)).toEqual(["stay"]);
 
     const runtime = registry.acquire("move-me");
     expect(runtime.sessionId).toBe("move-me");
     expect(registry.acquire("move-me")).toBe(runtime);
-  });
-
-  it("rejects cross-project pane moves", () => {
-    const result = movePaneBetweenWorkspaces(
-      leaf("a"),
-      leaf("b"),
-      "a",
-      false,
-    );
-    expect(result.ok).toBe(false);
   });
 
   it("last pane removal yields null empty workspace root", () => {

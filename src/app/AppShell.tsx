@@ -15,8 +15,8 @@ import { ShortcutHost } from "@/features/settings/ShortcutHost";
 import { useSettingsStore } from "@/features/settings/settingsStore";
 import { useSourcePreviewStore } from "@/features/source-preview/sourcePreviewStore";
 import { useUiStore } from "@/features/ui/uiStore";
+import { parseRoot } from "@/features/panes/parseRoot";
 import { collectTerminalIds } from "@/features/panes/tree";
-import type { PaneNode } from "@/features/panes/model";
 import { WorkspaceArea } from "@/features/workspaces/WorkspaceArea";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import { reportError } from "@/lib/errors";
@@ -55,15 +55,6 @@ const SourcePreviewWorkspace = lazy(() =>
     default: module.SourcePreviewWorkspace,
   })),
 );
-
-function parseRoot(rootJson: string | null): PaneNode | null {
-  if (!rootJson) return null;
-  try {
-    return JSON.parse(rootJson) as PaneNode;
-  } catch {
-    return null;
-  }
-}
 
 function countTerminalsInWorkspace(rootJson: string | null): number {
   return collectTerminalIds(parseRoot(rootJson)).length;

@@ -1,16 +1,8 @@
-import type { PaneNode, TerminalLeaf } from "@/features/panes/model";
+import type { TerminalLeaf } from "@/features/panes/model";
+import { parseRoot } from "@/features/panes/parseRoot";
 import { collectTerminalIds, findNode } from "@/features/panes/tree";
 import type { WorkspaceView } from "@/lib/tauri/contracts";
 import type { AttentionReason } from "./programStatus";
-
-function parseRoot(rootJson: string | null): PaneNode | null {
-  if (!rootJson) return null;
-  try {
-    return JSON.parse(rootJson) as PaneNode;
-  } catch {
-    return null;
-  }
-}
 
 export function findTerminal(
   workspaces: WorkspaceView[],

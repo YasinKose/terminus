@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   cancelDrag,
-  commitDragGuarded,
+  commitDrag,
   createIdleDragState,
   hitTestDropZone,
   startDrag,
@@ -67,10 +67,9 @@ describe("PaneDragController", () => {
       paneId: "t-a",
       zone: "center",
     });
-    const result = commitDragGuarded(
+    const result = commitDrag(
       state,
-      { projectId: "proj-1", roots: { "ws-a": root } },
-      { "ws-a": "proj-1" },
+      { "ws-a": root },
     );
     expect(result).toEqual({ ok: true, kind: "noop" });
   });
@@ -86,10 +85,9 @@ describe("PaneDragController", () => {
       paneId: "t-b",
       zone: "center",
     });
-    const result = commitDragGuarded(
+    const result = commitDrag(
       state,
-      { projectId: "proj-1", roots: { "ws-a": root } },
-      { "ws-a": "proj-1" },
+      { "ws-a": root },
     );
     expect(result.ok).toBe(true);
     if (!result.ok || result.kind !== "same-workspace") {
@@ -117,10 +115,9 @@ describe("PaneDragController", () => {
         zone: edge,
       });
       let splitCounter = 0;
-      const result = commitDragGuarded(
+      const result = commitDrag(
         state,
-        { projectId: "proj-1", roots: { "ws-a": root } },
-        { "ws-a": "proj-1" },
+        { "ws-a": root },
         () => `split-${++splitCounter}`,
       );
       expect(result.ok).toBe(true);
@@ -135,28 +132,50 @@ describe("PaneDragController", () => {
     },
   );
 
-  it("rejects cross-project workspace drops", () => {
-    const sourceRoot = createTerminalLeaf("t-a");
-    const destRoot = createTerminalLeaf("t-b");
-    let state = dragging("t-a", "ws-a", "proj-1");
-    state = updateDragOver(state, {
+  it("moves into an empty workspace", () => {
+    const state = updateDragOver(dragging("t-a", "ws-a", "proj-1"), {
       kind: "workspace",
       workspaceId: "ws-b",
     });
-    const result = commitDragGuarded(
-      state,
-      {
-        projectId: "proj-1",
-        roots: { "ws-a": sourceRoot, "ws-b": destRoot },
-      },
-      { "ws-a": "proj-1", "ws-b": "proj-other" },
-    );
-    expect(result.ok).toBe(false);
-    if (result.ok) throw new Error("expected error");
-    expect(result.error).toMatch(/cross-project/i);
+    const result = commitDrag(state, {
+      "ws-a": createTerminalLeaf("t-a"),
+      "ws-b": null,
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      kind: "cross-workspace",
+      sourceRoot: null,
+      destRoot: { id: "t-a" },
+    });
   });
 
-  it("cross-workspace same-project move returns atomic dual roots", () => {
+  it("drops beside a pane of another workspace", () => {
+    const state = updateDragOver(dragging("t-a", "ws-a", "proj-1"), {
+      kind: "pane",
+      paneId: "t-b",
+      zone: "left",
+    });
+    const result = commitDrag(state, {
+      "ws-a": createTerminalLeaf("t-a"),
+      "ws-b": createTerminalLeaf("t-b"),
+    });
+    if (!result.ok || result.kind !== "cross-workspace") {
+      throw new Error("expected cross-workspace");
+    }
+    expect(collectTerminalIds(result.destRoot)).toEqual(["t-a", "t-b"]);
+  });
+
+  it("refuses a workspace that no longer exists", () => {
+    const state = updateDragOver(dragging("t-a", "ws-a", "proj-1"), {
+      kind: "workspace",
+      workspaceId: "gone",
+    });
+    expect(commitDrag(state, { "ws-a": createTerminalLeaf("t-a") }).ok).toBe(
+      false,
+    );
+  });
+
+  it("cross-workspace move returns atomic dual roots", () => {
     const sourceRoot = split("s1", "row", [
       createTerminalLeaf("t-a"),
       createTerminalLeaf("t-keep"),
@@ -167,13 +186,9 @@ describe("PaneDragController", () => {
       kind: "workspace",
       workspaceId: "ws-b",
     });
-    const result = commitDragGuarded(
+    const result = commitDrag(
       state,
-      {
-        projectId: "proj-1",
-        roots: { "ws-a": sourceRoot, "ws-b": destRoot },
-      },
-      { "ws-a": "proj-1", "ws-b": "proj-1" },
+      { "ws-a": sourceRoot, "ws-b": destRoot },
     );
     expect(result.ok).toBe(true);
     if (!result.ok || result.kind !== "cross-workspace") {
@@ -191,10 +206,9 @@ describe("PaneDragController", () => {
       kind: "workspace",
       workspaceId: "ws-a",
     });
-    const result = commitDragGuarded(
+    const result = commitDrag(
       state,
-      { projectId: "proj-1", roots: { "ws-a": root } },
-      { "ws-a": "proj-1" },
+      { "ws-a": root },
     );
     expect(result).toEqual({ ok: true, kind: "noop" });
   });
@@ -207,18 +221,14 @@ describe("PaneDragController", () => {
       zone: "center",
     });
     state = cancelDrag(state);
-    const result = commitDragGuarded(
+    const result = commitDrag(
       state,
       {
-        projectId: "proj-1",
-        roots: {
           "ws-a": split("s1", "row", [
             createTerminalLeaf("t-a"),
             createTerminalLeaf("t-b"),
           ]),
         },
-      },
-      { "ws-a": "proj-1" },
     );
     expect(result).toEqual({ ok: true, kind: "noop" });
   });

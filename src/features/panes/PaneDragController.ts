@@ -1,8 +1,8 @@
-import type { Edge, PaneNode, TerminalLeaf } from "./model";
+import type { Edge, PaneNode } from "./model";
 import {
+  appendPane,
   findNode,
   insertPaneAtEdge,
-  movePaneBetweenWorkspaces,
   removePane,
   swapPanes,
 } from "./tree";
@@ -48,11 +48,6 @@ export type DragCommitResult =
     }
   | { ok: false; error: string };
 
-export type WorkspaceRoots = {
-  projectId: string;
-  roots: Record<string, PaneNode | null>;
-};
-
 export function createIdleDragState(): DragState {
   return { status: "idle" };
 }
@@ -96,175 +91,86 @@ export function hitTestDropZone(
   return "center";
 }
 
-function isSelfDrop(source: DragSource, over: DragTarget): boolean {
-  if (over.kind === "pane") {
-    return (
-      over.paneId === source.paneId &&
-      true
-    );
-  }
-  return over.workspaceId === source.workspaceId;
-}
-
+/**
+ * What a drop changes. `roots` holds the layout of every workspace; a missing
+ * key means the workspace does not exist, null that it is empty.
+ */
 export function commitDrag(
   state: DragState,
-  workspaceRoots: WorkspaceRoots,
+  roots: Record<string, PaneNode | null>,
   newSplitIdFactory: () => string = () => crypto.randomUUID(),
 ): DragCommitResult {
   if (state.status !== "dragging" || !state.over) {
     return { ok: true, kind: "noop" };
   }
-
   const { source, over } = state;
-
-  if (over.kind === "pane" && over.paneId === source.paneId) {
+  const paneId = source.paneId;
+  if (
+    over.kind === "pane"
+      ? over.paneId === paneId
+      : over.workspaceId === source.workspaceId
+  ) {
     return { ok: true, kind: "noop" };
   }
 
-  if (over.kind === "workspace" && over.workspaceId === source.workspaceId) {
-    return { ok: true, kind: "noop" };
+  const sourceRoot = roots[source.workspaceId];
+  const leaf = findNode(sourceRoot, paneId);
+  if (!sourceRoot || leaf?.type !== "terminal") {
+    return { ok: false, error: `source terminal not found: ${paneId}` };
+  }
+  const destWorkspaceId =
+    over.kind === "workspace"
+      ? over.workspaceId
+      : findWorkspaceForPane(roots, over.paneId);
+  if (!destWorkspaceId || roots[destWorkspaceId] === undefined) {
+    return { ok: false, error: "destination not found" };
   }
 
-  const sourceRoot = workspaceRoots.roots[source.workspaceId];
-  if (!sourceRoot) {
-    return { ok: false, error: `source workspace has no root: ${source.workspaceId}` };
-  }
-
-  const movedNode = findNode(sourceRoot, source.paneId);
-  if (!movedNode || movedNode.type !== "terminal") {
-    return { ok: false, error: `source terminal not found: ${source.paneId}` };
-  }
-  const movedLeaf = movedNode as TerminalLeaf;
-
-  if (over.kind === "workspace") {
-    const destRoot = workspaceRoots.roots[over.workspaceId];
-    if (destRoot === undefined) {
-      return { ok: false, error: `destination workspace not found: ${over.workspaceId}` };
-    }
-
-    if (destRoot === null) {
-      const removed = removePane(sourceRoot, source.paneId);
-      if (!removed.ok) return { ok: false, error: removed.error };
-      return {
-        ok: true,
-        kind: "cross-workspace",
-        sourceWorkspaceId: source.workspaceId,
-        destWorkspaceId: over.workspaceId,
-        sourceRoot: removed.value,
-        destRoot: { ...movedLeaf },
-        activePaneId: source.paneId,
-      };
-    }
-
-    const moved = movePaneBetweenWorkspaces(
-      sourceRoot,
-      destRoot,
-      source.paneId,
-      true,
-    );
-    if (!moved.ok) return { ok: false, error: moved.error };
+  const sameWorkspace = destWorkspaceId === source.workspaceId;
+  if (sameWorkspace && over.kind === "pane" && over.zone === "center") {
+    const swapped = swapPanes(sourceRoot, paneId, over.paneId);
+    if (!swapped.ok) return swapped;
     return {
       ok: true,
-      kind: "cross-workspace",
-      sourceWorkspaceId: source.workspaceId,
-      destWorkspaceId: over.workspaceId,
-      sourceRoot: moved.value.sourceRoot,
-      destRoot: moved.value.destRoot,
-      activePaneId: source.paneId,
+      kind: "same-workspace",
+      workspaceId: source.workspaceId,
+      root: swapped.value,
+      activePaneId: paneId,
     };
   }
 
-  const destWorkspaceId = findWorkspaceForPane(
-    workspaceRoots.roots,
-    over.paneId,
-  );
-  if (!destWorkspaceId) {
-    return { ok: false, error: `target pane not found: ${over.paneId}` };
-  }
+  const removed = removePane(sourceRoot, paneId);
+  if (!removed.ok) return removed;
+  const target = sameWorkspace ? removed.value : roots[destWorkspaceId];
+  const inserted =
+    over.kind === "pane" && over.zone !== "center" && target
+      ? insertPaneAtEdge(
+          target,
+          over.paneId,
+          over.zone,
+          leaf,
+          newSplitIdFactory(),
+        )
+      : appendPane(target, leaf, newSplitIdFactory());
+  if (!inserted.ok) return inserted;
 
-
-  if (destWorkspaceId === source.workspaceId) {
-    if (over.zone === "center") {
-      const swapped = swapPanes(sourceRoot, source.paneId, over.paneId);
-      if (!swapped.ok) return { ok: false, error: swapped.error };
-      return {
-        ok: true,
-        kind: "same-workspace",
-        workspaceId: source.workspaceId,
-        root: swapped.value,
-        activePaneId: source.paneId,
-      };
-    }
-
-    const removed = removePane(sourceRoot, source.paneId);
-    if (!removed.ok) return { ok: false, error: removed.error };
-    if (!removed.value) {
-      return { ok: false, error: "cannot move sole pane onto edge of itself" };
-    }
-
-    if (!findNode(removed.value, over.paneId)) {
-      return { ok: false, error: `target disappeared after remove: ${over.paneId}` };
-    }
-
-    const inserted = insertPaneAtEdge(
-      removed.value,
-      over.paneId,
-      over.zone,
-      movedLeaf,
-      newSplitIdFactory(),
-    );
-    if (!inserted.ok) return { ok: false, error: inserted.error };
+  if (sameWorkspace) {
     return {
       ok: true,
       kind: "same-workspace",
       workspaceId: source.workspaceId,
       root: inserted.value,
-      activePaneId: source.paneId,
+      activePaneId: paneId,
     };
   }
-
-  const destRoot = workspaceRoots.roots[destWorkspaceId];
-  if (!destRoot) {
-    return { ok: false, error: `destination root missing: ${destWorkspaceId}` };
-  }
-
-  const moved = movePaneBetweenWorkspaces(
-    sourceRoot,
-    destRoot,
-    source.paneId,
-    true,
-  );
-  if (!moved.ok) return { ok: false, error: moved.error };
-
-  let nextDest = moved.value.destRoot;
-  if (over.zone !== "center") {
-    const stripped = removePane(nextDest, source.paneId);
-    if (!stripped.ok || !stripped.value) {
-      return { ok: false, error: stripped.ok ? "empty dest after strip" : stripped.error };
-    }
-    if (!findNode(stripped.value, over.paneId)) {
-      nextDest = moved.value.destRoot;
-    } else {
-      const reinsert = insertPaneAtEdge(
-        stripped.value,
-        over.paneId,
-        over.zone,
-        movedLeaf,
-        newSplitIdFactory(),
-      );
-      if (!reinsert.ok) return { ok: false, error: reinsert.error };
-      nextDest = reinsert.value;
-    }
-  }
-
   return {
     ok: true,
     kind: "cross-workspace",
     sourceWorkspaceId: source.workspaceId,
     destWorkspaceId,
-    sourceRoot: moved.value.sourceRoot,
-    destRoot: nextDest,
-    activePaneId: source.paneId,
+    sourceRoot: removed.value,
+    destRoot: inserted.value,
+    activePaneId: paneId,
   };
 }
 
@@ -276,52 +182,4 @@ export function findWorkspaceForPane(
     if (root && findNode(root, paneId)) return workspaceId;
   }
   return null;
-}
-
-export function assertSameProject(
-  sourceProjectId: string,
-  destProjectId: string,
-): { ok: true } | { ok: false; error: string } {
-  if (sourceProjectId !== destProjectId) {
-    return { ok: false, error: "cross-project pane moves are not allowed" };
-  }
-  return { ok: true };
-}
-
-export function commitDragGuarded(
-  state: DragState,
-  workspaceRoots: WorkspaceRoots,
-  workspaceProjectIds: Record<string, string>,
-  newSplitIdFactory?: () => string,
-): DragCommitResult {
-  if (state.status !== "dragging" || !state.over) {
-    return { ok: true, kind: "noop" };
-  }
-
-  let destWorkspaceId: string | null = null;
-  if (state.over.kind === "workspace") {
-    destWorkspaceId = state.over.workspaceId;
-  } else {
-    destWorkspaceId = findWorkspaceForPane(
-      workspaceRoots.roots,
-      state.over.paneId,
-    );
-  }
-
-  if (destWorkspaceId) {
-    const destProject = workspaceProjectIds[destWorkspaceId];
-    if (destProject && destProject !== state.source.projectId) {
-      return { ok: false, error: "cross-project pane moves are not allowed" };
-    }
-  }
-
-  if (
-    state.over.kind === "workspace" &&
-    state.over.workspaceId === state.source.workspaceId
-  ) {
-    return { ok: true, kind: "noop" };
-  }
-
-  void isSelfDrop;
-  return commitDrag(state, workspaceRoots, newSplitIdFactory);
 }

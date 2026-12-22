@@ -82,6 +82,9 @@ pub enum PaneNode {
         title_override: Option<String>,
         #[serde(default, rename = "tmuxSession", alias = "tmux_session")]
         tmux_session: Option<String>,
+        /// Runs without a place on screen.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        hidden: bool,
     },
     #[serde(rename = "split")]
     Split {

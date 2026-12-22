@@ -30,6 +30,30 @@ export function collectTerminalIds(root: PaneNode | null | undefined): string[] 
   return root.children.flatMap((child) => collectTerminalIds(child));
 }
 
+/**
+ * The part of the layout that is on screen: without hidden terminals and the
+ * splits they leave empty. Node ids stay, so visible panes keep their identity.
+ */
+export function visibleTree(
+  root: PaneNode | null | undefined,
+): PaneNode | null {
+  if (!root) return null;
+  if (root.type === "terminal") return root.hidden ? null : root;
+  const children: PaneNode[] = [];
+  const sizes: number[] = [];
+  root.children.forEach((child, index) => {
+    const visible = visibleTree(child);
+    if (!visible) return;
+    children.push(visible);
+    sizes.push(root.sizes[index] ?? 0);
+  });
+  return children.length > 0 ? { ...root, children, sizes } : null;
+}
+
+export function collectVisibleIds(root: PaneNode | null | undefined): string[] {
+  return collectTerminalIds(visibleTree(root));
+}
+
 type Rect = { left: number; top: number; right: number; bottom: number };
 
 function leafRects(node: PaneNode, rect: Rect, out: Map<string, Rect>): void {
@@ -60,8 +84,10 @@ export function findNeighborPane(
   id: string,
   side: Edge,
 ): string | null {
+  const visible = visibleTree(root);
+  if (!visible) return null;
   const rects = new Map<string, Rect>();
-  leafRects(root, { left: 0, top: 0, right: 1, bottom: 1 }, rects);
+  leafRects(visible, { left: 0, top: 0, right: 1, bottom: 1 }, rects);
   const from = rects.get(id);
   if (!from) return null;
   const opposite = {
@@ -216,24 +242,27 @@ function replaceNode(
   });
 }
 
-export function renameTerminal(
+function updateTerminal(
   root: PaneNode,
   terminalId: string,
-  title: string,
+  patch: Partial<Omit<TerminalLeaf, "type" | "id">>,
 ): TreeResult<PaneNode> {
   const terminal = findNode(root, terminalId);
   if (!terminal) return err(`terminal not found: ${terminalId}`);
   if (terminal.type !== "terminal") {
     return err(`node ${terminalId} is not a terminal`);
   }
+  return replaceNode(root, terminalId, { ...terminal, ...patch });
+}
 
+export function renameTerminal(
+  root: PaneNode,
+  terminalId: string,
+  title: string,
+): TreeResult<PaneNode> {
   const nextTitle = title.trim();
   if (!nextTitle) return err("terminal title must not be empty");
-
-  return replaceNode(root, terminalId, {
-    ...terminal,
-    titleOverride: nextTitle,
-  });
+  return updateTerminal(root, terminalId, { titleOverride: nextTitle });
 }
 
 export function setTerminalProfile(
@@ -241,15 +270,26 @@ export function setTerminalProfile(
   terminalId: string,
   profileId: string | null,
 ): TreeResult<PaneNode> {
-  const terminal = findNode(root, terminalId);
-  if (!terminal) return err(`terminal not found: ${terminalId}`);
-  if (terminal.type !== "terminal") {
-    return err(`node ${terminalId} is not a terminal`);
-  }
-  const normalized = profileId?.trim() || null;
-  return replaceNode(root, terminalId, {
-    ...terminal,
-    profileId: normalized,
+  return updateTerminal(root, terminalId, {
+    profileId: profileId?.trim() || null,
+  });
+}
+
+export function setInitialCwd(
+  root: PaneNode,
+  terminalId: string,
+  initialCwd: string,
+): TreeResult<PaneNode> {
+  return updateTerminal(root, terminalId, { initialCwd });
+}
+
+export function setPaneHidden(
+  root: PaneNode,
+  terminalId: string,
+  hidden: boolean,
+): TreeResult<PaneNode> {
+  return updateTerminal(root, terminalId, {
+    hidden: hidden ? true : undefined,
   });
 }
 
@@ -508,70 +548,33 @@ export function insertPaneAtEdge(
   return replaceNode(root, targetId, split);
 }
 
-export function movePaneBetweenWorkspaces(
-  sourceRoot: PaneNode,
-  destRoot: PaneNode,
-  paneId: string,
-  sameProject: boolean,
-): TreeResult<{
-  sourceRoot: PaneNode | null;
-  destRoot: PaneNode;
-  moved: TerminalLeaf;
-}> {
-  if (!sameProject) {
-    return err("cross-project pane moves are not allowed");
+/** Adds a terminal at the end of the layout. */
+export function appendPane(
+  root: PaneNode | null,
+  leaf: TerminalLeaf,
+  newSplitId: string,
+): TreeResult<PaneNode> {
+  if (!root) return ok(cloneNode(leaf));
+  if (findNode(root, leaf.id)) {
+    return err(`duplicate terminal id: ${leaf.id}`);
   }
-
-  const movedNode = findNode(sourceRoot, paneId);
-  if (!movedNode || movedNode.type !== "terminal") {
-    return err(`terminal not found in source: ${paneId}`);
-  }
-  if (findNode(destRoot, paneId)) {
-    return err(`terminal already present in destination: ${paneId}`);
-  }
-
-  const removed = removePane(sourceRoot, paneId);
-  if (!removed.ok) return removed;
-
-  let cleanedSource = removed.value;
-  if (
-    cleanedSource &&
-    cleanedSource.type === "split" &&
-    cleanedSource.children.length === 0
-  ) {
-    cleanedSource = null;
-  }
-
-  const moved = cloneNode(movedNode) as TerminalLeaf;
-  let nextDest: PaneNode;
-
-  if (destRoot.type === "terminal") {
-    nextDest = {
+  if (root.type === "terminal") {
+    return ok({
       type: "split",
-      id: `split-move-${paneId}`,
+      id: newSplitId,
       direction: "row",
-      children: [cloneNode(destRoot), moved],
+      children: [cloneNode(root), cloneNode(leaf)],
       sizes: [50, 50],
-    };
-  } else {
-    const nextChildren = [...destRoot.children.map(cloneNode), moved];
-    const nextSizes = rebalanceAfterInsert(
-      destRoot.sizes,
-      destRoot.sizes.length,
-    );
-    const normalized = normalizeSizes(nextSizes);
-    if (!normalized.ok) return normalized;
-    nextDest = {
-      ...destRoot,
-      children: nextChildren,
-      sizes: normalized.value,
-    };
+    });
   }
-
+  const sizes = normalizeSizes(
+    rebalanceAfterInsert(root.sizes, root.sizes.length),
+  );
+  if (!sizes.ok) return sizes;
   return ok({
-    sourceRoot: cleanedSource,
-    destRoot: nextDest,
-    moved,
+    ...root,
+    children: [...root.children.map(cloneNode), cloneNode(leaf)],
+    sizes: sizes.value,
   });
 }
 
@@ -593,4 +596,36 @@ export function resizeSplit(
       sizes: normalized.value,
     });
   });
+}
+
+/**
+ * Applies sizes chosen for the visible children of a split. Hidden children
+ * keep their share, so they come back as large as they were.
+ */
+export function resizeVisibleSplit(
+  root: PaneNode,
+  visible: SplitContainer,
+  sizes: number[],
+): TreeResult<PaneNode> {
+  const normalized = normalizeSizes(sizes);
+  if (!normalized.ok) return normalized;
+  if (normalized.value.length !== visible.children.length) {
+    return err("size count must match children");
+  }
+  const visibleTotal = visible.sizes.reduce((sum, size) => sum + size, 0);
+  const nextById = new Map(
+    visible.children.map((child, index) => [
+      child.id,
+      (normalized.value[index]! / 100) * visibleTotal,
+    ]),
+  );
+  return updateSplit(root, visible.id, (split) =>
+    ok({
+      ...split,
+      children: split.children.map(cloneNode),
+      sizes: split.children.map(
+        (child, index) => nextById.get(child.id) ?? split.sizes[index]!,
+      ),
+    }),
+  );
 }

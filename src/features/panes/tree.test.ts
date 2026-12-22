@@ -1,10 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { createTerminalLeaf, type PaneNode, type SplitContainer } from "./model";
+import { createTerminalLeaf, type SplitContainer } from "./model";
 import {
   collectTerminalIds,
   findNode,
   insertPaneAtEdge,
-  movePaneBetweenWorkspaces,
   removePane,
   resizeSplit,
   setTerminalProfile,
@@ -130,35 +129,6 @@ describe("pane tree domain", () => {
     const split = result.value as SplitContainer;
     expect(split.direction).toBe("column");
     expect(split.children.map((c) => c.id)).toEqual(["t2", "t1"]);
-  });
-
-  it("moves a pane between workspaces of the same project", () => {
-    const source: SplitContainer = {
-      type: "split",
-      id: "s1",
-      direction: "row",
-      children: [leaf("stay"), leaf("move")],
-      sizes: [50, 50],
-    };
-    const dest: PaneNode = leaf("dest-only");
-    const result = movePaneBetweenWorkspaces(source, dest, "move", true);
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect(collectTerminalIds(result.value.sourceRoot)).toEqual(["stay"]);
-    expect(collectTerminalIds(result.value.destRoot).sort()).toEqual([
-      "dest-only",
-      "move",
-    ].sort());
-    expect(result.value.moved.id).toBe("move");
-  });
-
-  it("rejects cross-project moves", () => {
-    const source = leaf("move");
-    const dest = leaf("other");
-    const result = movePaneBetweenWorkspaces(source, dest, "move", false);
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.error).toMatch(/project/i);
   });
 
   it("normalizes finite positive sizes to 100", () => {

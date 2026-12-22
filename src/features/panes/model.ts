@@ -9,6 +9,8 @@ export interface TerminalLeaf {
   initialCwd: string;
   titleOverride: string | null;
   tmuxSession: string | null;
+  /** Runs without a place on screen; it keeps its place in the tree. */
+  hidden?: boolean;
 }
 
 export interface SplitContainer {
@@ -42,5 +44,6 @@ export function createTerminalLeaf(
     initialCwd: partial?.initialCwd ?? "",
     titleOverride: partial?.titleOverride ?? null,
     tmuxSession: partial?.tmuxSession ?? null,
+    ...(partial?.hidden ? { hidden: true } : {}),
   };
 }

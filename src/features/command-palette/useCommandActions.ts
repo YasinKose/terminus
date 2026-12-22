@@ -4,6 +4,7 @@ import {
   type Edge,
   type PaneNode,
 } from "@/features/panes/model";
+import { parseRoot } from "@/features/panes/parseRoot";
 import {
   collectTerminalIds,
   findNeighborPane,
@@ -19,15 +20,6 @@ import type { WorkspaceRecord } from "@/lib/tauri/contracts";
 import { useCloseRequestStore } from "@/stores/closeRequestStore";
 import type { CommandContext } from "./commandRegistry";
 import { useTranslation } from "react-i18next";
-
-function parseRoot(rootJson: string | null): PaneNode | null {
-  if (!rootJson) return null;
-  try {
-    return JSON.parse(rootJson) as PaneNode;
-  } catch {
-    return null;
-  }
-}
 
 export function useCommandActions(options: {
   setPaletteOpen: (open: boolean) => void;

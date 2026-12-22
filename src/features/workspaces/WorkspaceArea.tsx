@@ -1,9 +1,10 @@
 import { useCallback, useEffect } from "react";
 import type { WorkspaceRecord, WorkspaceView } from "@/lib/tauri/contracts";
+import { parseRoot } from "@/features/panes/parseRoot";
 import { createTerminalLeaf, type PaneNode } from "@/features/panes/model";
 import { PaneTree } from "@/features/panes/PaneTree";
 import {
-  commitDragGuarded,
+  commitDrag,
   type DragCommitResult,
 } from "@/features/panes/PaneDragController";
 import { usePaneDragStore } from "@/features/panes/paneDragStore";
@@ -12,15 +13,6 @@ import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import { Button } from "@/components/ui/button";
 import { SquareTerminal } from "lucide-react";
 import { useTranslation } from "react-i18next";
-
-function parseRoot(rootJson: string | null): PaneNode | null {
-  if (!rootJson) return null;
-  try {
-    return JSON.parse(rootJson) as PaneNode;
-  } catch {
-    return null;
-  }
-}
 
 function toRecord(ws: WorkspaceView, root: PaneNode | null): WorkspaceRecord {
   return {
@@ -149,21 +141,15 @@ export function WorkspaceArea({
     if (drag.status !== "dragging") return;
 
     const roots: Record<string, PaneNode | null> = {};
-    const projectIds: Record<string, string> = {};
     for (const ws of workspaces) {
       roots[ws.id] = parseRoot(ws.rootJson);
-      projectIds[ws.id] = ws.projectId;
     }
 
-    const result = commitDragGuarded(
-      drag,
-      { projectId, roots },
-      projectIds,
-    );
+    const result = commitDrag(drag, roots);
     void applyCommit(result).finally(() => {
       endDrag();
     });
-  }, [applyCommit, endDrag, projectId, workspaces]);
+  }, [applyCommit, endDrag, workspaces]);
 
   if (initialized.length === 0) {
     return (

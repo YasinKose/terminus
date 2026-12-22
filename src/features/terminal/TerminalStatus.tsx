@@ -1,3 +1,4 @@
+import { cn } from "@/lib/utils/cn";
 import {
   Activity,
   BellDot,
@@ -65,10 +66,10 @@ export function TerminalStatus({
       data-activity={activity}
       data-unread={unread ? "true" : "false"}
       data-attention={attention ? "true" : "false"}
-      className={
-        className ??
-        "inline-flex min-w-0 items-center gap-1.5 text-[10px] text-muted-foreground"
-      }
+      className={cn(
+        "inline-flex min-w-0 items-center gap-1.5",
+        className ?? "text-[10px] text-muted-foreground",
+      )}
       title={`${title} · ${t(`terminal.status.${status}`)}`}
     >
       {indicator ? (

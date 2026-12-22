@@ -2,6 +2,7 @@ import {
   CheckSquare,
   ChevronRight,
   Command,
+  Download,
   FileCode2,
   GitBranch,
   Layers,
@@ -27,6 +28,7 @@ import {
   formatChord,
   type ShortcutMap,
 } from "@/features/settings/shortcutModel";
+import { useUpdateStore } from "@/features/updates/updateStore";
 import { useUiStore } from "@/features/ui/uiStore";
 import {
   detectDesktopPlatform,
@@ -70,6 +72,8 @@ export function Titlebar({
   const toggleTmuxPanel = useUiStore((s) => s.toggleTmuxPanel);
   const setSettingsOpen = useSettingsStore((s) => s.setSettingsOpen);
   const shortcuts = useSettingsStore((s) => s.shortcuts);
+  const updateVersion = useUpdateStore((s) => s.update?.version);
+  const setUpdateDialogOpen = useUpdateStore((s) => s.setDialogOpen);
 
   const handleSettings = () => {
     if (onOpenSettings) {
@@ -157,6 +161,19 @@ export function Titlebar({
       </div>
       <div className="flex-1" data-tauri-drag-region />
       <div className="flex items-center gap-1 pr-2" data-no-drag>
+        {updateVersion ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="text-primary"
+            onClick={() => setUpdateDialogOpen(true)}
+            data-testid="titlebar-update"
+          >
+            <Download aria-hidden className="size-3.5" />
+            {t("updates.titlebar", { version: updateVersion })}
+          </Button>
+        ) : null}
         <div className="hidden items-center gap-1 min-[800px]:flex">
           {onNewTerminal || onSplitHorizontal || onSplitVertical ? (
             <>

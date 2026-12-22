@@ -29,6 +29,8 @@ pub enum AppError {
     TmuxUnavailable(String),
     #[error("{0}")]
     TmuxOpFailed(String),
+    #[error("{0}")]
+    UpdateFailed(String),
 }
 
 impl AppError {
@@ -62,6 +64,10 @@ impl AppError {
 
     pub fn tmux_op_failed(message: impl Into<String>) -> Self {
         AppError::TmuxOpFailed(message.into())
+    }
+
+    pub fn update_failed(message: impl Into<String>) -> Self {
+        AppError::UpdateFailed(message.into())
     }
 
     pub fn into_payload(self) -> ErrorPayload {
@@ -116,6 +122,12 @@ impl AppError {
             },
             AppError::TmuxOpFailed(message) => ErrorPayload {
                 code: "TMUX_OP_FAILED",
+                message,
+                details: None,
+                recoverable: true,
+            },
+            AppError::UpdateFailed(message) => ErrorPayload {
+                code: "UPDATE_FAILED",
                 message,
                 details: None,
                 recoverable: true,
@@ -175,6 +187,12 @@ impl AppError {
             },
             AppError::TmuxOpFailed(message) => ErrorPayload {
                 code: "TMUX_OP_FAILED",
+                message: message.clone(),
+                details: None,
+                recoverable: true,
+            },
+            AppError::UpdateFailed(message) => ErrorPayload {
+                code: "UPDATE_FAILED",
                 message: message.clone(),
                 details: None,
                 recoverable: true,

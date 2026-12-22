@@ -1,0 +1,110 @@
+import { create } from "zustand";
+import { errorMessage } from "@/lib/errors";
+import {
+  tauriUpdatesApi,
+  type AvailableUpdate,
+  type UpdatesApi,
+} from "@/lib/tauri/updates";
+
+export type UpdatePhase =
+  | "idle"
+  | "checking"
+  | "upToDate"
+  | "available"
+  | "downloading"
+  | "ready"
+  | "installing";
+
+export type UpdateStoreState = {
+  phase: UpdatePhase;
+  currentVersion: string | null;
+  update: AvailableUpdate | null;
+  /** 0–1, or null while the size is unknown. */
+  progress: number | null;
+  error: string | null;
+  dialogOpen: boolean;
+  setApi: (api: UpdatesApi) => void;
+  loadCurrentVersion: () => Promise<void>;
+  check: () => Promise<void>;
+  download: () => Promise<void>;
+  install: () => Promise<void>;
+  setDialogOpen: (open: boolean) => void;
+};
+
+let api: UpdatesApi = tauriUpdatesApi;
+
+const INITIAL = {
+  phase: "idle",
+  currentVersion: null,
+  update: null,
+  progress: null,
+  error: null,
+  dialogOpen: false,
+} as const;
+
+export const useUpdateStore = create<UpdateStoreState>((set, get) => ({
+  ...INITIAL,
+
+  setApi: (next) => {
+    api = next;
+  },
+
+  loadCurrentVersion: async () => {
+    if (get().currentVersion) return;
+    try {
+      set({ currentVersion: await api.currentVersion() });
+    } catch (error) {
+      set({ error: errorMessage(error) });
+    }
+  },
+
+  check: async () => {
+    const { phase } = get();
+    if (phase !== "idle" && phase !== "upToDate" && phase !== "available") {
+      return;
+    }
+    set({ phase: "checking", error: null });
+    try {
+      const { currentVersion, available } = await api.check();
+      set({
+        currentVersion,
+        update: available,
+        phase: available ? "available" : "upToDate",
+      });
+    } catch (error) {
+      set({ phase, error: errorMessage(error) });
+    }
+  },
+
+  download: async () => {
+    if (get().phase !== "available") return;
+    set({ phase: "downloading", progress: null, error: null });
+    try {
+      await api.download(({ downloaded, total }) => {
+        set({ progress: total ? Math.min(downloaded / total, 1) : null });
+      });
+      set({ phase: "ready", dialogOpen: true });
+    } catch (error) {
+      set({ phase: "available", error: errorMessage(error) });
+    }
+  },
+
+  install: async () => {
+    if (get().phase !== "ready") return;
+    set({ phase: "installing", error: null });
+    try {
+      await api.install();
+    } catch (error) {
+      set({ phase: "ready", error: errorMessage(error) });
+    }
+  },
+
+  setDialogOpen: (dialogOpen) => {
+    if (!dialogOpen && get().phase === "installing") return;
+    set({ dialogOpen });
+  },
+}));
+
+export function resetUpdateStoreForTests(): void {
+  useUpdateStore.setState(INITIAL);
+}

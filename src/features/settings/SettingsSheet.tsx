@@ -7,10 +7,17 @@ import {
 } from "@/components/ui/sheet";
 import { AppearanceSettings } from "@/features/appearance/AppearanceSettings";
 import { ProfileSettings } from "@/features/profiles/ProfileSettings";
+import { UpdateSettings } from "@/features/updates/UpdateSettings";
 import { ConfirmationSettings } from "./ConfirmationSettings";
 import { ShortcutSettings } from "./ShortcutSettings";
 import { useSettingsStore } from "./settingsStore";
-import { Keyboard, Palette, ShieldCheck, UserRound } from "lucide-react";
+import {
+  Download,
+  Keyboard,
+  Palette,
+  ShieldCheck,
+  UserRound,
+} from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { useTranslation } from "react-i18next";
 
@@ -38,6 +45,12 @@ const SETTINGS_TABS = [
     labelKey: "settings.tabs.appearance.label",
     descriptionKey: "settings.tabs.appearance.description",
     icon: Palette,
+  },
+  {
+    id: "updates",
+    labelKey: "settings.tabs.updates.label",
+    descriptionKey: "settings.tabs.updates.description",
+    icon: Download,
   },
 ] as const;
 
@@ -105,6 +118,7 @@ export function SettingsSheet() {
             {tab === "shortcuts" && <ShortcutSettings />}
             {tab === "confirmations" && <ConfirmationSettings />}
             {tab === "appearance" && <AppearanceSettings />}
+            {tab === "updates" && <UpdateSettings />}
           </div>
         </div>
       </SheetContent>

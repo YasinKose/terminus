@@ -4,8 +4,8 @@
 
 **v0.1 (agent-closed core):** macOS-first local terminal workspace (projects → workspaces → split panes). Not an IDE.
 
-**v0.2 (active):** multi-OS + Git UI (light) + tasks + snippets + optional tmux bridge.  
-**v0.3+:** SSH/remote, AI, signing/updater/Homebrew, etc. — park until designed.
+**v0.2 (active):** multi-OS + Git UI (light) + tasks + snippets + optional tmux bridge + in-app updates.  
+**v0.3+:** SSH/remote, AI, notarization/Homebrew, etc. — park until designed.
 
 Repository-level product boundaries live in this file and `CLAUDE.md`.
 Standalone `docs/` and archived `legacy/` trees are intentionally excluded
@@ -59,6 +59,6 @@ cargo test --manifest-path src-tauri/Cargo.toml
 
 - Keep v0.2 focused on multi-OS local terminals, light Git, tasks, snippets,
   and the optional tmux bridge.
-- SSH/remote, AI, signing/updater, distribution channels, plugins, and editor
+- SSH/remote, AI, notarization, distribution channels, plugins, and editor
   surfaces require explicit product design before implementation.
 - Do not reintroduce tracked `docs/` or `legacy/` trees.

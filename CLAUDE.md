@@ -18,7 +18,7 @@ archived `legacy/` trees are intentionally excluded from version control.
 - SSH / VDS / remote execution  
 - AI agent orchestration, chat, or “agent IDE”  
 - Custom Terminus background daemon (product)  
-- Signing, notarization, updater, Homebrew distribution  
+- Developer ID signing, notarization, Homebrew distribution  
 - Plugin marketplace, editor/IDE surfaces  
 
 ### In v0.2 (allowed — design first)
@@ -27,6 +27,8 @@ archived `legacy/` trees are intentionally excluded from version control.
 - Git UI (light workbench)  
 - Tasks, snippets (+ optional Makefile import)  
 - Optional tmux **bridge** (user’s tmux; not a Terminus daemon)
+- In-app updates from signed GitHub releases: explicit download and install,
+  Rust-owned, no updater permission for the web view
 
 ## Stack (approved)
 
@@ -161,7 +163,7 @@ Tabby → profiles/tabs/shortcuts inspiration only. Wave → skip AI-native pivo
 - Treating an old Svelte layout as the current target
 - Closing PTYs on React unmount / workspace hide  
 - Using Zustand or global events for PTY byte stream  
-- Pulling v0.3 park-lot items (SSH/AI/signing/updater) into v0.2  
+- Pulling v0.3 park-lot items (SSH/AI/notarization) into v0.2  
 - Claiming cross-platform readiness without automated and packaged smoke evidence
 - Declaring a phase complete without gate evidence  
 

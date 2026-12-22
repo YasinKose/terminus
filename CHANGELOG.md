@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## 0.2.5 — 2026-12-22
+
 ### Added
 
 - Find in terminal: ⌘F / Ctrl+Alt+F searches a pane's scrollback. Enter goes to
@@ -9,6 +11,10 @@
 - Shift+Enter sends a line feed, so coding agents add a line instead of
   submitting.
 - A new or split pane opens in the folder the current pane's shell is in.
+- In-app updates: Terminus checks GitHub at startup (can be turned off in
+  Settings → Updates), downloads the package for the computer on request,
+  verifies its signature and version, and restarts into it after confirmation.
+  Linux `.deb` installs only show that a new version exists.
 
 ### Changed
 
@@ -19,6 +25,8 @@
 
 ### Fixed
 
+- Downloaded macOS packages have a complete ad-hoc signature again; macOS
+  reported v0.2.4 as damaged.
 - The Restart button of an exited terminal works again: it did nothing in the
   app, and the terminal's canvas also covered it.
 - A pane whose saved folder was deleted opens in the project folder instead of

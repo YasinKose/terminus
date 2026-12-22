@@ -11,7 +11,7 @@ describe("desktop platform configuration", () => {
     const config = json("src-tauri/tauri.conf.json");
     const window = config.app.windows[0];
 
-    expect(config.version).toBe("0.2.4");
+    expect(config.version).toBe("0.2.5");
     expect(config.app.macOSPrivateApi).toBe(true);
     expect(window.titleBarStyle).toBeUndefined();
     expect(window.hiddenTitle).toBeUndefined();
@@ -48,6 +48,29 @@ describe("desktop platform configuration", () => {
     expect(releaseWorkflow).toContain('ArgumentList "/S"');
   });
 
+  it("signs macOS bundles completely so downloads are not called damaged", () => {
+    const mac = json("src-tauri/tauri.macos.conf.json");
+    const releaseWorkflow = readFileSync(
+      resolve(process.cwd(), ".github/workflows/release.yml"),
+      "utf8",
+    );
+
+    expect(mac.bundle.macOS.signingIdentity).toBe("-");
+    expect(releaseWorkflow).toContain("codesign --verify --deep --strict");
+  });
+
+  it("accepts only signed updates over HTTPS, bound to their version", () => {
+    const { updater } = json("src-tauri/tauri.conf.json").plugins;
+
+    expect(updater.pubkey).toBeTruthy();
+    expect(updater.requireSignedVersion).toBe(true);
+    expect(updater.dangerousInsecureTransportProtocol).toBeUndefined();
+    expect(updater.allowDowngrades).toBeUndefined();
+    for (const endpoint of updater.endpoints) {
+      expect(endpoint).toMatch(/^https:\/\//);
+    }
+  });
+
   it("keeps all package manifests on the v0.2 product version", () => {
     const packageJson = json("package.json");
     const cargo = readFileSync(
@@ -55,8 +78,8 @@ describe("desktop platform configuration", () => {
       "utf8",
     );
 
-    expect(packageJson.version).toBe("0.2.4");
-    expect(cargo).toMatch(/^version = "0\.2\.4"$/m);
+    expect(packageJson.version).toBe("0.2.5");
+    expect(cargo).toMatch(/^version = "0\.2\.5"$/m);
     expect(cargo).toContain(
       'tauri = { version = "2", features = ["macos-private-api"] }',
     );

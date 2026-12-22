@@ -6,6 +6,7 @@ pub mod settings;
 pub mod snippets;
 pub mod tasks;
 pub mod tmux;
+pub mod updates;
 pub mod workspaces;
 
 pub use fonts::*;
@@ -16,4 +17,5 @@ pub use settings::*;
 pub use snippets::*;
 pub use tasks::*;
 pub use tmux::*;
+pub use updates::*;
 pub use workspaces::*;

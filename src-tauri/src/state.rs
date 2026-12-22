@@ -147,6 +147,8 @@ impl AppState {
 
     pub fn backup_database(&self, app: &AppHandle) -> Result<BackupResult, AppError> {
         let path = self.database_path(app)?;
+        // Keeps writes out while the database and its WAL are copied.
+        let _repo = self.repo.lock();
         create_timestamped_backup(&path)
     }
 

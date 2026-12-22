@@ -33,16 +33,23 @@ const NAVIGATOR_MODIFIERS_KEY = "shortcuts.navigatorModifiers";
 const CONFIRM_TERMINAL_CLOSE_KEY = "confirmClose.terminal";
 const CONFIRM_WORKSPACE_CLOSE_KEY = "confirmClose.workspace";
 const LANGUAGE_KEY = "ui.language";
+const AUTOMATIC_UPDATE_CHECK_KEY = "updates.automaticCheck";
 
 export interface SettingsStoreState {
   shortcuts: ShortcutMap;
   navigatorModifiers: ModifierChord;
   shortcutRecording: boolean;
   settingsOpen: boolean;
-  settingsTab: "profiles" | "shortcuts" | "confirmations" | "appearance";
+  settingsTab:
+    | "profiles"
+    | "shortcuts"
+    | "confirmations"
+    | "appearance"
+    | "updates";
   zenMode: boolean;
   confirmTerminalClose: boolean;
   confirmWorkspaceClose: boolean;
+  automaticUpdateCheck: boolean;
   language: SupportedLanguage;
   setApi: (api: SettingsApi) => void;
   setShortcutRecording: (recording: boolean) => void;
@@ -53,6 +60,7 @@ export interface SettingsStoreState {
   toggleZenMode: () => void;
   setConfirmTerminalClose: (confirm: boolean) => Promise<void>;
   setConfirmWorkspaceClose: (confirm: boolean) => Promise<void>;
+  setAutomaticUpdateCheck: (automatic: boolean) => Promise<void>;
   setLanguage: (language: SupportedLanguage) => Promise<void>;
   setShortcut: (
     id: ShortcutCommandId,
@@ -75,6 +83,7 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
   zenMode: false,
   confirmTerminalClose: true,
   confirmWorkspaceClose: true,
+  automaticUpdateCheck: true,
   language: detectSystemLanguage(),
 
   setApi: (next) => {
@@ -115,6 +124,7 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
         typeof confirmWorkspaceClose === "boolean"
           ? confirmWorkspaceClose
           : true,
+      automaticUpdateCheck: settings[AUTOMATIC_UPDATE_CHECK_KEY] !== false,
       language,
     });
   },
@@ -130,6 +140,10 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
   setConfirmWorkspaceClose: async (confirm) => {
     await api.saveSetting(CONFIRM_WORKSPACE_CLOSE_KEY, confirm);
     set({ confirmWorkspaceClose: confirm });
+  },
+  setAutomaticUpdateCheck: async (automatic) => {
+    await api.saveSetting(AUTOMATIC_UPDATE_CHECK_KEY, automatic);
+    set({ automaticUpdateCheck: automatic });
   },
   setLanguage: async (language) => {
     await api.saveSetting(LANGUAGE_KEY, language);

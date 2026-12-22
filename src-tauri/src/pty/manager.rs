@@ -120,6 +120,13 @@ impl SessionManager {
         Ok(())
     }
 
+    pub fn close_all(&self) {
+        let sessions = std::mem::take(&mut *self.sessions.lock());
+        for session in sessions.into_values() {
+            session.teardown_close();
+        }
+    }
+
     pub fn current_dir(&self, session_id: &str) -> Result<Option<PathBuf>, AppError> {
         Ok(self.get_session(session_id)?.current_dir())
     }

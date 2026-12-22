@@ -8,7 +8,7 @@
   Keep shells and lightweight project tools together without turning your
   terminal into an IDE.
 
-  [![Latest release](https://img.shields.io/badge/release-v0.2.4-22c55e)](https://github.com/YasinKose/terminus/releases/latest)
+  [![Latest release](https://img.shields.io/badge/release-v0.2.5-22c55e)](https://github.com/YasinKose/terminus/releases/latest)
   [![Verify v0.2](https://github.com/YasinKose/terminus/actions/workflows/verify-v02.yml/badge.svg)](https://github.com/YasinKose/terminus/actions/workflows/verify-v02.yml)
   [![Platforms](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-6b7280)](#downloads)
 
@@ -25,23 +25,23 @@ in persistent split-pane layouts.
 
 The v0.2 line adds a focused Git workbench, project-local tasks and snippets,
 and an opt-in tmux bridge. Terminus deliberately remains a terminal-first tool:
-it does not include SSH, AI chat, a plugin marketplace, an auto-updater, or a
+it does not include SSH, AI chat, a plugin marketplace, or a
 general-purpose editor.
 
 ## Downloads
 
-The latest release is **v0.2.4**. Choose the native package for your platform:
+The latest release is **v0.2.5**. Choose the native package for your platform:
 
 | Platform | Package | Download |
 | --- | --- | --- |
-| macOS — Apple Silicon | DMG | [Terminus_0.2.4_aarch64.dmg](https://github.com/YasinKose/terminus/releases/download/v0.2.4/Terminus_0.2.4_aarch64.dmg) |
-| macOS — Intel | DMG | [Terminus_0.2.4_x64.dmg](https://github.com/YasinKose/terminus/releases/download/v0.2.4/Terminus_0.2.4_x64.dmg) |
-| Windows — x64 | NSIS installer | [Terminus_0.2.4_x64-setup.exe](https://github.com/YasinKose/terminus/releases/download/v0.2.4/Terminus_0.2.4_x64-setup.exe) |
-| Linux — x64 | AppImage | [Terminus_0.2.4_amd64.AppImage](https://github.com/YasinKose/terminus/releases/download/v0.2.4/Terminus_0.2.4_amd64.AppImage) |
-| Ubuntu/Debian — x64 | DEB | [Terminus_0.2.4_amd64.deb](https://github.com/YasinKose/terminus/releases/download/v0.2.4/Terminus_0.2.4_amd64.deb) |
+| macOS — Apple Silicon | DMG | [Terminus_0.2.5_aarch64.dmg](https://github.com/YasinKose/terminus/releases/download/v0.2.5/Terminus_0.2.5_aarch64.dmg) |
+| macOS — Intel | DMG | [Terminus_0.2.5_x64.dmg](https://github.com/YasinKose/terminus/releases/download/v0.2.5/Terminus_0.2.5_x64.dmg) |
+| Windows — x64 | NSIS installer | [Terminus_0.2.5_x64-setup.exe](https://github.com/YasinKose/terminus/releases/download/v0.2.5/Terminus_0.2.5_x64-setup.exe) |
+| Linux — x64 | AppImage | [Terminus_0.2.5_amd64.AppImage](https://github.com/YasinKose/terminus/releases/download/v0.2.5/Terminus_0.2.5_amd64.AppImage) |
+| Ubuntu/Debian — x64 | DEB | [Terminus_0.2.5_amd64.deb](https://github.com/YasinKose/terminus/releases/download/v0.2.5/Terminus_0.2.5_amd64.deb) |
 
 All packages are also available on the
-[v0.2.4 release page](https://github.com/YasinKose/terminus/releases/tag/v0.2.4),
+[v0.2.5 release page](https://github.com/YasinKose/terminus/releases/tag/v0.2.5),
 including compressed macOS `.app` bundles.
 
 Windows releases use the NSIS `.exe` installer. MSI packaging is temporarily
@@ -49,9 +49,22 @@ disabled while its installation path is being hardened and independently
 smoke-tested.
 
 > [!IMPORTANT]
-> Current packages are unsigned. macOS Gatekeeper, Windows SmartScreen, or
-> your Linux desktop may display a warning on first launch. Code signing,
-> notarization, and automatic updates are planned for a later release.
+> Packages are not notarized or signed by a certificate authority. macOS
+> Gatekeeper, Windows SmartScreen, or your Linux desktop may display a warning
+> on first launch. On macOS, open **System Settings → Privacy & Security** and
+> choose **Open Anyway**.
+>
+> The macOS packages of v0.2.4 carry an incomplete signature, so macOS calls
+> the downloaded app "damaged". Install a newer version, or run
+> `xattr -dr com.apple.quarantine /Applications/Terminus.app` once.
+
+### Updates
+
+From v0.2.5 on, Terminus asks GitHub at startup whether a newer release exists.
+You decide when to download and install it; terminals keep running until the
+new version is in place. Every package is checked against the public key built
+into the app. The startup check can be turned off in **Settings → Updates**.
+Linux `.deb` installations are told about new versions but are updated by hand.
 
 ## Features
 
@@ -205,14 +218,13 @@ Common commands:
 The
 [Verify v0.2 workflow](.github/workflows/verify-v02.yml) runs frontend checks,
 tests, Rust tests, and a package-free desktop build on macOS, Ubuntu, and
-Windows. Native release packages remain unsigned and should receive packaged
+Windows. Native release packages should receive packaged
 human smoke testing on each supported operating system.
 
 ## Project status and roadmap
 
 Terminus is under active development. v0.2 focuses on multi-OS local terminal
-workflows and light project tools. SSH/remote access, signing/notarization,
-automatic updates, additional distribution channels, and any optional AI or
+workflows and light project tools. SSH/remote access, notarization, additional distribution channels, and any optional AI or
 plugin surface belong to separately designed v0.3+ work.
 
 See [AGENTS.md](AGENTS.md), [CLAUDE.md](CLAUDE.md), and the

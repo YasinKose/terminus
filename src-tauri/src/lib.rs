@@ -40,8 +40,10 @@ pub fn run() {
     let builder = quit_menu::install(builder);
     builder
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(managed_state())
         .manage(commands::SharedFontCatalog::default())
+        .manage(commands::UpdateState::default())
         .invoke_handler(tauri::generate_handler![
             health_check,
             commands::load_bootstrap_state,
@@ -97,6 +99,9 @@ pub fn run() {
             commands::tasks_save_board,
             commands::tmux_detect,
             commands::tmux_list_sessions,
+            commands::update_check,
+            commands::update_download,
+            commands::update_install,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Terminus");
@@ -122,6 +127,7 @@ mod tests {
         assert!(!raw.contains("shell:"));
         assert!(!raw.contains("fs:"));
         assert!(!raw.contains("allow-execute"));
+        assert!(!raw.contains("updater:"));
     }
 
     #[test]

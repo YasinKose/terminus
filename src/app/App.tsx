@@ -8,6 +8,7 @@ import {
   useProjectStore,
 } from "@/features/projects/projectStore";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
+import { UpdateHost } from "@/features/updates/UpdateHost";
 import { RecoveryScreen } from "@/features/settings/RecoveryScreen";
 import { useRecoveryStore } from "@/features/settings/recoveryStore";
 import type { DialogApi } from "@/lib/tauri/dialog";
@@ -199,6 +200,7 @@ export function App({
   return (
     <>
       <AppShell dialogApi={dialogApi} />
+      <UpdateHost />
       <CloseHost
         destroyWindow={async () => {
           const { getCurrentWindow } = await import("@tauri-apps/api/window");

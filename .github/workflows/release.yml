@@ -39,7 +39,7 @@ jobs:
             rust_targets: ""
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Install Linux desktop dependencies
         if: runner.os == 'Linux'
@@ -54,12 +54,12 @@ jobs:
             patchelf \
             xdg-utils
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           version: 11.9.0
           run_install: false
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 24
           cache: pnpm
@@ -70,11 +70,12 @@ jobs:
           version="$(node -p "require('./package.json').version")"
           test "${GITHUB_REF_NAME}" = "v${version}"
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
+          toolchain: stable
           targets: ${{ matrix.rust_targets }}
 
-      - uses: swatinem/rust-cache@v2
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: src-tauri
 
@@ -82,19 +83,30 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build and upload release bundles
-        uses: tauri-apps/tauri-action@v1
+        uses: tauri-apps/tauri-action@2bdb93444bec41549fade7826d20ae1631b599eb # v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: v__VERSION__
           releaseName: Terminus v__VERSION__
           releaseBody: |
             Download the installer or package for your platform from the assets below.
 
-            These packages are currently unsigned. macOS, Windows, or Linux may show a security warning on first launch.
+            These packages are not notarized or signed by a certificate authority, so macOS, Windows, or Linux may show a security warning on first launch. On macOS, open System Settings → Privacy & Security and choose Open Anyway.
           releaseDraft: true
           prerelease: false
-          args: ${{ matrix.args }}
+          # The jobs run in parallel; the updater-manifest job writes it once.
+          uploadUpdaterJson: false
+          args: --config src-tauri/tauri.release.conf.json ${{ matrix.args }}
+
+      # An incomplete signature makes macOS call the downloaded app damaged.
+      - name: Verify macOS bundle signature
+        if: runner.os == 'macOS'
+        run: |
+          codesign --verify --deep --strict --verbose=2 \
+            src-tauri/target/${{ matrix.rust_targets }}/release/bundle/macos/Terminus.app
 
       - name: Smoke install Windows NSIS package
         if: runner.os == 'Windows'
@@ -114,3 +126,23 @@ jobs:
           if ($install.ExitCode -ne 0) {
             throw "Windows NSIS installer failed with exit code $($install.ExitCode)"
           }
+
+  updater-manifest:
+    name: Updater manifest
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+
+      - name: Verify package signatures and upload latest.json
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download "$GITHUB_REF_NAME" --dir packages
+          node scripts/updater-manifest.mjs "$GITHUB_REF_NAME" packages latest.json
+          gh release upload "$GITHUB_REF_NAME" latest.json --clobber

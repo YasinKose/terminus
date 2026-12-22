@@ -92,6 +92,10 @@
       "appearance": {
         "label": "Appearance",
         "description": "Language, terminal & panes"
+      },
+      "updates": {
+        "label": "Updates",
+        "description": "Version and checks"
       }
     },
     "appearance": {
@@ -614,6 +618,35 @@
     "workspaceNotFound": "Workspace not found",
     "loadTerminalFont": "Could not load the terminal font",
     "terminalFontMissing": "The font is not installed on this computer.",
-    "listTerminalFonts": "Could not list installed fonts"
+    "listTerminalFonts": "Could not list installed fonts",
+    "savePreference": "Could not save the setting"
+  },
+  "updates": {
+    "titlebar": "Update {{version}}",
+    "error": "Update failed: {{message}}",
+    "dialog": {
+      "title": "Terminus {{version}} is available",
+      "available": "The package for this computer is downloaded and its signature checked. Your terminals keep running meanwhile.",
+      "downloading": "Downloading the update",
+      "ready": "The update is ready. Installing it restarts Terminus and ends {{terminals}}.",
+      "installing": "Installing. Terminus restarts when it is done.",
+      "manual": "This installation cannot update itself. Download the new package from this page:",
+      "download": "Download",
+      "install": "Install and restart",
+      "later": "Later"
+    },
+    "settings": {
+      "title": "Updates",
+      "description": "New versions come from the GitHub releases of Terminus.",
+      "version": "Terminus {{version}}",
+      "checking": "Checking…",
+      "upToDate": "This is the latest version.",
+      "check": "Check now",
+      "show": "Show update",
+      "automatic": {
+        "label": "Check at startup",
+        "description": "Only asks GitHub whether there is a newer version. Nothing is downloaded or installed without you."
+      }
+    }
   }
 }

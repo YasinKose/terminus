@@ -92,6 +92,10 @@
       "appearance": {
         "label": "Görünüm",
         "description": "Dil, terminal ve bölmeler"
+      },
+      "updates": {
+        "label": "Güncellemeler",
+        "description": "Sürüm ve kontrol"
       }
     },
     "appearance": {
@@ -614,6 +618,35 @@
     "workspaceNotFound": "Çalışma alanı bulunamadı",
     "loadTerminalFont": "Terminal fontu yüklenemedi",
     "terminalFontMissing": "Bu font bu bilgisayarda yüklü değil.",
-    "listTerminalFonts": "Yüklü fontlar listelenemedi"
+    "listTerminalFonts": "Yüklü fontlar listelenemedi",
+    "savePreference": "Ayar kaydedilemedi"
+  },
+  "updates": {
+    "titlebar": "{{version}} sürümüne güncelle",
+    "error": "Güncelleme başarısız: {{message}}",
+    "dialog": {
+      "title": "Terminus {{version}} yayında",
+      "available": "Bu bilgisayara uygun paket indirilir ve imzası doğrulanır. Bu sırada terminalleriniz çalışmaya devam eder.",
+      "downloading": "Güncelleme indiriliyor",
+      "ready": "Güncelleme hazır. Kurulum Terminus'u yeniden başlatır ve {{terminals}} sonlandırılır.",
+      "installing": "Kuruluyor. Bitince Terminus yeniden başlar.",
+      "manual": "Bu kurulum kendini güncelleyemez. Yeni paketi şu sayfadan indirin:",
+      "download": "İndir",
+      "install": "Kur ve yeniden başlat",
+      "later": "Sonra"
+    },
+    "settings": {
+      "title": "Güncellemeler",
+      "description": "Yeni sürümler Terminus'un GitHub yayınlarından gelir.",
+      "version": "Terminus {{version}}",
+      "checking": "Kontrol ediliyor…",
+      "upToDate": "En güncel sürümü kullanıyorsunuz.",
+      "check": "Şimdi kontrol et",
+      "show": "Güncellemeyi göster",
+      "automatic": {
+        "label": "Açılışta kontrol et",
+        "description": "Yalnızca GitHub'da yeni sürüm olup olmadığına bakar. Siz onaylamadan hiçbir şey indirilmez veya kurulmaz."
+      }
+    }
   }
 }

@@ -17,6 +17,9 @@ const xtermHarness = vi.hoisted(() => ({
     clearTextureAtlas: () => void;
   }>,
   fitCalls: 0,
+  inputs: [] as string[],
+  findNext: vi.fn(),
+  findPrevious: vi.fn(),
 }));
 
 vi.mock("@xterm/xterm", () => ({
@@ -44,6 +47,9 @@ vi.mock("@xterm/xterm", () => ({
     open() {}
     write() {}
     focus() {}
+    input(data: string) {
+      xtermHarness.inputs.push(data);
+    }
     dispose() {}
     onData() {
       return { dispose: vi.fn() };
@@ -71,6 +77,17 @@ vi.mock("@xterm/addon-fit", () => ({
     fit() {
       xtermHarness.fitCalls += 1;
     }
+  },
+}));
+
+vi.mock("@xterm/addon-search", () => ({
+  SearchAddon: class {
+    onDidChangeResults() {
+      return { dispose: vi.fn() };
+    }
+    findNext = xtermHarness.findNext;
+    findPrevious = xtermHarness.findPrevious;
+    clearDecorations() {}
   },
 }));
 
@@ -119,6 +136,45 @@ describe("createLiveXtermAdapter appearance", () => {
       cursorBlink: false,
       minimumContrastRatio: 4.5,
     });
+  });
+
+  it("sends a line feed for Shift+Enter and leaves Enter alone", () => {
+    const adapter = createLiveXtermAdapter("terminal-1", {
+      enableWebgl: false,
+    });
+    adapter.open(document.createElement("div"));
+    xtermHarness.inputs.length = 0;
+    const press = (type: string, shiftKey: boolean) => {
+      const event = new KeyboardEvent(type, {
+        key: "Enter",
+        shiftKey,
+        cancelable: true,
+      });
+      const forwarded = xtermHarness.terminals[0]?.keyHandler?.(event);
+      return { forwarded, prevented: event.defaultPrevented };
+    };
+
+    expect(press("keydown", true)).toEqual({ forwarded: false, prevented: true });
+    expect(press("keypress", true).forwarded).toBe(false);
+    expect(press("keydown", false).forwarded).toBe(true);
+    expect(xtermHarness.inputs).toEqual(["\n"]);
+  });
+
+  it("searches forward and backward in the scrollback", () => {
+    const adapter = createLiveXtermAdapter("terminal-1", {
+      enableWebgl: false,
+    });
+    adapter.open(document.createElement("div"));
+    adapter.search?.("error", "previous", true);
+    adapter.search?.("error", "next", false);
+    expect(xtermHarness.findPrevious).toHaveBeenCalledWith(
+      "error",
+      expect.anything(),
+    );
+    expect(xtermHarness.findNext).toHaveBeenCalledWith(
+      "error",
+      expect.anything(),
+    );
   });
 
   it("counts emoji as two cells", () => {

@@ -1,5 +1,9 @@
 import type { TerminalPresentation } from "@/features/appearance/presets";
 
+export type TerminalSearchDirection = "next" | "previous";
+/** `index` is -1 when there are more matches than the terminal highlights. */
+export type TerminalSearchResults = { index: number; count: number };
+
 export type TerminalAdapter = {
   open: (parent: HTMLElement) => void;
   /** `onParsed` must always run, or output flow control stalls. */
@@ -14,6 +18,15 @@ export type TerminalAdapter = {
   setOnBell?: (handler: () => void) => void;
   setOnCwdChange?: (handler: (cwd: string) => void) => void;
   setOnAttention?: (handler: () => void) => void;
+  search?: (
+    term: string,
+    direction: TerminalSearchDirection,
+    fromLatest: boolean,
+  ) => void;
+  clearSearch?: () => void;
+  setOnSearchResults?: (
+    handler: (results: TerminalSearchResults) => void,
+  ) => void;
   getProposedSize?: () => { cols: number; rows: number };
   applyTheme?: (theme: Record<string, string>) => void;
   applyAppearance?: (appearance: TerminalPresentation) => void;
@@ -40,6 +53,16 @@ export type TerminalRuntimeHandle = {
   setOnBell: (handler: () => void) => void;
   setOnCwdChange: (handler: (cwd: string) => void) => void;
   setOnAttention: (handler: () => void) => void;
+  /** `fromLatest` restarts at the newest output, e.g. when the text changed. */
+  search: (
+    term: string,
+    direction: TerminalSearchDirection,
+    fromLatest?: boolean,
+  ) => void;
+  clearSearch: () => void;
+  setOnSearchResults: (
+    handler: (results: TerminalSearchResults) => void,
+  ) => void;
   getProposedSize: () => { cols: number; rows: number };
   applyTheme: (theme: Record<string, string>) => void;
   applyAppearance: (appearance: TerminalPresentation) => void;

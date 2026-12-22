@@ -6,6 +6,8 @@ pub mod persistence;
 pub mod platform;
 mod project_files;
 pub mod pty;
+#[cfg(target_os = "macos")]
+mod quit_menu;
 pub mod snippets;
 mod state;
 pub mod tasks;
@@ -33,7 +35,10 @@ fn health_check() -> HealthCheckResponse {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = quit_menu::install(builder);
+    builder
         .plugin(tauri_plugin_dialog::init())
         .manage(managed_state())
         .manage(commands::SharedFontCatalog::default())
@@ -63,6 +68,7 @@ pub fn run() {
             commands::restart_pty,
             commands::list_pty_states,
             commands::validate_cwd,
+            commands::session_cwd,
             commands::save_profile,
             commands::delete_profile,
             commands::save_setting,

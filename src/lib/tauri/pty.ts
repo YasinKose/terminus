@@ -67,6 +67,8 @@ export interface PtyApi {
     onEvent: PtyEventHandler,
   ) => Promise<PtySessionState>;
   listPtyStates: () => Promise<PtySessionState[]>;
+  /** Where the session's shell is now; null when unknown. */
+  sessionCwd?: (sessionId: string) => Promise<string | null>;
   validateCwd: (path: string) => Promise<string | null>;
 }
 
@@ -190,6 +192,8 @@ export const tauriPtyApi: PtyApi = {
       onEvent: channelFor(onEvent),
     }),
   listPtyStates: () => invoke<PtySessionState[]>("list_pty_states"),
+  sessionCwd: (sessionId) =>
+    invoke<string | null>("session_cwd", { sessionId }),
   validateCwd: (path) =>
     invoke<string | null>("validate_cwd", { path }),
 };

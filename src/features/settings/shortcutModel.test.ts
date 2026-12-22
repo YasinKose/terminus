@@ -16,6 +16,7 @@ import {
   parseModifierChord,
   parseShortcutMap,
   resetShortcuts,
+  upgradeLegacyMacShortcuts,
   type ShortcutMap,
 } from "./shortcutModel";
 
@@ -169,6 +170,32 @@ describe("shortcutModel", () => {
     expect(parsed?.commandPalette.key).toBe("g");
     expect(parsed?.newTerminal).toEqual(windowsDefaults.newTerminal);
     expect(parsed?.newTerminal.meta).toBe(false);
+  });
+
+  describe("saved macOS split shortcuts", () => {
+    const ctrlD = { key: "d", meta: false, ctrl: true, alt: false, shift: false };
+    const legacy: ShortcutMap = {
+      ...DEFAULT_SHORTCUTS,
+      splitHorizontal: ctrlD,
+      splitVertical: { ...ctrlD, shift: true },
+    };
+
+    it("moves the old Ctrl+D defaults to Cmd+D", () => {
+      expect(upgradeLegacyMacShortcuts({}, legacy)).toEqual(DEFAULT_SHORTCUTS);
+    });
+
+    it("keeps Ctrl+D when it was chosen after the change", () => {
+      expect(upgradeLegacyMacShortcuts({ version: 2 }, legacy)).toEqual(legacy);
+    });
+
+    it("keeps custom splits and never creates a conflict", () => {
+      const custom: ShortcutMap = {
+        ...legacy,
+        splitVertical: { ...ctrlD, key: "e" },
+        newTerminal: { ...DEFAULT_SHORTCUTS.splitHorizontal },
+      };
+      expect(upgradeLegacyMacShortcuts({}, custom)).toEqual(custom);
+    });
   });
 
   it("uses Control+Option+Shift as the default navigator trigger", () => {

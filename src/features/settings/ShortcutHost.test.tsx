@@ -24,6 +24,7 @@ function ShortcutHarness() {
       splitHorizontal: () => setLastCommand("horizontal"),
       splitVertical: () => setLastCommand("vertical"),
       closePane: () => undefined,
+      findInTerminal: () => undefined,
       nextWorkspace: () => undefined,
       prevWorkspace: () => undefined,
       selectProject: () => undefined,
@@ -86,12 +87,12 @@ describe("ShortcutHost", () => {
     );
   });
 
-  it("uses Control+D as the default horizontal split shortcut", () => {
+  it("uses Command+D as the default horizontal split shortcut", () => {
     render(<ShortcutHarness />);
 
     fireEvent.keyDown(screen.getByRole("textbox", { name: "Terminal input" }), {
       key: "d",
-      ctrlKey: true,
+      metaKey: true,
     });
 
     expect(screen.getByRole("status", { name: "Last command" })).toHaveTextContent(
@@ -99,18 +100,32 @@ describe("ShortcutHost", () => {
     );
   });
 
-  it("uses Control+Shift+D as the default vertical split shortcut", () => {
+  it("uses Command+Shift+D as the default vertical split shortcut", () => {
     render(<ShortcutHarness />);
 
     fireEvent.keyDown(screen.getByRole("textbox", { name: "Terminal input" }), {
       key: "d",
-      ctrlKey: true,
+      metaKey: true,
       shiftKey: true,
     });
 
     expect(screen.getByRole("status", { name: "Last command" })).toHaveTextContent(
       "vertical",
     );
+  });
+
+  it("leaves Control+D to the shell as end of input", () => {
+    render(<ShortcutHarness />);
+
+    const notPrevented = fireEvent.keyDown(
+      screen.getByRole("textbox", { name: "Terminal input" }),
+      { key: "d", ctrlKey: true },
+    );
+
+    expect(notPrevented).toBe(true);
+    expect(
+      screen.getByRole("status", { name: "Last command" }),
+    ).not.toHaveTextContent("horizontal");
   });
 
   it("dispatches pane focus for Meta+Shift+F (default toggleFocus chord)", () => {

@@ -3,6 +3,7 @@ import { createTerminalLeaf, type PaneNode } from "@/features/panes/model";
 import { collectTerminalIds, findNode, splitPane } from "@/features/panes/tree";
 import { useProjectStore } from "@/features/projects/projectStore";
 import { useSettingsStore } from "@/features/settings/settingsStore";
+import { resolveSplitCwd } from "@/features/terminal/splitCwd";
 import { useUiStore } from "@/features/ui/uiStore";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import type { WorkspaceRecord } from "@/lib/tauri/contracts";
@@ -70,10 +71,19 @@ export function useCommandActions(options: {
       mutator: (
         root: PaneNode,
         activePaneId: string | null,
+        cwd: string,
       ) => { root: PaneNode; activePaneId: string | null } | null,
     ) => {
       if (!activeWorkspaceId) return;
-      const ws = workspaces.find((w) => w.id === activeWorkspaceId);
+      const readWorkspace = () =>
+        useWorkspaceStore.getState().getWorkspace(activeWorkspaceId);
+      const before = readWorkspace();
+      const sourceId =
+        before?.activePaneId ??
+        collectTerminalIds(parseRoot(before?.rootJson ?? null))[0];
+      const cwd = sourceId ? await resolveSplitCwd(sourceId) : "";
+      // Read again: the layout may have changed while asking for the folder.
+      const ws = readWorkspace();
       if (!ws) return;
       let root = parseRoot(ws.rootJson);
       if (!root) {
@@ -86,7 +96,7 @@ export function useCommandActions(options: {
         });
         return;
       }
-      const result = mutator(root, ws.activePaneId);
+      const result = mutator(root, ws.activePaneId, cwd);
       if (!result) return;
       // Command-scope splits (newTerminal / split*) must match header-split
       // behavior: exit per-pane Focus so the new leaf is not CSS-hidden.
@@ -101,14 +111,16 @@ export function useCommandActions(options: {
         updatedAt: Date.now(),
       });
     },
-    [activeWorkspaceId, saveWorkspace, workspaces],
+    [activeWorkspaceId, saveWorkspace],
   );
 
   const newTerminal = useCallback(async () => {
-    await mutateActiveTree((root, activePaneId) => {
+    await mutateActiveTree((root, activePaneId, cwd) => {
       const targetId = activePaneId ?? collectTerminalIds(root)[0];
       if (!targetId) return null;
-      const leaf = createTerminalLeaf(crypto.randomUUID(), { initialCwd: "" });
+      const leaf = createTerminalLeaf(crypto.randomUUID(), {
+        initialCwd: cwd,
+      });
       const splitId = crypto.randomUUID();
       const split = splitPane(root, targetId, "row", leaf, splitId);
       if (!split.ok) return null;
@@ -118,11 +130,11 @@ export function useCommandActions(options: {
 
   const splitInDirection = useCallback(
     async (direction: "row" | "column") => {
-      await mutateActiveTree((root, activePaneId) => {
+      await mutateActiveTree((root, activePaneId, cwd) => {
         const targetId = activePaneId ?? collectTerminalIds(root)[0];
         if (!targetId) return null;
         const leaf = createTerminalLeaf(crypto.randomUUID(), {
-          initialCwd: "",
+          initialCwd: cwd,
         });
         const splitId = crypto.randomUUID();
         const split = splitPane(root, targetId, direction, leaf, splitId);
@@ -146,6 +158,14 @@ export function useCommandActions(options: {
       terminalCount: 1,
     });
   }, [activeWorkspaceId, t, workspaces]);
+
+  const findInTerminal = useCallback(() => {
+    const ws = workspaces.find((w) => w.id === activeWorkspaceId);
+    const paneId =
+      ws?.activePaneId ??
+      collectTerminalIds(parseRoot(ws?.rootJson ?? null))[0];
+    if (paneId) useUiStore.getState().openTerminalSearch(paneId);
+  }, [activeWorkspaceId, workspaces]);
 
   const toggleFocusPane = useCallback(async () => {
     if (!activeWorkspaceId) return;
@@ -205,6 +225,7 @@ export function useCommandActions(options: {
       splitHorizontal: () => splitInDirection("row"),
       splitVertical: () => splitInDirection("column"),
       closePane,
+      findInTerminal,
       nextWorkspace,
       prevWorkspace,
       selectProject: (projectId: string) => selectProject(projectId),
@@ -226,6 +247,7 @@ export function useCommandActions(options: {
     [
       activeProjectId,
       closePane,
+      findInTerminal,
       newTerminal,
       newWorkspace,
       nextWorkspace,

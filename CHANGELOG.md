@@ -2,6 +2,28 @@
 
 ## [Unreleased]
 
+### Added
+
+- Find in terminal: ⌘F / Ctrl+Alt+F searches a pane's scrollback. Enter goes to
+  the older match, Shift+Enter to the newer one, Escape closes the bar.
+- Shift+Enter sends a line feed, so coding agents add a line instead of
+  submitting.
+- A new or split pane opens in the folder the current pane's shell is in.
+
+### Changed
+
+- macOS split shortcuts are now ⌘D and ⌘⇧D; Ctrl+D reaches the shell again as
+  end of input. Saved shortcuts still on the old defaults move over once,
+  custom ones stay.
+- Quit (⌘Q) on macOS asks for confirmation like the window's close button.
+
+### Fixed
+
+- The Restart button of an exited terminal works again: it did nothing in the
+  app, and the terminal's canvas also covered it.
+- A pane whose saved folder was deleted opens in the project folder instead of
+  failing.
+
 ## 0.2.4 — 2026-12-22
 
 ### Added

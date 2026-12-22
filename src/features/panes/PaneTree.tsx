@@ -1,4 +1,4 @@
-import { useCallback, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   GripVertical,
   Maximize2,
@@ -20,6 +20,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { TerminalPane } from "@/features/terminal/TerminalPane";
+import { resolveSplitCwd } from "@/features/terminal/splitCwd";
 import { TerminalStatus } from "@/features/terminal/TerminalStatus";
 import { useTerminalStore } from "@/features/terminal/terminalStore";
 import { useProfileStore } from "@/features/profiles/profileStore";
@@ -438,19 +439,27 @@ export function PaneTree({
     [onTreeChange, root],
   );
 
+  // Splitting first asks for the shell's folder; the layout may change meanwhile.
+  const latestRef = useRef({ root, onTreeChange });
+  useEffect(() => {
+    latestRef.current = { root, onTreeChange };
+  }, [onTreeChange, root]);
+
   const handleSplit = useCallback(
-    (terminalId: string, direction: "row" | "column") => {
-      const leaf = createTerminalLeaf(crypto.randomUUID(), { initialCwd: "" });
+    async (terminalId: string, direction: "row" | "column") => {
+      const initialCwd = await resolveSplitCwd(terminalId);
+      const leaf = createTerminalLeaf(crypto.randomUUID(), { initialCwd });
+      const { root: currentRoot, onTreeChange: commit } = latestRef.current;
       const updated = splitPane(
-        root,
+        currentRoot,
         terminalId,
         direction,
         leaf,
         crypto.randomUUID(),
       );
-      if (updated.ok) onTreeChange(updated.value, { activePaneId: leaf.id });
+      if (updated.ok) commit(updated.value, { activePaneId: leaf.id });
     },
-    [onTreeChange, root],
+    [],
   );
 
   const renderNode = useCallback(
@@ -469,7 +478,7 @@ export function PaneTree({
             onDragCommit={onDragCommit}
             onRename={handleRenameTerminal}
             onSelectProfile={handleSelectProfile}
-            onSplit={handleSplit}
+            onSplit={(id, direction) => void handleSplit(id, direction)}
             onToggleFocus={() => onToggleFocusPane?.(node.id)}
           />
         );

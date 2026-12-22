@@ -1,6 +1,7 @@
 mod events;
 mod manager;
 mod output;
+mod process_cwd;
 mod process_title;
 mod profile;
 mod session;

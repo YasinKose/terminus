@@ -1,9 +1,15 @@
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
+import { SearchAddon, type ISearchOptions } from "@xterm/addon-search";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
-import type { TerminalAdapter } from "@/features/terminal/runtime";
+import type {
+  TerminalAdapter,
+  TerminalSearchDirection,
+  TerminalSearchResults,
+} from "@/features/terminal/runtime";
 import { isSupportedOscNotification, parseOsc7Cwd } from "./osc";
 import { resolveClipboardKeyAction } from "./clipboardKeys";
+import { isNewLineKey, NEW_LINE_INPUT } from "./newLineKey";
 import {
   detectDesktopPlatform,
   type DesktopPlatform,
@@ -16,6 +22,14 @@ import {
 
 /** Covers both bundled font files; the browser loads each one on demand. */
 const FONT_LOAD_SAMPLE = "Aağış";
+
+/** The addon accepts #RRGGBB only. */
+const SEARCH_DECORATIONS: ISearchOptions["decorations"] = {
+  matchBackground: "#5c4a00",
+  matchOverviewRuler: "#d9a400",
+  activeMatchBackground: "#b36b00",
+  activeMatchColorOverviewRuler: "#ff9d00",
+};
 
 export type XtermAdapterHooks = {
   onData?: (data: string) => void;
@@ -51,6 +65,9 @@ export function createLiveXtermAdapter(
 
   let term: Terminal | null = null;
   let fitAddon: FitAddon | null = null;
+  let searchAddon: SearchAddon | null = null;
+  let onSearchResults: ((results: TerminalSearchResults) => void) | null =
+    null;
   let webglAddon: { dispose: () => void } | null = null;
   let parentElement: HTMLElement | null = null;
   let disposed = false;
@@ -79,6 +96,13 @@ export function createLiveXtermAdapter(
       });
       fitAddon = new FitAddon();
       term.loadAddon(fitAddon);
+      searchAddon = new SearchAddon();
+      term.loadAddon(searchAddon);
+      disposables.push(
+        searchAddon.onDidChangeResults(({ resultIndex, resultCount }) => {
+          onSearchResults?.({ index: resultIndex, count: resultCount });
+        }),
+      );
       // xterm defaults to Unicode 6, where emoji are one cell wide and overlap
       // the next character. Must be set before the first write.
       term.loadAddon(new Unicode11Addon());
@@ -86,6 +110,11 @@ export function createLiveXtermAdapter(
 
       const t = term;
       t.attachCustomKeyEventHandler((event) => {
+        if (isNewLineKey(event) && !event.isComposing) {
+          event.preventDefault();
+          if (event.type === "keydown") t.input(NEW_LINE_INPUT);
+          return false;
+        }
         const action = resolveClipboardKeyAction(event, {
           platform,
           hasSelection: t.hasSelection(),
@@ -246,6 +275,8 @@ export function createLiveXtermAdapter(
       }
       term = null;
       fitAddon = null;
+      searchAddon = null;
+      onSearchResults = null;
       parentElement = null;
     },
     attachWebgl() {
@@ -258,6 +289,23 @@ export function createLiveXtermAdapter(
         // noop
       }
       webglAddon = null;
+    },
+    search(
+      searchTerm: string,
+      direction: TerminalSearchDirection,
+      fromLatest: boolean,
+    ) {
+      if (fromLatest) term?.clearSelection();
+      const options = { decorations: SEARCH_DECORATIONS };
+      if (direction === "next") searchAddon?.findNext(searchTerm, options);
+      else searchAddon?.findPrevious(searchTerm, options);
+    },
+    clearSearch() {
+      searchAddon?.clearDecorations();
+      term?.clearSelection();
+    },
+    setOnSearchResults(handler: (results: TerminalSearchResults) => void) {
+      onSearchResults = handler;
     },
     getProposedSize() {
       if (!term) return { cols: 80, rows: 24 };

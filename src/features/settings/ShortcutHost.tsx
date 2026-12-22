@@ -64,6 +64,9 @@ function runCommand(id: ShortcutCommandId, ctx: CommandContext): void {
     case "openSettings":
       ctx.openSettings();
       break;
+    case "findInTerminal":
+      ctx.findInTerminal();
+      break;
   }
 }
 

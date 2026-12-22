@@ -118,7 +118,8 @@ fn open_session_with_channel(
                 .resolve_profile_or_default(request.profile_id.as_deref())?
                 .unwrap_or_else(synthetic_default_profile))
         })?;
-        if let Some(cwd) = request.initial_cwd.filter(|s| !s.trim().is_empty()) {
+        // A folder saved with the layout may be gone by the next launch.
+        if let Some(cwd) = request.initial_cwd.as_deref().and_then(validate_cwd_path) {
             profile.cwd_override = Some(cwd);
         }
         profile
@@ -206,6 +207,15 @@ pub fn list_pty_states(state: State<'_, SharedAppState>) -> Result<Vec<PtySessio
         .into_iter()
         .map(PtySessionState::from)
         .collect())
+}
+
+#[tauri::command]
+pub fn session_cwd(
+    state: State<'_, SharedAppState>,
+    session_id: String,
+) -> Result<Option<String>, AppError> {
+    let cwd = state.sessions().current_dir(&session_id)?;
+    Ok(cwd.and_then(|path| validate_cwd_path(&path.to_string_lossy())))
 }
 
 #[tauri::command]

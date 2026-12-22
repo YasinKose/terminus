@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use parking_lot::Mutex;
@@ -117,6 +118,10 @@ impl SessionManager {
         };
         session.teardown_close();
         Ok(())
+    }
+
+    pub fn current_dir(&self, session_id: &str) -> Result<Option<PathBuf>, AppError> {
+        Ok(self.get_session(session_id)?.current_dir())
     }
 
     pub fn session_info(&self, session_id: &str) -> Option<SessionInfo> {

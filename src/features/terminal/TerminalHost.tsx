@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import type { PtyApi, PtyEvent } from "@/lib/tauri/pty";
 import { tauriPtyApi } from "@/lib/tauri/pty";
 import {
@@ -33,6 +33,8 @@ export type TerminalHostProps = {
   focused?: boolean;
   registry?: TerminalRuntimeRegistry;
   ptyApi?: PtyApi;
+  /** Filled while mounted; starts a fresh shell in the same terminal. */
+  restartRef?: RefObject<(() => void) | null>;
   className?: string;
 };
 
@@ -57,6 +59,7 @@ export function TerminalHost({
   focused = false,
   registry: registryProp,
   ptyApi = tauriPtyApi,
+  restartRef,
   className,
 }: TerminalHostProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -232,6 +235,38 @@ export function TerminalHost({
 
     void openSession();
 
+    const restartSession = async () => {
+      const cwd =
+        useTerminalStore.getState().sessions[sessionId]?.cwd ?? initialCwd;
+      markStarting(sessionId);
+      runtime.focus();
+      try {
+        const state = await ptyRef.current.restartPty(
+          {
+            sessionId,
+            projectId,
+            profileId,
+            cols: lastSizeRef.current.cols,
+            rows: lastSizeRef.current.rows,
+            initialCwd: cwd,
+            tmuxSession,
+          },
+          handleEvent,
+        );
+        if (cancelled) return;
+        markRunning(sessionId, state.cwd);
+      } catch (err) {
+        if (cancelled) return;
+        markError(sessionId, {
+          code: "PTY_OPEN_FAILED",
+          message: err instanceof Error ? err.message : String(err),
+          recoverable: true,
+        });
+      }
+    };
+    const restart = () => void restartSession();
+    if (restartRef) restartRef.current = restart;
+
     const scheduleResize = () => {
       if (resizeTimerRef.current) {
         clearTimeout(resizeTimerRef.current);
@@ -287,6 +322,7 @@ export function TerminalHost({
 
     return () => {
       cancelled = true;
+      if (restartRef?.current === restart) restartRef.current = null;
       if (resizeTimerRef.current) {
         clearTimeout(resizeTimerRef.current);
         resizeTimerRef.current = null;
@@ -316,6 +352,7 @@ export function TerminalHost({
     setForegroundProcessTitle,
     setCwd,
     applyActivity,
+    restartRef,
   ]);
 
   return (

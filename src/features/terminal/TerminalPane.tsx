@@ -1,7 +1,12 @@
+import { useRef } from "react";
 import type { PtyApi } from "@/lib/tauri/pty";
-import type { TerminalRuntimeRegistry } from "@/features/terminal/runtime";
+import {
+  getDefaultTerminalRuntimeRegistryIfInitialized,
+  type TerminalRuntimeRegistry,
+} from "@/features/terminal/runtime";
+import { useUiStore } from "@/features/ui/uiStore";
 import { TerminalHost } from "./TerminalHost";
-import { createOutputAcker } from "./outputAck";
+import { TerminalSearchBar } from "./TerminalSearchBar";
 import { TerminalStatus } from "./TerminalStatus";
 import { useTerminalStore } from "./terminalStore";
 import { cn } from "@/lib/utils/cn";
@@ -40,8 +45,6 @@ export function TerminalPane({
 }: TerminalPaneProps) {
   const { t } = useTranslation();
   const session = useTerminalStore((s) => s.sessions[sessionId]);
-  const markStarting = useTerminalStore((s) => s.markStarting);
-  const resetActivity = useTerminalStore((s) => s.resetActivity);
   const status = session?.status ?? "starting";
   const displayTitle = session?.title || title || t("terminal.defaultTitle");
   const exitCode = session?.exitCode ?? null;
@@ -49,54 +52,14 @@ export function TerminalPane({
   const activity = session?.activity ?? "quiet";
   const unread = session?.unread ?? false;
   const attention = session?.attention ?? false;
-  const restartCwd = session?.cwd ?? initialCwd;
-
-  const handleRestart = () => {
-    if (!ptyApi) return;
-    markStarting(sessionId);
-    resetActivity(sessionId);
-    const outputParsed = createOutputAcker((seq) => {
-      ptyApi.ackPty(sessionId, seq).catch(() => {
-        // The session was closed while its last output was being parsed.
-      });
-    });
-    void ptyApi.restartPty(
-      {
-        sessionId,
-        projectId,
-        profileId,
-        cols: cols ?? 80,
-        rows: rows ?? 24,
-        initialCwd: restartCwd,
-        tmuxSession,
-      },
-      (event) => {
-        const store = useTerminalStore.getState();
-        switch (event.event) {
-          case "started":
-            store.markRunning(sessionId);
-            break;
-          case "output": {
-            const { data, seq } = event.data;
-            const onParsed = () => outputParsed(seq, data.length);
-            const runtime = registry?.get(sessionId);
-            if (runtime) runtime.write(data, onParsed);
-            else onParsed();
-            break;
-          }
-          case "foregroundProcess":
-            store.setForegroundProcessTitle(sessionId, event.data.title);
-            break;
-          case "exited":
-            store.markExited(sessionId, event.data.code);
-            break;
-          case "error":
-            store.markError(sessionId, event.data.error);
-            break;
-        }
-      },
-    );
-  };
+  const restartRef = useRef<(() => void) | null>(null);
+  const searchRequest = useUiStore((s) =>
+    s.terminalSearch?.sessionId === sessionId ? s.terminalSearch : null,
+  );
+  const closeTerminalSearch = useUiStore((s) => s.closeTerminalSearch);
+  const runtime = (
+    registry ?? getDefaultTerminalRuntimeRegistryIfInitialized()
+  )?.get(sessionId);
 
   return (
     <div
@@ -148,7 +111,15 @@ export function TerminalPane({
           focused={focused}
           registry={registry}
           ptyApi={ptyApi}
+          restartRef={restartRef}
         />
+        {searchRequest ? (
+          <TerminalSearchBar
+            runtime={runtime}
+            requestId={searchRequest.requestId}
+            onClose={closeTerminalSearch}
+          />
+        ) : null}
         {(status === "exited" || status === "error") && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-background/85 p-4 text-center">
             <p className="text-sm text-muted-foreground">
@@ -161,7 +132,7 @@ export function TerminalPane({
             <button
               type="button"
               className="inline-flex h-8 items-center justify-center rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:opacity-90"
-              onClick={handleRestart}
+              onClick={() => restartRef.current?.()}
             >
               {t("terminal.restart")}
             </button>

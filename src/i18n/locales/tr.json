@@ -267,6 +267,7 @@
     "newTerminal": "Yeni terminal",
     "splitHorizontal": "Yatay böl",
     "splitVertical": "Dikey böl",
+    "findInTerminal": "Terminalde bul",
     "closePane": "Bölmeyi kapat",
     "nextWorkspace": "Sonraki çalışma alanı",
     "prevWorkspace": "Önceki çalışma alanı",
@@ -355,6 +356,15 @@
     }
   },
   "terminal": {
+    "search": {
+      "label": "Terminalde bul",
+      "previous": "Önceki eşleşme",
+      "next": "Sonraki eşleşme",
+      "close": "Aramayı kapat",
+      "none": "Eşleşme yok",
+      "position": "{{current}}/{{total}}",
+      "many": "{{total}}+"
+    },
     "defaultTitle": "Terminal",
     "close": "Terminali kapat",
     "restart": "Yeniden başlat",

@@ -5,6 +5,7 @@ import {
   setProjectStoreWorkspaceBridge,
   useProjectStore,
 } from "@/features/projects/projectStore";
+import { useTerminalStore } from "@/features/terminal/terminalStore";
 import { useUiStore } from "@/features/ui/uiStore";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import type {
@@ -30,6 +31,7 @@ const ctx = {
   splitHorizontal: vi.fn(),
   splitVertical: vi.fn(),
   closePane: vi.fn(),
+  findInTerminal: vi.fn(),
   nextWorkspace: vi.fn(),
   prevWorkspace: vi.fn(),
   selectProject: vi.fn(),
@@ -221,5 +223,37 @@ describe("useCommandActions workspace persistence", () => {
     });
 
     expect(useUiStore.getState().focusedPanes["w1"]).toBeNull();
+  });
+
+  it("opens the new pane in the active pane's folder and searches in it", async () => {
+    const p1 = project();
+    const w1 = workspace("w1", "One", 0);
+    w1.rootJson = JSON.stringify(createTerminalLeaf("t-a"));
+    w1.activePaneId = "t-a";
+    const api = createWorkspaceApi(p1, [w1]);
+    useProjectStore.setState({
+      projects: [p1],
+      activeProjectId: "p1",
+      bootstrapped: true,
+    });
+    useProjectStore.getState().setApi(api);
+    useWorkspaceStore.getState().setApi(api);
+    useWorkspaceStore.getState().hydrateFromBootstrap([w1]);
+    await useWorkspaceStore.getState().activateWorkspace("w1");
+    useTerminalStore.getState().ensureSession("t-a", "p1");
+    useTerminalStore.getState().setCwd("t-a", "/work/sub");
+
+    const { result } = renderHook(() =>
+      useCommandActions({ setPaletteOpen: vi.fn() }),
+    );
+    act(() => result.current.findInTerminal());
+    expect(useUiStore.getState().terminalSearch?.sessionId).toBe("t-a");
+
+    await act(async () => {
+      await result.current.splitHorizontal();
+    });
+    const saved = useWorkspaceStore.getState().getWorkspace("w1");
+    const root = JSON.parse(saved?.rootJson ?? "null");
+    expect(root.children[1].initialCwd).toBe("/work/sub");
   });
 });

@@ -170,3 +170,19 @@ fn ack_for_a_missing_session_is_an_error() {
         .expect_err("missing");
     assert_eq!(error.into_payload().code, "SESSION_NOT_FOUND");
 }
+
+#[test]
+fn current_dir_follows_the_shell() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let target = dir.path().canonicalize().expect("canonicalize");
+    let manager = SessionManager::new();
+    let rx = open(
+        &manager,
+        "cwd",
+        &format!("cd '{}' && printf READY; read _", target.display()),
+    );
+    read_until(&rx, "READY", Duration::from_secs(5));
+    assert_eq!(manager.current_dir("cwd").expect("session"), Some(target));
+    manager.close("cwd").expect("close");
+    assert!(manager.current_dir("cwd").is_err());
+}

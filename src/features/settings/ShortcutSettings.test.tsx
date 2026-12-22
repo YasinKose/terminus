@@ -29,6 +29,7 @@ function SettingsWithShortcutHost() {
       splitHorizontal: () => undefined,
       splitVertical: () => undefined,
       closePane: () => undefined,
+      findInTerminal: () => undefined,
       nextWorkspace: () => undefined,
       prevWorkspace: () => undefined,
       selectProject: () => undefined,

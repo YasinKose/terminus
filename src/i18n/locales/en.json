@@ -267,6 +267,7 @@
     "newTerminal": "New terminal",
     "splitHorizontal": "Split horizontal",
     "splitVertical": "Split vertical",
+    "findInTerminal": "Find in terminal",
     "closePane": "Close pane",
     "nextWorkspace": "Next workspace",
     "prevWorkspace": "Previous workspace",
@@ -355,6 +356,15 @@
     }
   },
   "terminal": {
+    "search": {
+      "label": "Find in terminal",
+      "previous": "Previous match",
+      "next": "Next match",
+      "close": "Close search",
+      "none": "No match",
+      "position": "{{current}}/{{total}}",
+      "many": "{{total}}+"
+    },
     "defaultTitle": "Terminal",
     "close": "Close terminal",
     "restart": "Restart",

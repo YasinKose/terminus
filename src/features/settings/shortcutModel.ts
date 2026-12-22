@@ -13,7 +13,8 @@ export type ShortcutCommandId =
   | "toggleSidebar"
   | "nextWorkspace"
   | "prevWorkspace"
-  | "openSettings";
+  | "openSettings"
+  | "findInTerminal";
 
 export type ShortcutChord = {
   key: string;
@@ -50,14 +51,15 @@ export const SHORTCUT_COMMANDS: {
   { id: "nextWorkspace", label: "Next workspace" },
   { id: "prevWorkspace", label: "Previous workspace" },
   { id: "openSettings", label: "Open settings" },
+  { id: "findInTerminal", label: "Find in terminal" },
 ];
 
 export const DEFAULT_SHORTCUTS: ShortcutMap = {
   commandPalette: { key: "k", meta: true, ctrl: false, alt: false, shift: false },
   newWorkspace: { key: "t", meta: true, ctrl: false, alt: false, shift: true },
   newTerminal: { key: "n", meta: true, ctrl: false, alt: false, shift: false },
-  splitHorizontal: { key: "d", meta: false, ctrl: true, alt: false, shift: false },
-  splitVertical: { key: "d", meta: false, ctrl: true, alt: false, shift: true },
+  splitHorizontal: { key: "d", meta: true, ctrl: false, alt: false, shift: false },
+  splitVertical: { key: "d", meta: true, ctrl: false, alt: false, shift: true },
   closePane: { key: "w", meta: true, ctrl: false, alt: false, shift: false },
   toggleFocus: { key: "f", meta: true, ctrl: false, alt: false, shift: true },
   toggleZen: { key: "z", meta: true, ctrl: false, alt: false, shift: true },
@@ -65,7 +67,36 @@ export const DEFAULT_SHORTCUTS: ShortcutMap = {
   nextWorkspace: { key: "]", meta: true, ctrl: false, alt: false, shift: false },
   prevWorkspace: { key: "[", meta: true, ctrl: false, alt: false, shift: false },
   openSettings: { key: ",", meta: true, ctrl: false, alt: false, shift: false },
+  findInTerminal: { key: "f", meta: true, ctrl: false, alt: false, shift: false },
 };
+
+/**
+ * Saved with the shortcut map. Maps without it come from v0.2.4 or earlier,
+ * where macOS splits defaulted to Ctrl+D and took the shell's end-of-input key.
+ */
+export const SHORTCUTS_VERSION = 2;
+
+const LEGACY_MAC_SPLITS = {
+  splitHorizontal: { key: "d", meta: false, ctrl: true, alt: false, shift: false },
+  splitVertical: { key: "d", meta: false, ctrl: true, alt: false, shift: true },
+} satisfies Partial<ShortcutMap>;
+
+/** Moves untouched old split defaults to the new ones; custom keys stay. */
+export function upgradeLegacyMacShortcuts(
+  saved: unknown,
+  map: ShortcutMap,
+): ShortcutMap {
+  if (saved && typeof saved === "object" && "version" in saved) return map;
+  const next = { ...map };
+  for (const id of ["splitHorizontal", "splitVertical"] as const) {
+    if (!chordsEqual(map[id], LEGACY_MAC_SPLITS[id])) continue;
+    const taken = Object.values(map).some((chord) =>
+      chordsEqual(chord, DEFAULT_SHORTCUTS[id]),
+    );
+    if (!taken) next[id] = { ...DEFAULT_SHORTCUTS[id] };
+  }
+  return next;
+}
 
 export function defaultShortcutsForPlatform(
   platform: DesktopPlatform,
@@ -154,6 +185,13 @@ export function defaultShortcutsForPlatform(
       meta: false,
       ctrl: true,
       alt: false,
+      shift: false,
+    },
+    findInTerminal: {
+      key: "f",
+      meta: false,
+      ctrl: true,
+      alt: true,
       shift: false,
     },
   };

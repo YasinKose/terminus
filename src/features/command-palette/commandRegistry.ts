@@ -24,6 +24,7 @@ export type CommandContext = {
   splitHorizontal: () => void | Promise<void>;
   splitVertical: () => void | Promise<void>;
   closePane: () => void;
+  findInTerminal: () => void;
   nextWorkspace: () => void | Promise<void>;
   prevWorkspace: () => void | Promise<void>;
   selectProject: (projectId: string) => void | Promise<void>;
@@ -108,6 +109,12 @@ export function buildCommands(
       id: "splitVertical",
       label: t("commands.splitVertical"),
       run: () => ctx.splitVertical(),
+    },
+    {
+      id: "findInTerminal",
+      label: t("commands.findInTerminal"),
+      keywords: ["search"],
+      run: () => ctx.findInTerminal(),
     },
     {
       id: "closePane",

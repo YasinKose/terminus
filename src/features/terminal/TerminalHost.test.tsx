@@ -16,6 +16,7 @@ import type { TerminalAdapter } from "@/features/terminal/runtime";
 import { ACK_BATCH_LENGTH } from "./outputAck";
 import { TerminalHost } from "./TerminalHost";
 import { TerminalPane } from "./TerminalPane";
+import { useUiStore } from "@/features/ui/uiStore";
 import {
   resetTerminalStoreForTests,
   useTerminalStore,
@@ -538,5 +539,36 @@ describe("TerminalHost lifecycle", () => {
     await waitFor(() => {
       expect(pty.restartCalls.length).toBeGreaterThanOrEqual(1);
     });
+
+    act(() => {
+      pty.emit("t1", {
+        event: "output",
+        data: { sessionId: "t1", seq: 1, data: "fresh-shell" },
+      });
+    });
+    expect(adapters.get("t1")?.writeLog).toContain("fresh-shell");
+    expect(screen.queryByRole("button", { name: /restart/i })).toBeNull();
+  });
+
+  it("opens search for its own pane and closes it with Escape", async () => {
+    render(
+      <TerminalPane
+        sessionId="t1"
+        projectId="p1"
+        registry={registry}
+        ptyApi={pty.api}
+      />,
+    );
+    await waitFor(() => expect(pty.openCalls).toHaveLength(1));
+
+    act(() => useUiStore.getState().openTerminalSearch("other"));
+    expect(screen.queryByRole("search")).toBeNull();
+
+    act(() => useUiStore.getState().openTerminalSearch("t1"));
+    const input = screen.getByRole("textbox", { name: /find in terminal/i });
+    expect(input).toHaveFocus();
+
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(screen.queryByRole("search")).toBeNull();
   });
 });

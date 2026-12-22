@@ -17,6 +17,10 @@ export interface UiStoreState {
   toggleSnippetsPanel: () => void;
   toggleTasksPanel: () => void;
   toggleTmuxPanel: () => void;
+  /** Pane whose search bar is open. */
+  terminalSearch: { sessionId: string; requestId: number } | null;
+  openTerminalSearch: (sessionId: string) => void;
+  closeTerminalSearch: () => void;
   focusedPanes: Record<string, string | null>;
   setFocusedPane: (workspaceId: string, paneId: string | null) => void;
   toggleFocusedPane: (workspaceId: string, paneId: string) => void;
@@ -48,6 +52,15 @@ export const useUiStore = create<UiStoreState>((set, get) => ({
   toggleSnippetsPanel: () => get().toggleSidePanel("snippets"),
   toggleTasksPanel: () => get().toggleSidePanel("tasks"),
   toggleTmuxPanel: () => get().toggleSidePanel("tmux"),
+  terminalSearch: null,
+  openTerminalSearch: (sessionId) =>
+    set((s) => ({
+      terminalSearch: {
+        sessionId,
+        requestId: (s.terminalSearch?.requestId ?? 0) + 1,
+      },
+    })),
+  closeTerminalSearch: () => set({ terminalSearch: null }),
   focusedPanes: {},
   setFocusedPane: (workspaceId, paneId) =>
     set((s) => ({

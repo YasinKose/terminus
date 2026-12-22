@@ -4,6 +4,8 @@ import type {
   RuntimeLifecycle,
   TerminalAdapter,
   TerminalRuntimeHandle,
+  TerminalSearchDirection,
+  TerminalSearchResults,
 } from "./types";
 
 export type TerminalRuntimeOptions = {
@@ -130,6 +132,31 @@ export class TerminalRuntime implements TerminalRuntimeHandle {
       return;
     }
     this.adapter.setOnCwdChange?.(handler);
+  }
+
+  search(
+    term: string,
+    direction: TerminalSearchDirection,
+    fromLatest = false,
+  ): void {
+    if (this.disposed) {
+      return;
+    }
+    this.adapter.search?.(term, direction, fromLatest);
+  }
+
+  clearSearch(): void {
+    if (this.disposed) {
+      return;
+    }
+    this.adapter.clearSearch?.();
+  }
+
+  setOnSearchResults(handler: (results: TerminalSearchResults) => void): void {
+    if (this.disposed) {
+      return;
+    }
+    this.adapter.setOnSearchResults?.(handler);
   }
 
   getProposedSize(): { cols: number; rows: number } {

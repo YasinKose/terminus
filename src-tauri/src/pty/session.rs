@@ -402,6 +402,15 @@ impl PtySession {
         true
     }
 
+    /// Where the shell is now, which moves with `cd`, unlike the start folder.
+    pub fn current_dir(&self) -> Option<PathBuf> {
+        if !matches!(*self.lifecycle.read(), SessionLifecycle::Running) {
+            return None;
+        }
+        let process_id = i32::try_from(self.child_process_id?).ok()?;
+        super::process_cwd::process_cwd(process_id)
+    }
+
     fn foreground_process_group(&self) -> Option<i32> {
         #[cfg(unix)]
         {

@@ -52,7 +52,7 @@ export function RenameDialog({
           onSubmit={(event) => {
             event.preventDefault();
             if (!name) return;
-            if (name !== initialName) onSubmit(name);
+            onSubmit(name);
             onClose();
           }}
         >

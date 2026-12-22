@@ -80,7 +80,8 @@ const applyBootstrapState = async (
 
   const activeProjectId = chooseRestoredProjectId(state);
   setState({
-    projects: state.projects,
+    // The icons keep their place; the database lists the last used one first.
+    projects: [...state.projects].sort((a, b) => a.createdAt - b.createdAt),
     activeProjectId,
     bootstrapped: false,
   });

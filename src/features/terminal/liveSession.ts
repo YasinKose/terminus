@@ -37,6 +37,7 @@ export type LiveSession = {
   whenQuiet: () => Promise<void>;
 };
 
+const REDRAW_MS = 500;
 const QUIET_MS = 300;
 const MAX_QUIET_WAIT_MS = 4000;
 const QUIET_CHECK_MS = 100;
@@ -72,6 +73,7 @@ function createLiveSession(
   let size = initialSize;
   let opened = false;
   let lastOutputAt: number | null = null;
+  let resizedAt = 0;
 
   const tracker = createActivityTracker();
   const projector = createThrottledProjector<TerminalActivitySnapshot>((snap) =>
@@ -132,7 +134,8 @@ function createLiveSession(
           outputParsed(event.data.seq, event.data.data.length);
         });
         lastOutputAt = Date.now();
-        tracker.noteOutput();
+        // Programs draw their screen again for a new size, which is no news.
+        if (lastOutputAt - resizedAt > REDRAW_MS) tracker.noteOutput();
         break;
       case "foregroundProcess":
         store.setForegroundProcessTitle(sessionId, event.data.title);
@@ -207,6 +210,7 @@ function createLiveSession(
     resize: (next) => {
       if (next.cols === size.cols && next.rows === size.rows) return;
       size = next;
+      resizedAt = Date.now();
       void pty.resizePty(sessionId, next.rows, next.cols);
     },
     write: (data) => pty.writePty(sessionId, data),

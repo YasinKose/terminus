@@ -185,4 +185,18 @@ describe("a terminal without a panel", () => {
     await vi.advanceTimersByTimeAsync(250);
     expect(quiet).toHaveBeenCalledOnce();
   });
+
+  it("does not take a redraw after a new size for news", async () => {
+    const t = setup();
+    t.show();
+    await waitFor(() => expect(session()?.status).toBe("running"));
+    await vi.advanceTimersByTimeAsync(5000);
+    findLiveSession(t.registry.get("t1"))?.resize({ cols: 50, rows: 20 });
+    t.emit(output);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(session()).toMatchObject({ activity: "quiet", unread: false });
+    t.emit(output);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(session()?.unread).toBe(true);
+  });
 });

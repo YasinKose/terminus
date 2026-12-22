@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import type { ErrorPayload } from "@/lib/tauri/commands";
 import type { ActivityLevel, TerminalActivitySnapshot } from "./activity";
-import { agentTitle, stripTitleDecoration } from "./agentTitle";
+import { agentTitle, agentTopic, stripTitleDecoration } from "./agentTitle";
 
 export type TerminalSessionStatus =
   | "starting"
@@ -230,7 +230,14 @@ export const useTerminalStore = create<TerminalStoreState>((set, get) => ({
     set((s) => {
       const cur = s.sessions[sessionId];
       if (!cur || cur.foregroundProcessTitle === title) return s;
-      const next = { ...cur, foregroundProcessTitle: title };
+      const ended = title === null ? cur.foregroundProcessTitle : null;
+      const next = {
+        ...cur,
+        foregroundProcessTitle: title,
+        // What an agent worked on does not describe the shell it leaves.
+        oscTitle:
+          ended && agentTopic(ended, cur.oscTitle) ? null : cur.oscTitle,
+      };
       return {
         sessions: {
           ...s.sessions,

@@ -22,7 +22,8 @@ export function sessionTitle(
   return (
     leaf.titleOverride?.trim() ||
     automatic ||
-    (session ? null : memory?.title) ||
+    // Also while its Claude session is only offered, not running yet.
+    (!session || memory?.claude ? memory?.title : null) ||
     (leaf.tmuxSession ? `tmux: ${leaf.tmuxSession}` : null) ||
     i18n.t("terminal.defaultTitle")
   );

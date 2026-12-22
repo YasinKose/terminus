@@ -17,7 +17,7 @@ export function projectColor({
   id,
   color,
 }: Pick<ProjectRecord, "id" | "color">): string {
-  if (color && color !== DEFAULT_PROJECT_COLOR) return color;
+  if (color && color.toUpperCase() !== DEFAULT_PROJECT_COLOR) return color;
   let hash = 0;
   for (const letter of id) hash = (hash * 31 + letter.charCodeAt(0)) >>> 0;
   return COLORS[hash % COLORS.length]!;

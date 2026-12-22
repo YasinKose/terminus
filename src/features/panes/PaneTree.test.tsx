@@ -104,7 +104,7 @@ describe("PaneTree", () => {
 
     await user.clear(nameInput);
     await user.type(nameInput, "Build");
-    await user.click(screen.getByRole("button", { name: "Rename terminal" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
 
     expect(onTreeChange).toHaveBeenCalledOnce();
     expect(onTreeChange.mock.calls[0]?.[0]).toMatchObject({

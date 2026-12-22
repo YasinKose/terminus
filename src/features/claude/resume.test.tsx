@@ -145,7 +145,8 @@ describe("while Claude runs", () => {
 
     act(() => terminal().setForegroundProcessTitle("t1", null));
     expect(memory()?.claude).toBeUndefined();
-    expect(memory()?.title).toBe("✳ Refund flow");
+    expect(memory()?.title).toBeUndefined();
+    expect(terminal().sessions.t1?.title).toBe("Terminal");
   });
 
   it("keeps the session when the app closes", async () => {

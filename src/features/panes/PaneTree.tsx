@@ -1,4 +1,4 @@
-import { useCallback, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import {
   EyeOff,
   GripVertical,
@@ -9,17 +9,7 @@ import {
   SquareSplitVertical,
   X,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { RenameDialog } from "@/components/RenameDialog";
 import { TerminalPane } from "@/features/terminal/TerminalPane";
 import { resolveSplitCwd } from "@/features/terminal/splitCwd";
 import { TerminalStatus } from "@/features/terminal/TerminalStatus";
@@ -33,9 +23,7 @@ import { paneProfileLabel } from "@/features/profiles/profileModel";
 import type { ProfileRecord } from "@/lib/tauri/contracts";
 import { useCloseRequestStore } from "@/stores/closeRequestStore";
 import { DropZoneOverlay } from "./DropZoneOverlay";
-import {
-  type DropZone,
-} from "./PaneDragController";
+import type { DropZone } from "./PaneDragController";
 import { PaneContextMenu } from "./PaneContextMenu";
 import type { PaneNode, TerminalLeaf } from "./model";
 import { createTerminalLeaf } from "./model";
@@ -54,6 +42,7 @@ import type { LayoutChange } from "@/features/workspaces/layout";
 import { useSessionMemory } from "@/features/sessions/sessionMemory";
 import { hideSession } from "@/features/sessions/sessionActions";
 import { reportError } from "@/lib/errors";
+import { cn } from "@/lib/utils/cn";
 import { sessionTitle } from "@/features/sessions/sessionTitle";
 import { useTranslation } from "react-i18next";
 
@@ -103,9 +92,7 @@ function TerminalLeafView({
 }) {
   const { t } = useTranslation();
   const hostRef = useRef<HTMLDivElement>(null);
-  const renameInputId = useId();
   const [renameOpen, setRenameOpen] = useState(false);
-  const [renameValue, setRenameValue] = useState("");
   const drag = usePaneDragStore((s) => s.drag);
   const beginDrag = usePaneDragStore((s) => s.beginDrag);
   const setOver = usePaneDragStore((s) => s.setOver);
@@ -167,17 +154,7 @@ function TerminalLeafView({
     endDrag();
   };
 
-  const openRenameDialog = () => {
-    setRenameValue(displayTitle);
-    setRenameOpen(true);
-  };
-
-  const submitRename = () => {
-    const nextTitle = renameValue.trim();
-    if (!nextTitle) return;
-    onRename(leaf.id, nextTitle);
-    setRenameOpen(false);
-  };
+  const openRenameDialog = () => setRenameOpen(true);
 
   const hide = () => {
     hideSession(leaf.id).catch((error) =>
@@ -226,8 +203,8 @@ function TerminalLeafView({
             <div
               className={
                 focused
-                  ? "flex h-8 shrink-0 items-center gap-1 border-b border-border/90 bg-surface-raised px-1.5"
-                  : "flex h-8 shrink-0 items-center gap-1 border-b border-border/70 bg-chrome/75 px-1.5"
+                  ? "@container/header flex h-8 shrink-0 items-center gap-1 border-b border-border/90 bg-surface-raised px-1.5"
+                  : "@container/header flex h-8 shrink-0 items-center gap-1 border-b border-border/70 bg-chrome/75 px-1.5"
               }
             >
               <button
@@ -264,70 +241,79 @@ function TerminalLeafView({
               </button>
               <span
                 data-testid={`pane-profile-${leaf.id}`}
-                className="max-w-28 shrink-0 truncate rounded-md bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground"
+                className="hidden max-w-28 shrink-0 truncate rounded-md @xs/header:inline bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground"
                 title={t("panes.profile", { name: profileLabel })}
               >
                 {profileLabel}
               </span>
-              <button
-                type="button"
-                data-testid={`split-pane-h-${leaf.id}`}
-                className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 outline-none transition duration-150 group-hover/pane:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/35"
-                aria-label={t("panes.menu.splitRight")}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onSplit(leaf.id, "row");
-                }}
+              {/* In a narrow pane the name needs the room more. */}
+              <div
+                className={cn(
+                  "flex shrink-0 items-center gap-1",
+                  !isFocused &&
+                    "w-0 overflow-hidden group-hover/pane:w-auto group-hover/pane:overflow-visible focus-within:w-auto focus-within:overflow-visible",
+                )}
               >
-                <SquareSplitHorizontal aria-hidden className="size-3.5" />
-              </button>
-              <button
-                type="button"
-                data-testid={`split-pane-v-${leaf.id}`}
-                className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 outline-none transition duration-150 group-hover/pane:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/35"
-                aria-label={t("panes.menu.splitDown")}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onSplit(leaf.id, "column");
-                }}
-              >
-                <SquareSplitVertical aria-hidden className="size-3.5" />
-              </button>
-              {!singleLeaf ? (
                 <button
                   type="button"
-                  data-testid={`focus-pane-${leaf.id}`}
-                  aria-pressed={isFocused}
-                  aria-label={isFocused ? t("panes.unfocus") : t("panes.focus")}
-                  className={
-                    isFocused
-                      ? "inline-flex size-6 shrink-0 items-center justify-center rounded-md text-foreground outline-none transition duration-150 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/35"
-                      : "inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 outline-none transition duration-150 group-hover/pane:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/35"
-                  }
+                  data-testid={`split-pane-h-${leaf.id}`}
+                  className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 outline-none transition duration-150 group-hover/pane:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/35"
+                  aria-label={t("panes.menu.splitRight")}
                   onClick={(e) => {
                     e.stopPropagation();
-                    onToggleFocus();
+                    onSplit(leaf.id, "row");
                   }}
                 >
-                  {isFocused ? (
-                    <Minimize2 aria-hidden className="size-3.5" />
-                  ) : (
-                    <Maximize2 aria-hidden className="size-3.5" />
-                  )}
+                  <SquareSplitHorizontal aria-hidden className="size-3.5" />
                 </button>
-              ) : null}
-              <button
-                type="button"
-                className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 outline-none transition duration-150 group-hover/pane:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/35"
-                aria-label={t("panes.hide")}
-                title={t("panes.hide")}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  hide();
-                }}
-              >
-                <EyeOff aria-hidden className="size-3.5" />
-              </button>
+                <button
+                  type="button"
+                  data-testid={`split-pane-v-${leaf.id}`}
+                  className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 outline-none transition duration-150 group-hover/pane:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/35"
+                  aria-label={t("panes.menu.splitDown")}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onSplit(leaf.id, "column");
+                  }}
+                >
+                  <SquareSplitVertical aria-hidden className="size-3.5" />
+                </button>
+                {!singleLeaf ? (
+                  <button
+                    type="button"
+                    data-testid={`focus-pane-${leaf.id}`}
+                    aria-pressed={isFocused}
+                    aria-label={isFocused ? t("panes.unfocus") : t("panes.focus")}
+                    className={
+                      isFocused
+                        ? "inline-flex size-6 shrink-0 items-center justify-center rounded-md text-foreground outline-none transition duration-150 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/35"
+                        : "inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 outline-none transition duration-150 group-hover/pane:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/35"
+                    }
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onToggleFocus();
+                    }}
+                  >
+                    {isFocused ? (
+                      <Minimize2 aria-hidden className="size-3.5" />
+                    ) : (
+                      <Maximize2 aria-hidden className="size-3.5" />
+                    )}
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 outline-none transition duration-150 group-hover/pane:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/35"
+                  aria-label={t("panes.hide")}
+                  title={t("panes.hide")}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    hide();
+                  }}
+                >
+                  <EyeOff aria-hidden className="size-3.5" />
+                </button>
+              </div>
               <button
                 type="button"
                 data-testid={`close-pane-${leaf.id}`}
@@ -361,48 +347,16 @@ function TerminalLeafView({
         </div>
       </PaneContextMenu>
 
-      <Dialog open={renameOpen} onOpenChange={setRenameOpen}>
-        <DialogContent className="sm:max-w-sm">
-          <DialogHeader>
-            <DialogTitle>{t("panes.renameTitle")}</DialogTitle>
-            <DialogDescription>
-              {t("panes.renameDescription")}
-            </DialogDescription>
-          </DialogHeader>
-          <form
-            className="space-y-5"
-            onSubmit={(event) => {
-              event.preventDefault();
-              submitRename();
-            }}
-          >
-            <div className="space-y-1.5">
-              <Label htmlFor={renameInputId}>{t("panes.terminalName")}</Label>
-              <Input
-                id={renameInputId}
-                name="terminal-name"
-                autoComplete="off"
-                autoFocus
-                maxLength={80}
-                value={renameValue}
-                onChange={(event) => setRenameValue(event.target.value)}
-              />
-            </div>
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setRenameOpen(false)}
-              >
-                {t("common.actions.cancel")}
-              </Button>
-              <Button type="submit" disabled={!renameValue.trim()}>
-                {t("panes.rename")}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+      {renameOpen ? (
+        <RenameDialog
+          title={t("panes.renameTitle")}
+          description={t("panes.renameDescription")}
+          label={t("panes.terminalName")}
+          initialName={displayTitle}
+          onSubmit={(name) => onRename(leaf.id, name)}
+          onClose={() => setRenameOpen(false)}
+        />
+      ) : null}
     </>
   );
 }

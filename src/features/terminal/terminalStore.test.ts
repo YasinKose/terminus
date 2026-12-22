@@ -26,8 +26,9 @@ describe("terminal title priority", () => {
       "Claude · api-server",
     );
 
+    // The shell it leaves behind does not work on that.
     useTerminalStore.getState().setForegroundProcessTitle("s1", null);
-    expect(useTerminalStore.getState().sessions.s1?.title).toBe("api-server");
+    expect(useTerminalStore.getState().sessions.s1?.title).toBe("Terminal");
   });
 
   it("ignores the moving mark before an agent's title", () => {

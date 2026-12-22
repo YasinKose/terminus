@@ -49,10 +49,12 @@ export function ClaudeSessionHost() {
       for (const [id, session] of Object.entries(sessions)) {
         const before = previous.sessions[id];
         if (session === before) continue;
-        if (session.title !== before?.title) {
-          if (session.title !== session.fallbackTitle) {
-            memory.remember(id, { title: session.title });
-          }
+        // A new shell has no name of its own yet; the known one stays.
+        if (before && session.title !== before.title) {
+          const { title, fallbackTitle } = session;
+          memory.remember(id, {
+            title: title === fallbackTitle ? undefined : title,
+          });
         }
         if (runsClaude(session) !== runsClaude(before)) {
           if (runsClaude(session)) trackAll();

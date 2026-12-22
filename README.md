@@ -8,7 +8,7 @@
   Keep shells and lightweight project tools together without turning your
   terminal into an IDE.
 
-  [![Latest release](https://img.shields.io/badge/release-v0.2.7-22c55e)](https://github.com/YasinKose/terminus/releases/latest)
+  [![Latest release](https://img.shields.io/badge/release-v0.3.0-22c55e)](https://github.com/YasinKose/terminus/releases/latest)
   [![Verify v0.2](https://github.com/YasinKose/terminus/actions/workflows/verify-v02.yml/badge.svg)](https://github.com/YasinKose/terminus/actions/workflows/verify-v02.yml)
   [![Platforms](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-6b7280)](#downloads)
 
@@ -23,25 +23,25 @@ Terminus is a desktop workspace for local terminal sessions. Open a project
 folder, create workspaces for different jobs, and arrange trusted local shells
 in persistent split-pane layouts.
 
-The v0.2 line adds a focused Git workbench, project-local tasks and snippets,
+Terminus adds a focused Git workbench, project-local tasks and snippets,
 and an opt-in tmux bridge. Terminus deliberately remains a terminal-first tool:
 it does not include SSH, AI chat, a plugin marketplace, or a
 general-purpose editor.
 
 ## Downloads
 
-The latest release is **v0.2.7**. Choose the native package for your platform:
+The latest release is **v0.3.0**. Choose the native package for your platform:
 
 | Platform | Package | Download |
 | --- | --- | --- |
-| macOS — Apple Silicon | DMG | [Terminus_0.2.7_aarch64.dmg](https://github.com/YasinKose/terminus/releases/download/v0.2.7/Terminus_0.2.7_aarch64.dmg) |
-| macOS — Intel | DMG | [Terminus_0.2.7_x64.dmg](https://github.com/YasinKose/terminus/releases/download/v0.2.7/Terminus_0.2.7_x64.dmg) |
-| Windows — x64 | NSIS installer | [Terminus_0.2.7_x64-setup.exe](https://github.com/YasinKose/terminus/releases/download/v0.2.7/Terminus_0.2.7_x64-setup.exe) |
-| Linux — x64 | AppImage | [Terminus_0.2.7_amd64.AppImage](https://github.com/YasinKose/terminus/releases/download/v0.2.7/Terminus_0.2.7_amd64.AppImage) |
-| Ubuntu/Debian — x64 | DEB | [Terminus_0.2.7_amd64.deb](https://github.com/YasinKose/terminus/releases/download/v0.2.7/Terminus_0.2.7_amd64.deb) |
+| macOS — Apple Silicon | DMG | [Terminus_0.3.0_aarch64.dmg](https://github.com/YasinKose/terminus/releases/download/v0.3.0/Terminus_0.3.0_aarch64.dmg) |
+| macOS — Intel | DMG | [Terminus_0.3.0_x64.dmg](https://github.com/YasinKose/terminus/releases/download/v0.3.0/Terminus_0.3.0_x64.dmg) |
+| Windows — x64 | NSIS installer | [Terminus_0.3.0_x64-setup.exe](https://github.com/YasinKose/terminus/releases/download/v0.3.0/Terminus_0.3.0_x64-setup.exe) |
+| Linux — x64 | AppImage | [Terminus_0.3.0_amd64.AppImage](https://github.com/YasinKose/terminus/releases/download/v0.3.0/Terminus_0.3.0_amd64.AppImage) |
+| Ubuntu/Debian — x64 | DEB | [Terminus_0.3.0_amd64.deb](https://github.com/YasinKose/terminus/releases/download/v0.3.0/Terminus_0.3.0_amd64.deb) |
 
 All packages are also available on the
-[v0.2.7 release page](https://github.com/YasinKose/terminus/releases/tag/v0.2.7),
+[v0.3.0 release page](https://github.com/YasinKose/terminus/releases/tag/v0.3.0),
 including compressed macOS `.app` bundles.
 
 Windows releases use the NSIS `.exe` installer. MSI packaging is temporarily
@@ -79,8 +79,16 @@ Linux `.deb` installations are told about new versions but are updated by hand.
 
 ## Features
 
-- **Project-first organization** — expand projects in the resizable sidebar
-  and switch between their nested, persistent workspaces.
+- **Every terminal in the sidebar** — project icons on the left, the
+  workspaces and terminals of the open project beside them. The eye next to a
+  terminal takes it off the screen while it keeps running, so a workspace holds
+  as many terminals as you need. Drag a row to another workspace, project, or
+  pane edge, or use its menu.
+- **What waits for you, first** — the bell above the projects lists the
+  terminals of all projects that want an answer or have finished.
+- **Claude Code sessions continue** — bring earlier sessions of a project into
+  the list, and go on with the ones that ran before a restart. Not available on
+  Windows yet.
 - **Unified workspace chrome** — see the active `Project › Workspace` path and
   reach terminal, split, Git, Tasks, Snippets, and tmux actions from one
   compact titlebar.
@@ -141,8 +149,9 @@ Linux `.deb` installations are told about new versions but are updated by hand.
 Projects, layout metadata, profiles, shortcuts, and settings are persisted in
 Terminus' local SQLite database. Task and snippet data is project-local.
 Restarting Terminus recreates local shells from the saved layout; it does not
-revive local processes or scrollback. Use the optional tmux path when process
-continuity is required.
+revive local processes or scrollback. A Claude Code session that ran in a
+terminal is offered again there and continues with `claude --resume`. Use the
+optional tmux path when process continuity is required.
 
 ## Build from source
 
@@ -204,6 +213,9 @@ in [AGENTS.md](AGENTS.md) and [CLAUDE.md](CLAUDE.md).
   free-form shell executor.
 - Git and tmux use structured Rust command paths.
 - SQL is parameterized, and PTY/OSC content is treated as untrusted input.
+- For Claude Code sessions Terminus reads, on this computer only, the ids,
+  folders, dates, and titles of the open project's sessions. It types
+  `claude --resume` with a checked id, and only at an idle shell prompt.
 - Source previews are read-only and restricted to project-scoped UTF-8 text
   files under 2 MiB.
 - Tauri capabilities remain least-privilege; Terminus does not request broad
@@ -234,9 +246,9 @@ human smoke testing on each supported operating system.
 
 ## Project status and roadmap
 
-Terminus is under active development. v0.2 focuses on multi-OS local terminal
+Terminus is under active development. The current line focuses on multi-OS local terminal
 workflows and light project tools. SSH/remote access, notarization, additional distribution channels, and any optional AI or
-plugin surface belong to separately designed v0.3+ work.
+plugin surface belong to separately designed later work.
 
 See [AGENTS.md](AGENTS.md), [CLAUDE.md](CLAUDE.md), and the
 [changelog](CHANGELOG.md) for the current boundaries and release history.

@@ -29,6 +29,9 @@ archived `legacy/` trees are intentionally excluded from version control.
 - Optional tmux **bridge** (user’s tmux; not a Terminus daemon)
 - In-app updates from signed GitHub releases: explicit download and install,
   Rust-owned, no updater permission for the web view
+- Session list: hidden terminals that keep running, moves between workspaces
+- Continuing the user's own Claude Code sessions (`claude --resume` typed at an
+  idle prompt). Terminus does not start, prompt, or coordinate agents.
 
 ## Stack (approved)
 

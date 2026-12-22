@@ -11,7 +11,7 @@ describe("desktop platform configuration", () => {
     const config = json("src-tauri/tauri.conf.json");
     const window = config.app.windows[0];
 
-    expect(config.version).toBe("0.2.7");
+    expect(config.version).toBe("0.3.0");
     expect(config.app.macOSPrivateApi).toBe(true);
     expect(window.titleBarStyle).toBeUndefined();
     expect(window.hiddenTitle).toBeUndefined();
@@ -71,15 +71,22 @@ describe("desktop platform configuration", () => {
     }
   });
 
-  it("keeps all package manifests on the v0.2 product version", () => {
+  it("keeps working while other windows cover it", () => {
+    // Otherwise macOS stops the page after minutes, and no agent that waits
+    // for the user could say so.
+    const config = json("src-tauri/tauri.conf.json");
+    expect(config.app.windows[0].backgroundThrottling).toBe("disabled");
+  });
+
+  it("keeps all package manifests on the same product version", () => {
     const packageJson = json("package.json");
     const cargo = readFileSync(
       resolve(process.cwd(), "src-tauri/Cargo.toml"),
       "utf8",
     );
 
-    expect(packageJson.version).toBe("0.2.7");
-    expect(cargo).toMatch(/^version = "0\.2\.7"$/m);
+    expect(packageJson.version).toBe("0.3.0");
+    expect(cargo).toMatch(/^version = "0\.3\.0"$/m);
     expect(cargo).toContain(
       'tauri = { version = "2", features = ["macos-private-api"] }',
     );

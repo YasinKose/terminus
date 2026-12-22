@@ -2,6 +2,38 @@
 
 ## [Unreleased]
 
+## 0.3.0 — 2026-12-23
+
+### Added
+
+- The sidebar shows project icons and, beside them, every terminal of the open
+  project under its workspace.
+- The eye next to a terminal hides or shows it. A hidden terminal keeps
+  running, so a workspace is no longer limited to what fits on the screen.
+- Terminals can be dragged from the sidebar to another workspace, project, or
+  pane edge. **Move to…** in the menu does the same without dragging.
+- The bell above the projects lists the terminals that wait for you in all
+  projects. New shortcuts go to the next one, open the list, and hide a pane.
+- **Bring in Claude sessions** lists earlier Claude Code sessions of a project.
+  Chosen ones are added hidden and continue when you first show them. Terminus
+  also asks once when you open a new project. Not available on Windows yet.
+- After a restart, a terminal offers to continue the Claude Code session that
+  ran in it.
+
+### Changed
+
+- Terminals with an agent are named after what it works on, for example
+  “Claude · Refund flow”, and keep their name across restarts.
+- Headers of narrow panes leave more room for the name.
+
+### Fixed
+
+- macOS no longer pauses Terminus after a few minutes behind other windows.
+  That held back terminal output and notifications (macOS 14 or later).
+- A terminal that asks a question stays marked until the question is answered.
+- A program that redraws after its pane changed size no longer counts as new
+  output.
+
 ## 0.2.7 — 2026-12-22
 
 ### Added

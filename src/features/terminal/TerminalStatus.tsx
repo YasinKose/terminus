@@ -6,6 +6,7 @@ import {
   CircleDot,
   type LucideIcon,
 } from "lucide-react";
+import type { AttentionReason } from "@/features/notifications/programStatus";
 import type { ActivityLevel } from "./activity";
 import type { TerminalSessionStatus } from "./terminalStore";
 import { useTranslation } from "react-i18next";
@@ -14,9 +15,17 @@ export type TerminalStatusProps = {
   status: TerminalSessionStatus;
   activity: ActivityLevel;
   unread: boolean;
-  attention: boolean;
+  /** Why the terminal waits for the user, if it does. */
+  attention: AttentionReason | null;
   title: string;
   className?: string;
+};
+
+const ATTENTION_CLASS: Record<AttentionReason, string> = {
+  blocked: "text-amber-400",
+  finished: "text-emerald-400",
+  failed: "text-destructive",
+  notice: "text-amber-400",
 };
 
 export function TerminalStatus({
@@ -36,8 +45,8 @@ export function TerminalStatus({
   } | null = attention
     ? {
         Icon: BellDot,
-        label: t("terminal.indicators.attention"),
-        className: "text-amber-400",
+        label: t(`notifications.reasons.${attention}`),
+        className: ATTENTION_CLASS[attention],
       }
     : unread
       ? {
@@ -65,7 +74,7 @@ export function TerminalStatus({
       data-status={status}
       data-activity={activity}
       data-unread={unread ? "true" : "false"}
-      data-attention={attention ? "true" : "false"}
+      data-attention={attention ?? "none"}
       className={cn(
         "inline-flex min-w-0 items-center gap-1.5",
         className ?? "text-[10px] text-muted-foreground",

@@ -32,5 +32,25 @@ open = "5"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+# The plugin cannot report clicks on macOS, so notifications are native there.
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+tauri-plugin-notification = "2.8.1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSBundle", "NSError", "NSString"] }
+objc2-user-notifications = { version = "0.3", default-features = false, features = [
+    "std",
+    "bitflags",
+    "block2",
+    "UNNotification",
+    "UNNotificationContent",
+    "UNNotificationRequest",
+    "UNNotificationResponse",
+    "UNNotificationTrigger",
+    "UNUserNotificationCenter",
+] }
+
 [dev-dependencies]
 tempfile = "3"

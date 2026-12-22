@@ -1,3 +1,4 @@
+import type { ProgramStatusEvent } from "@/features/notifications/programStatus";
 import type { TerminalPresentation } from "@/features/appearance/presets";
 
 export type TerminalSearchDirection = "next" | "previous";
@@ -18,6 +19,7 @@ export type TerminalAdapter = {
   setOnBell?: (handler: () => void) => void;
   setOnCwdChange?: (handler: (cwd: string) => void) => void;
   setOnAttention?: (handler: () => void) => void;
+  setOnProgramStatus?: (handler: (event: ProgramStatusEvent) => void) => void;
   paste?: (text: string) => void;
   search?: (
     term: string,
@@ -54,6 +56,7 @@ export type TerminalRuntimeHandle = {
   setOnBell: (handler: () => void) => void;
   setOnCwdChange: (handler: (cwd: string) => void) => void;
   setOnAttention: (handler: () => void) => void;
+  setOnProgramStatus: (handler: (event: ProgramStatusEvent) => void) => void;
   /** Inserts text the way a paste does, honouring bracketed paste mode. */
   paste: (text: string) => void;
   /** `fromLatest` restarts at the newest output, e.g. when the text changed. */

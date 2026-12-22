@@ -4,6 +4,7 @@ import {
   getDefaultTerminalRuntimeRegistryIfInitialized,
   type TerminalRuntimeRegistry,
 } from "@/features/terminal/runtime";
+import { useAttentionStore } from "@/features/notifications/attention";
 import { useUiStore } from "@/features/ui/uiStore";
 import { TerminalHost } from "./TerminalHost";
 import { TerminalSearchBar } from "./TerminalSearchBar";
@@ -51,7 +52,7 @@ export function TerminalPane({
   const errorMessage = session?.error?.message ?? null;
   const activity = session?.activity ?? "quiet";
   const unread = session?.unread ?? false;
-  const attention = session?.attention ?? false;
+  const attention = useAttentionStore((s) => s.waiting[sessionId] ?? null);
   const restartRef = useRef<(() => void) | null>(null);
   const searchRequest = useUiStore((s) =>
     s.terminalSearch?.sessionId === sessionId ? s.terminalSearch : null,

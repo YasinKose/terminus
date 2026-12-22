@@ -2,6 +2,7 @@ mod app_error;
 mod commands;
 mod fonts;
 pub mod git;
+mod notifier;
 pub mod persistence;
 pub mod platform;
 mod project_files;
@@ -38,12 +39,16 @@ pub fn run() {
     let builder = tauri::Builder::default();
     #[cfg(target_os = "macos")]
     let builder = quit_menu::install(builder);
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.plugin(tauri_plugin_notification::init());
     builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .setup(|app| commands::listen_for_clicks(app.handle()))
         .manage(managed_state())
         .manage(commands::SharedFontCatalog::default())
         .manage(commands::UpdateState::default())
+        .manage(commands::NotificationState::default())
         .invoke_handler(tauri::generate_handler![
             health_check,
             commands::load_bootstrap_state,
@@ -100,6 +105,7 @@ pub fn run() {
             commands::tmux_detect,
             commands::tmux_list_sessions,
             commands::open_web_url,
+            commands::notify_terminal,
             commands::update_check,
             commands::update_download,
             commands::update_install,
@@ -129,6 +135,7 @@ mod tests {
         assert!(!raw.contains("fs:"));
         assert!(!raw.contains("allow-execute"));
         assert!(!raw.contains("updater:"));
+        assert!(!raw.contains("notification:"));
     }
 
     #[test]

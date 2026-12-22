@@ -34,6 +34,13 @@ const CONFIRM_TERMINAL_CLOSE_KEY = "confirmClose.terminal";
 const CONFIRM_WORKSPACE_CLOSE_KEY = "confirmClose.workspace";
 const LANGUAGE_KEY = "ui.language";
 const AUTOMATIC_UPDATE_CHECK_KEY = "updates.automaticCheck";
+const NOTIFICATION_MODE_KEY = "notifications.mode";
+const NOTIFY_BLOCKED_KEY = "notifications.blocked";
+const NOTIFY_FINISHED_KEY = "notifications.finished";
+
+/** `unfocused`: only about panes the user is not working in. */
+export const NOTIFICATION_MODES = ["unfocused", "always", "off"] as const;
+export type NotificationMode = (typeof NOTIFICATION_MODES)[number];
 
 export interface SettingsStoreState {
   shortcuts: ShortcutMap;
@@ -45,11 +52,15 @@ export interface SettingsStoreState {
     | "shortcuts"
     | "confirmations"
     | "appearance"
+    | "notifications"
     | "updates";
   zenMode: boolean;
   confirmTerminalClose: boolean;
   confirmWorkspaceClose: boolean;
   automaticUpdateCheck: boolean;
+  notificationMode: NotificationMode;
+  notifyBlocked: boolean;
+  notifyFinished: boolean;
   language: SupportedLanguage;
   setApi: (api: SettingsApi) => void;
   setShortcutRecording: (recording: boolean) => void;
@@ -61,6 +72,9 @@ export interface SettingsStoreState {
   setConfirmTerminalClose: (confirm: boolean) => Promise<void>;
   setConfirmWorkspaceClose: (confirm: boolean) => Promise<void>;
   setAutomaticUpdateCheck: (automatic: boolean) => Promise<void>;
+  setNotificationMode: (mode: NotificationMode) => Promise<void>;
+  setNotifyBlocked: (notify: boolean) => Promise<void>;
+  setNotifyFinished: (notify: boolean) => Promise<void>;
   setLanguage: (language: SupportedLanguage) => Promise<void>;
   setShortcut: (
     id: ShortcutCommandId,
@@ -84,6 +98,9 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
   confirmTerminalClose: true,
   confirmWorkspaceClose: true,
   automaticUpdateCheck: true,
+  notificationMode: "unfocused",
+  notifyBlocked: true,
+  notifyFinished: true,
   language: detectSystemLanguage(),
 
   setApi: (next) => {
@@ -125,6 +142,12 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
           ? confirmWorkspaceClose
           : true,
       automaticUpdateCheck: settings[AUTOMATIC_UPDATE_CHECK_KEY] !== false,
+      notificationMode:
+        NOTIFICATION_MODES.find(
+          (mode) => mode === settings[NOTIFICATION_MODE_KEY],
+        ) ?? "unfocused",
+      notifyBlocked: settings[NOTIFY_BLOCKED_KEY] !== false,
+      notifyFinished: settings[NOTIFY_FINISHED_KEY] !== false,
       language,
     });
   },
@@ -144,6 +167,18 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
   setAutomaticUpdateCheck: async (automatic) => {
     await api.saveSetting(AUTOMATIC_UPDATE_CHECK_KEY, automatic);
     set({ automaticUpdateCheck: automatic });
+  },
+  setNotificationMode: async (mode) => {
+    await api.saveSetting(NOTIFICATION_MODE_KEY, mode);
+    set({ notificationMode: mode });
+  },
+  setNotifyBlocked: async (notify) => {
+    await api.saveSetting(NOTIFY_BLOCKED_KEY, notify);
+    set({ notifyBlocked: notify });
+  },
+  setNotifyFinished: async (notify) => {
+    await api.saveSetting(NOTIFY_FINISHED_KEY, notify);
+    set({ notifyFinished: notify });
   },
   setLanguage: async (language) => {
     await api.saveSetting(LANGUAGE_KEY, language);

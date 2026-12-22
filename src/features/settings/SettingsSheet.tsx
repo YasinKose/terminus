@@ -6,12 +6,14 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { AppearanceSettings } from "@/features/appearance/AppearanceSettings";
+import { NotificationSettings } from "@/features/notifications/NotificationSettings";
 import { ProfileSettings } from "@/features/profiles/ProfileSettings";
 import { UpdateSettings } from "@/features/updates/UpdateSettings";
 import { ConfirmationSettings } from "./ConfirmationSettings";
 import { ShortcutSettings } from "./ShortcutSettings";
 import { useSettingsStore } from "./settingsStore";
 import {
+  Bell,
   Download,
   Keyboard,
   Palette,
@@ -45,6 +47,12 @@ const SETTINGS_TABS = [
     labelKey: "settings.tabs.appearance.label",
     descriptionKey: "settings.tabs.appearance.description",
     icon: Palette,
+  },
+  {
+    id: "notifications",
+    labelKey: "settings.tabs.notifications.label",
+    descriptionKey: "settings.tabs.notifications.description",
+    icon: Bell,
   },
   {
     id: "updates",
@@ -118,6 +126,7 @@ export function SettingsSheet() {
             {tab === "shortcuts" && <ShortcutSettings />}
             {tab === "confirmations" && <ConfirmationSettings />}
             {tab === "appearance" && <AppearanceSettings />}
+            {tab === "notifications" && <NotificationSettings />}
             {tab === "updates" && <UpdateSettings />}
           </div>
         </div>

@@ -93,6 +93,10 @@
         "label": "Görünüm",
         "description": "Dil, terminal ve bölmeler"
       },
+      "notifications": {
+        "label": "Bildirimler",
+        "description": "Bekleyen terminaller"
+      },
       "updates": {
         "label": "Güncellemeler",
         "description": "Sürüm ve kontrol"
@@ -387,7 +391,6 @@
       "closing": "kapatılıyor"
     },
     "indicators": {
-      "attention": "Terminal ilgi bekliyor",
       "unread": "Terminalde okunmamış çıktı var",
       "active": "Terminal çıktı üretiyor",
       "error": "Terminal bir hatayla karşılaştı"
@@ -625,7 +628,10 @@
     "listTerminalFonts": "Yüklü fontlar listelenemedi",
     "savePreference": "Ayar kaydedilemedi",
     "openLink": "Bağlantı açılamadı",
-    "fileDrop": "Bırakılan dosyalar dinlenemedi"
+    "fileDrop": "Bırakılan dosyalar dinlenemedi",
+    "notify": "Bildirim gönderilemedi",
+    "notifications": "Bildirimler başlatılamadı",
+    "openTerminal": "Terminal açılamadı"
   },
   "updates": {
     "titlebar": "{{version}} sürümüne güncelle",
@@ -654,6 +660,46 @@
         "label": "Açılışta kontrol et",
         "description": "Yalnızca GitHub'da yeni sürüm olup olmadığına bakar. Siz onaylamadan hiçbir şey indirilmez veya kurulmaz."
       }
+    }
+  },
+  "notifications": {
+    "reasons": {
+      "blocked": "Yanıtınızı bekliyor",
+      "finished": "İş bitti",
+      "failed": "İş hatayla durdu",
+      "notice": "Terminal sizi çağırıyor"
+    },
+    "waitingCount": "{{count}} terminal sizi bekliyor",
+    "settings": {
+      "title": "Bildirimler",
+      "description": "Claude Code gibi durumunu bildiren programlar yanıtınızı beklediğinde ya da işi bitirdiğinde haber alın. Panel başlığındaki zil her seçenekte görünür.",
+      "mode": {
+        "title": "Ne zaman bildirilsin?",
+        "unfocused": {
+          "label": "Panel odakta değilken",
+          "description": "Başka uygulamada, başka panelde ya da başka çalışma alanındayken bildirir."
+        },
+        "always": {
+          "label": "Her zaman",
+          "description": "Panelde çalışırken de bildirir. İkinci monitöre bakıyorsanız bunu seçin."
+        },
+        "off": {
+          "label": "Kapalı",
+          "description": "Masaüstü bildirimi göndermez."
+        }
+      },
+      "events": {
+        "title": "Hangi durumlar?",
+        "blocked": {
+          "label": "Yanıtınızı beklediğinde",
+          "description": "İzin, soru ya da giriş bilgisi istediğinde."
+        },
+        "finished": {
+          "label": "İş bittiğinde",
+          "description": "Tamamlandığında ya da hatayla durduğunda."
+        }
+      },
+      "permission": "Bildirim gelmiyorsa işletim sisteminin bildirim ayarlarında Terminus'a izin verin."
     }
   }
 }

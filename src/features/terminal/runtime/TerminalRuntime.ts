@@ -1,4 +1,5 @@
 import { getParkingContainer } from "./parking";
+import type { ProgramStatusEvent } from "@/features/notifications/programStatus";
 import type { TerminalPresentation } from "@/features/appearance/presets";
 import type {
   RuntimeLifecycle,
@@ -125,6 +126,13 @@ export class TerminalRuntime implements TerminalRuntimeHandle {
       return;
     }
     this.adapter.setOnAttention?.(handler);
+  }
+
+  setOnProgramStatus(handler: (event: ProgramStatusEvent) => void): void {
+    if (this.disposed) {
+      return;
+    }
+    this.adapter.setOnProgramStatus?.(handler);
   }
 
   setOnCwdChange(handler: (cwd: string) => void): void {

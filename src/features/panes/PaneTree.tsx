@@ -22,6 +22,10 @@ import { Label } from "@/components/ui/label";
 import { TerminalPane } from "@/features/terminal/TerminalPane";
 import { resolveSplitCwd } from "@/features/terminal/splitCwd";
 import { TerminalStatus } from "@/features/terminal/TerminalStatus";
+import {
+  markPaneSeen,
+  useAttentionStore,
+} from "@/features/notifications/attention";
 import { useTerminalStore } from "@/features/terminal/terminalStore";
 import { useProfileStore } from "@/features/profiles/profileStore";
 import { paneProfileLabel } from "@/features/profiles/profileModel";
@@ -99,6 +103,7 @@ function TerminalLeafView({
   const setOver = usePaneDragStore((s) => s.setOver);
   const endDrag = usePaneDragStore((s) => s.endDrag);
   const session = useTerminalStore((s) => s.sessions[leaf.id]);
+  const attention = useAttentionStore((s) => s.waiting[leaf.id] ?? null);
   const focused = activePaneId === leaf.id;
   const isFocused = focusedLeafId === leaf.id;
   const displayTitle =
@@ -224,7 +229,10 @@ function TerminalLeafView({
           data-pane-id={leaf.id}
           data-active-pane={focused ? "true" : "false"}
           className="terminus-pane group/pane relative h-full min-h-0 w-full min-w-0"
-          onMouseDown={() => onActivate?.(leaf.id)}
+          onMouseDown={() => {
+            markPaneSeen(leaf.id);
+            onActivate?.(leaf.id);
+          }}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
           onPointerCancel={onPointerCancel}
@@ -260,7 +268,7 @@ function TerminalLeafView({
                   status={session?.status ?? "starting"}
                   activity={session?.activity ?? "quiet"}
                   unread={session?.unread ?? false}
-                  attention={session?.attention ?? false}
+                  attention={attention}
                   title={displayTitle}
                   className="min-w-0 flex-1"
                 />

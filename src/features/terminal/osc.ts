@@ -47,7 +47,8 @@ export function isSupportedOscNotification(
   code: 9 | 777,
   data: string,
 ): boolean {
-  if (code === 9) return validNotificationText(data);
+  // ConEmu commands such as "4;1;50" (progress) share the number 9.
+  if (code === 9) return !/^\d+(;|$)/.test(data) && validNotificationText(data);
   const [kind, ...parts] = data.split(";");
   return kind === "notify" && validNotificationText(parts.join(";"));
 }

@@ -10,6 +10,7 @@ import type {
   ProjectRecord,
   WorkspaceView,
 } from "@/lib/tauri/contracts";
+import { useAttentionStore } from "@/features/notifications/attention";
 import { ProjectSidebar } from "./ProjectSidebar";
 
 function project(
@@ -200,5 +201,37 @@ describe("ProjectSidebar workspace tree", () => {
     fireEvent.pointerUp(window, { pointerId: 1 });
 
     expect(onWidthChange).toHaveBeenLastCalledWith(360);
+  });
+});
+
+describe("ProjectSidebar waiting terminals", () => {
+  it("counts them per workspace, or per project while it is collapsed", async () => {
+    const user = userEvent.setup();
+    useAttentionStore.setState({
+      waiting: { "w1-terminal-0": "blocked", "w2-terminal-1": "finished" },
+    });
+    render(
+      <ProjectSidebar
+        projects={[project("p1", "Shop", "w1")]}
+        workspaces={[
+          workspace("w1", "p1", "Main", 0, 1),
+          workspace("w2", "p1", "Second", 1, 2),
+          workspace("w3", "p1", "Third", 2, 1),
+        ]}
+        activeProjectId="p1"
+        activeWorkspaceId="w3"
+        collapsed={false}
+        onOpenProject={() => undefined}
+        onSelectProject={() => undefined}
+      />,
+    );
+    expect(screen.getByTestId("workspace-waiting-w1").textContent).toBe("1");
+    expect(screen.getByTestId("workspace-waiting-w2").textContent).toBe("1");
+    expect(screen.queryByTestId("workspace-waiting-w3")).toBeNull();
+    expect(screen.queryByTestId("project-waiting-p1")).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: /collapse|daralt/i }));
+    expect(screen.getByTestId("project-waiting-p1").textContent).toBe("2");
+    useAttentionStore.setState({ waiting: {} });
   });
 });

@@ -14,12 +14,11 @@ describe("createActivityTracker", () => {
     vi.useRealTimers();
   });
 
-  it("starts quiet without unread or attention", () => {
+  it("starts quiet without unread", () => {
     const tracker = createActivityTracker();
     expect(tracker.getState()).toEqual({
       activity: "quiet",
       unread: false,
-      attention: false,
       focused: false,
     });
   });
@@ -61,45 +60,19 @@ describe("createActivityTracker", () => {
     expect(tracker.getState().unread).toBe(false);
   });
 
-  it("sets attention on bell and OSC attention signals", () => {
-    const tracker = createActivityTracker();
-    tracker.noteBell();
-    expect(tracker.getState().attention).toBe(true);
-
-    tracker.clearAttention();
-    expect(tracker.getState().attention).toBe(false);
-
-    tracker.noteAttention();
-    expect(tracker.getState().attention).toBe(true);
-  });
-
-  it("clears explicit attention when the pane receives focus", () => {
-    const tracker = createActivityTracker();
-    tracker.noteAttention();
-    expect(tracker.getState().attention).toBe(true);
-
-    tracker.setFocused(true);
-
-    expect(tracker.getState().attention).toBe(false);
-  });
-
-  it("marks exited as quiet and clears attention", () => {
+  it("marks exited as quiet", () => {
     const tracker = createActivityTracker();
     tracker.noteOutput();
-    tracker.noteBell();
     expect(tracker.getState().activity).toBe("active");
-    expect(tracker.getState().attention).toBe(true);
 
     tracker.markExited();
     expect(tracker.getState().activity).toBe("quiet");
-    expect(tracker.getState().attention).toBe(false);
   });
 
-  it("reset clears activity unread and attention but keeps focus", () => {
+  it("reset clears activity and unread but keeps focus", () => {
     const tracker = createActivityTracker();
     tracker.setFocused(true);
     tracker.noteOutput();
-    tracker.noteBell();
     tracker.setFocused(false);
     tracker.noteOutput();
 
@@ -107,15 +80,12 @@ describe("createActivityTracker", () => {
     expect(tracker.getState()).toEqual({
       activity: "quiet",
       unread: false,
-      attention: false,
       focused: false,
     });
 
     tracker.setFocused(true);
-    tracker.noteBell();
     tracker.reset();
     expect(tracker.getState().focused).toBe(true);
-    expect(tracker.getState().attention).toBe(false);
     expect(tracker.getState().unread).toBe(false);
   });
 
@@ -135,19 +105,16 @@ describe("createActivityTracker", () => {
     const tracker = createActivityTracker();
     const seen: string[] = [];
     const unsub = tracker.subscribe((s) => {
-      seen.push(`${s.activity}:${s.unread}:${s.attention}`);
+      seen.push(`${s.activity}:${s.unread}`);
     });
 
     tracker.noteOutput();
     tracker.setFocused(true);
-    tracker.noteBell();
     unsub();
-    tracker.clearAttention();
 
     expect(seen).toEqual([
-      "active:true:false",
-      "active:false:false",
-      "active:false:true",
+      "active:true",
+      "active:false",
     ]);
   });
 });

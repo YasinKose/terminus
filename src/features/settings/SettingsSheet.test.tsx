@@ -267,3 +267,38 @@ describe("SettingsSheet confirmations", () => {
     });
   });
 });
+
+describe("SettingsSheet notifications", () => {
+  it("stores when and about what to notify", async () => {
+    await i18n.changeLanguage("en");
+    const saveSetting = vi.fn(async () => {});
+    useSettingsStore.getState().setApi({
+      saveProfile: vi.fn(async (profile) => profile),
+      deleteProfile: vi.fn(async () => {}),
+      saveSetting,
+    });
+    useSettingsStore.getState().hydrateFromBootstrap({
+      "notifications.mode": "sometimes",
+    });
+    useSettingsStore.setState({
+      settingsOpen: true,
+      settingsTab: "notifications",
+    });
+    const user = userEvent.setup();
+    render(<SettingsSheet />);
+
+    const unfocused = screen.getByRole("radio", { name: /not in focus/i });
+    expect(unfocused).toHaveProperty("checked", true);
+    await user.click(screen.getByRole("radio", { name: /always/i }));
+    await user.click(screen.getByRole("checkbox", { name: /work finishes/i }));
+    expect(saveSetting.mock.calls).toEqual([
+      ["notifications.mode", "always"],
+      ["notifications.finished", false],
+    ]);
+
+    await user.click(screen.getByRole("radio", { name: /^off/i }));
+    expect(
+      screen.getByRole("group", { name: /which events/i }),
+    ).toHaveProperty("disabled", true);
+  });
+});

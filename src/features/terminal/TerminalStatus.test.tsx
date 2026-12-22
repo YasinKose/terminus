@@ -10,7 +10,7 @@ describe("TerminalStatus", () => {
         status="starting"
         activity="quiet"
         unread={false}
-        attention={false}
+        attention={null}
       />,
     );
 
@@ -26,7 +26,7 @@ describe("TerminalStatus", () => {
         status="running"
         activity="active"
         unread={false}
-        attention={false}
+        attention={null}
       />,
     );
 
@@ -40,7 +40,7 @@ describe("TerminalStatus", () => {
         status="running"
         activity="active"
         unread={false}
-        attention={false}
+        attention={null}
         className="min-w-0 flex-1"
       />,
     );

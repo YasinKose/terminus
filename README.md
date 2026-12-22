@@ -58,6 +58,17 @@ smoke-tested.
 > the downloaded app "damaged". Install a newer version, or run
 > `xattr -dr com.apple.quarantine /Applications/Terminus.app` once.
 
+### Notifications
+
+Programs that support the
+[Program Status Protocol](https://www.superlogical.com/rex/docs/build/program-status),
+such as Claude Code 2.1.295 or later, tell Terminus when they wait for you or
+finish. Terminus then sends a desktop notification unless you are working in
+that pane; click it to open the pane. Choose when and about what in
+**Settings → Notifications**. `OSC 9` and `OSC 777` notifications work too; a
+plain bell only marks the pane. Inside tmux, status reports do not get through.
+On Windows a notification can be clicked only while it is on screen.
+
 ### Updates
 
 From v0.2.5 on, Terminus asks GitHub at startup whether a newer release exists.

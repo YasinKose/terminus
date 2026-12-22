@@ -2,6 +2,28 @@
 
 ## [Unreleased]
 
+### Added
+
+- Desktop notifications when a program such as Claude Code waits for your
+  answer or finishes. **Settings → Notifications** chooses when (pane not in
+  focus, always, off) and for which events; clicking one opens its pane.
+- Terminus supports the Program Status Protocol (OSC 7501), so programs can
+  report that they are working, blocked, done or failed without any setup.
+- The sidebar shows how many terminals wait for you per workspace.
+
+### Changed
+
+- The bell in a pane header stays until you have looked at the pane for a
+  moment or clicked it, and its color shows whether work finished, failed or
+  needs an answer.
+
+### Fixed
+
+- Terminals of a project that is not on screen no longer lose their bell.
+- Progress updates (OSC 9;4) no longer ring the bell.
+- Programs no longer think they run in iTerm2 or another terminal when Terminus
+  was started from there.
+
 ## 0.2.6 — 2026-12-22
 
 ### Added

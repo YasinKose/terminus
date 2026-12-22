@@ -1,6 +1,7 @@
 import { collectTerminalIds, removePane } from "@/features/panes/tree";
 import type { PaneNode } from "@/features/panes/model";
 import { getDefaultTerminalRuntimeRegistry } from "@/features/terminal/runtime";
+import { forgetTerminal } from "@/features/notifications/attention";
 import { useTerminalStore } from "@/features/terminal/terminalStore";
 import { useProjectStore } from "@/features/projects/projectStore";
 import { useUiStore } from "@/features/ui/uiStore";
@@ -63,6 +64,7 @@ async function closeSession(
   }
   registry.delete(sessionId);
   useTerminalStore.getState().removeSession(sessionId);
+  forgetTerminal(sessionId);
 }
 
 export async function executeClose(

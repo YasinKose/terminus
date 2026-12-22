@@ -1,4 +1,5 @@
 import {
+  BellDot,
   ChevronRight,
   FolderOpen,
   Plus,
@@ -23,6 +24,8 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useAttentionStore } from "@/features/notifications/attention";
+import { countWaiting } from "@/features/notifications/findTerminal";
 import { collectTerminalIds } from "@/features/panes/tree";
 import { WorkspaceContextMenu } from "@/features/workspaces/WorkspaceContextMenu";
 import type { PaneNode } from "@/features/panes/model";
@@ -66,6 +69,23 @@ function terminalCount(rootJson: string | null): number {
   }
 }
 
+function WaitingBadge({ count, testId }: { count: number; testId: string }) {
+  const { t } = useTranslation();
+  if (count === 0) return null;
+  const label = t("notifications.waitingCount", { count });
+  return (
+    <span
+      data-testid={testId}
+      aria-label={label}
+      title={label}
+      className="inline-flex shrink-0 items-center gap-0.5 font-mono text-[10px] tabular-nums text-amber-400"
+    >
+      <BellDot aria-hidden className="size-3" />
+      {count}
+    </span>
+  );
+}
+
 export function ProjectSidebar({
   projects,
   workspaces = [],
@@ -85,6 +105,7 @@ export function ProjectSidebar({
   onMoveWorkspace,
 }: ProjectSidebarProps) {
   const { t } = useTranslation();
+  const waiting = useAttentionStore((s) => s.waiting);
   const [expandedProjectIds, setExpandedProjectIds] = useState<Set<string>>(
     () => new Set(activeProjectId ? [activeProjectId] : []),
   );
@@ -296,9 +317,19 @@ export function ProjectSidebar({
                           }}
                           aria-hidden
                         />
-                        <span className="truncate">
+                        <span className="min-w-0 flex-1 truncate">
                           {project.displayName}
                         </span>
+                        {expanded ? null : (
+                          <WaitingBadge
+                            testId={`project-waiting-${project.id}`}
+                            count={projectWorkspaces.reduce(
+                              (sum, { rootJson }) =>
+                                sum + countWaiting(rootJson, waiting),
+                              0,
+                            )}
+                          />
+                        )}
                       </button>
                     </ProjectContextMenu>
 
@@ -385,6 +416,13 @@ export function ProjectSidebar({
                                 <span className="min-w-0 flex-1 truncate">
                                   {workspace.name}
                                 </span>
+                                <WaitingBadge
+                                  testId={`workspace-waiting-${workspace.id}`}
+                                  count={countWaiting(
+                                    workspace.rootJson,
+                                    waiting,
+                                  )}
+                                />
                                 {count > 0 ? (
                                   <span
                                     className="font-mono text-[10px] tabular-nums text-muted-foreground"

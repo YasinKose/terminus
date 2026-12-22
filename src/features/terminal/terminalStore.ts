@@ -23,7 +23,6 @@ export type TerminalSessionView = {
   cwd: string | null;
   activity: ActivityLevel;
   unread: boolean;
-  attention: boolean;
 };
 
 export type TerminalStoreState = {
@@ -47,7 +46,6 @@ export type TerminalStoreState = {
   setCwd: (sessionId: string, cwd: string) => void;
   applyActivity: (sessionId: string, snap: TerminalActivitySnapshot) => void;
   setFocused: (sessionId: string, focused: boolean) => void;
-  clearAttention: (sessionId: string) => void;
   resetActivity: (sessionId: string) => void;
   removeSession: (sessionId: string) => void;
 };
@@ -70,7 +68,6 @@ const emptySession = (
   cwd: null,
   activity: "quiet",
   unread: false,
-  attention: false,
 });
 
 function patchSession(
@@ -122,7 +119,6 @@ export const useTerminalStore = create<TerminalStoreState>((set, get) => ({
         exitCode: null,
         error: null,
         activity: "quiet",
-        attention: false,
         unread: false,
         foregroundProcessTitle,
         title: cur.titleLocked
@@ -162,7 +158,6 @@ export const useTerminalStore = create<TerminalStoreState>((set, get) => ({
         exitCode: code,
         error: null,
         activity: "quiet",
-        attention: false,
         foregroundProcessTitle,
         title: cur.titleLocked
           ? cur.title
@@ -262,8 +257,7 @@ export const useTerminalStore = create<TerminalStoreState>((set, get) => ({
       if (!cur) return s;
       if (
         cur.activity === snap.activity &&
-        cur.unread === snap.unread &&
-        cur.attention === snap.attention
+        cur.unread === snap.unread
       ) {
         return s;
       }
@@ -274,7 +268,6 @@ export const useTerminalStore = create<TerminalStoreState>((set, get) => ({
             ...cur,
             activity: snap.activity,
             unread: snap.unread,
-            attention: snap.attention,
           },
         },
       };
@@ -298,25 +291,11 @@ export const useTerminalStore = create<TerminalStoreState>((set, get) => ({
     });
   },
 
-  clearAttention: (sessionId) => {
-    set((s) => {
-      const cur = s.sessions[sessionId];
-      if (!cur || !cur.attention) return s;
-      return {
-        sessions: {
-          ...s.sessions,
-          [sessionId]: { ...cur, attention: false },
-        },
-      };
-    });
-  },
-
   resetActivity: (sessionId) => {
     set((s) => {
       const next = patchSession(s.sessions, sessionId, {
         activity: "quiet",
         unread: false,
-        attention: false,
       });
       return next ? { sessions: next } : s;
     });

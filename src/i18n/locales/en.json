@@ -93,6 +93,10 @@
         "label": "Appearance",
         "description": "Language, terminal & panes"
       },
+      "notifications": {
+        "label": "Notifications",
+        "description": "Waiting terminals"
+      },
       "updates": {
         "label": "Updates",
         "description": "Version and checks"
@@ -387,7 +391,6 @@
       "closing": "closing"
     },
     "indicators": {
-      "attention": "Terminal needs attention",
       "unread": "Terminal has unread output",
       "active": "Terminal is producing output",
       "error": "Terminal encountered an error"
@@ -625,7 +628,10 @@
     "listTerminalFonts": "Could not list installed fonts",
     "savePreference": "Could not save the setting",
     "openLink": "Could not open the link",
-    "fileDrop": "Could not listen for dropped files"
+    "fileDrop": "Could not listen for dropped files",
+    "notify": "Could not send the notification",
+    "notifications": "Could not start notifications",
+    "openTerminal": "Could not open the terminal"
   },
   "updates": {
     "titlebar": "Update {{version}}",
@@ -654,6 +660,47 @@
         "label": "Check at startup",
         "description": "Only asks GitHub whether there is a newer version. Nothing is downloaded or installed without you."
       }
+    }
+  },
+  "notifications": {
+    "reasons": {
+      "blocked": "Waiting for your answer",
+      "finished": "Work finished",
+      "failed": "Work stopped with an error",
+      "notice": "Terminal wants your attention"
+    },
+    "waitingCount_one": "{{count}} terminal is waiting for you",
+    "waitingCount_other": "{{count}} terminals are waiting for you",
+    "settings": {
+      "title": "Notifications",
+      "description": "Hear when programs that report their status, such as Claude Code, wait for your answer or finish. The bell in the pane header shows with every choice.",
+      "mode": {
+        "title": "When to notify",
+        "unfocused": {
+          "label": "When the pane is not in focus",
+          "description": "While you are in another app, pane or workspace."
+        },
+        "always": {
+          "label": "Always",
+          "description": "Also while you work in the pane. Choose this if you look at a second monitor."
+        },
+        "off": {
+          "label": "Off",
+          "description": "No desktop notifications."
+        }
+      },
+      "events": {
+        "title": "Which events",
+        "blocked": {
+          "label": "It waits for your answer",
+          "description": "It asks for permission, an answer or a login."
+        },
+        "finished": {
+          "label": "Work finishes",
+          "description": "It completes or stops with an error."
+        }
+      },
+      "permission": "If none appear, allow Terminus in the notification settings of your operating system."
     }
   }
 }

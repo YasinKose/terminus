@@ -3,7 +3,6 @@ export type ActivityLevel = "active" | "quiet";
 export type TerminalActivitySnapshot = {
   activity: ActivityLevel;
   unread: boolean;
-  attention: boolean;
   focused: boolean;
 };
 
@@ -20,9 +19,6 @@ export type ActivityTracker = {
   getState: () => TerminalActivitySnapshot;
   noteOutput: () => void;
   setFocused: (focused: boolean) => void;
-  noteBell: () => void;
-  noteAttention: () => void;
-  clearAttention: () => void;
   markExited: () => void;
   reset: () => void;
   dispose: () => void;
@@ -32,7 +28,6 @@ export type ActivityTracker = {
 const initialState = (): TerminalActivitySnapshot => ({
   activity: "quiet",
   unread: false,
-  attention: false,
   focused: false,
 });
 
@@ -95,27 +90,7 @@ export function createActivityTracker(
         ...state,
         focused,
         unread: focused ? false : state.unread,
-        attention: focused ? false : state.attention,
       };
-      emit();
-    },
-
-    noteBell: () => {
-      if (disposed) return;
-      state = { ...state, attention: true };
-      emit();
-    },
-
-    noteAttention: () => {
-      if (disposed) return;
-      state = { ...state, attention: true };
-      emit();
-    },
-
-    clearAttention: () => {
-      if (disposed) return;
-      if (!state.attention) return;
-      state = { ...state, attention: false };
       emit();
     },
 
@@ -125,7 +100,6 @@ export function createActivityTracker(
       state = {
         ...state,
         activity: "quiet",
-        attention: false,
       };
       emit();
     },

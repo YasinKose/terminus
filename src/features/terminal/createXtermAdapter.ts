@@ -8,6 +8,11 @@ import type {
   TerminalSearchDirection,
   TerminalSearchResults,
 } from "@/features/terminal/runtime";
+import {
+  isProgramStatusQuery,
+  PROGRAM_STATUS_REPLY,
+  type ProgramStatusEvent,
+} from "@/features/notifications/programStatus";
 import { openWebUrl } from "@/lib/tauri/links";
 import { isSupportedOscNotification, parseOsc7Cwd } from "./osc";
 import { resolveClipboardKeyAction } from "./clipboardKeys";
@@ -49,6 +54,7 @@ export type LiveXtermHandle = TerminalAdapter & {
   setOnBell: (handler: () => void) => void;
   setOnCwdChange: (handler: (cwd: string) => void) => void;
   setOnAttention: (handler: () => void) => void;
+  setOnProgramStatus: (handler: (event: ProgramStatusEvent) => void) => void;
   applyTheme: (theme: Record<string, string>) => void;
   applyAppearance: (appearance: TerminalPresentation) => void;
 };
@@ -86,6 +92,8 @@ export function createLiveXtermAdapter(
   let onCwdHandler: ((cwd: string) => void) | null =
     options.onCwdChange ?? null;
   let onAttentionHandler: (() => void) | null = options.onAttention ?? null;
+  let onProgramStatusHandler: ((event: ProgramStatusEvent) => void) | null =
+    null;
   const disposables: Array<{ dispose: () => void }> = [];
 
   // Links need the modifier, so plain clicks keep selecting text and reaching
@@ -230,6 +238,20 @@ export function createLiveXtermAdapter(
             onAttentionHandler?.();
           }
           return true;
+        }),
+        term.parser.registerOscHandler(7501, (data) => {
+          if (isProgramStatusQuery(data)) onDataHandler?.(PROGRAM_STATUS_REPLY);
+          else onProgramStatusHandler?.({ type: "report", payload: data });
+          return true;
+        }),
+        // Shell prompt mark and full reset; false lets xterm handle them too.
+        term.parser.registerOscHandler(133, (data) => {
+          if (/^A(;|$)/.test(data)) onProgramStatusHandler?.({ type: "prompt" });
+          return false;
+        }),
+        term.parser.registerEscHandler({ final: "c" }, () => {
+          onProgramStatusHandler?.({ type: "reset" });
+          return false;
         }),
       );
     }
@@ -388,6 +410,9 @@ export function createLiveXtermAdapter(
     },
     setOnAttention(handler: () => void) {
       onAttentionHandler = handler;
+    },
+    setOnProgramStatus(handler: (event: ProgramStatusEvent) => void) {
+      onProgramStatusHandler = handler;
     },
     applyTheme(theme: Record<string, string>) {
       if (disposed || !term) return;

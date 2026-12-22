@@ -47,6 +47,9 @@ describe("OSC notifications", () => {
 
   it("rejects empty, control-character, oversized, and unsupported 777 payloads", () => {
     expect(isSupportedOscNotification(9, "")).toBe(false);
+    expect(isSupportedOscNotification(9, "4;1;50")).toBe(false);
+    expect(isSupportedOscNotification(9, "4;0")).toBe(false);
+    expect(isSupportedOscNotification(9, "4 tests failed")).toBe(true);
     expect(isSupportedOscNotification(9, "bad\u0000payload")).toBe(false);
     expect(isSupportedOscNotification(9, "x".repeat(513))).toBe(false);
     expect(isSupportedOscNotification(777, "other;value")).toBe(false);

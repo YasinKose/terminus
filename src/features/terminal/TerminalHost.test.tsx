@@ -14,6 +14,7 @@ import {
 } from "@/features/terminal/runtime";
 import type { TerminalAdapter } from "@/features/terminal/runtime";
 import { ACK_BATCH_LENGTH } from "./outputAck";
+import * as attention from "@/features/notifications/attention";
 import { TerminalHost } from "./TerminalHost";
 import { TerminalPane } from "./TerminalPane";
 import { useUiStore } from "@/features/ui/uiStore";
@@ -506,6 +507,38 @@ describe("TerminalHost lifecycle", () => {
       });
     });
     expect(useTerminalStore.getState().sessions.t1?.title).toBe("Terminal");
+  });
+
+  it("ends the program status only after the last output was parsed", async () => {
+    const ended = vi.spyOn(attention, "reportProgramStatus");
+    render(
+      <TerminalHost
+        sessionId="t1"
+        projectId="p1"
+        registry={registry}
+        ptyApi={pty.api}
+        cols={80}
+        rows={24}
+      />,
+    );
+    await waitFor(() => expect(pty.openCalls).toHaveLength(1));
+
+    let parsed: (() => void) | undefined;
+    const adapter = adapters.get("t1");
+    if (!adapter) throw new Error("the terminal has no adapter");
+    adapter.write = (_data, onParsed) => {
+      parsed = onParsed;
+    };
+    act(() => {
+      pty.emit("t1", {
+        event: "exited",
+        data: { sessionId: "t1", code: 0 },
+      });
+    });
+    expect(ended).not.toHaveBeenCalled();
+    parsed?.();
+    expect(ended).toHaveBeenCalledWith("t1", { type: "prompt" });
+    ended.mockRestore();
   });
 
   it("exited event retains the panel and exposes Restart", async () => {

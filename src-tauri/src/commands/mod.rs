@@ -1,6 +1,7 @@
 pub mod fonts;
 pub mod git;
 pub mod links;
+pub mod notifications;
 pub mod pty;
 pub mod recovery;
 pub mod settings;
@@ -13,6 +14,7 @@ pub mod workspaces;
 pub use fonts::*;
 pub use git::*;
 pub use links::*;
+pub use notifications::*;
 pub use pty::*;
 pub use recovery::*;
 pub use settings::*;

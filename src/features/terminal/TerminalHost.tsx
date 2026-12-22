@@ -6,6 +6,12 @@ import {
   type TerminalRuntimeRegistry,
 } from "@/features/terminal/runtime";
 import {
+  forgetTerminal,
+  reportProgramStatus,
+  signalAttention,
+  signalBell,
+} from "@/features/notifications/attention";
+import {
   createActivityTracker,
   createThrottledProjector,
   type ActivityTracker,
@@ -139,11 +145,15 @@ export function TerminalHost({
     });
 
     runtime.setOnBell(() => {
-      tracker.noteBell();
+      signalBell(sessionId);
     });
 
     runtime.setOnAttention(() => {
-      tracker.noteAttention();
+      signalAttention(sessionId, "notice");
+    });
+
+    runtime.setOnProgramStatus((event) => {
+      reportProgramStatus(sessionId, event);
     });
 
     runtime.setOnCwdChange((cwd) => {
@@ -187,6 +197,10 @@ export function TerminalHost({
           break;
         case "exited":
           markExited(sessionId, event.data.code);
+          // Reports in the last output are parsed after this event arrives.
+          runtime.write("", () => {
+            reportProgramStatus(sessionId, { type: "prompt" });
+          });
           tracker.markExited();
           projector.flush();
           break;
@@ -239,6 +253,7 @@ export function TerminalHost({
       const cwd =
         useTerminalStore.getState().sessions[sessionId]?.cwd ?? initialCwd;
       markStarting(sessionId);
+      forgetTerminal(sessionId);
       runtime.focus();
       try {
         const state = await ptyRef.current.restartPty(

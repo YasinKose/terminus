@@ -22,6 +22,8 @@ const xtermHarness = vi.hoisted(() => ({
   clickLink: null as null | ((event: MouseEvent, url: string) => void),
   findNext: vi.fn(),
   findPrevious: vi.fn(),
+  oscHandlers: new Map<number, (data: string) => boolean>(),
+  fullReset: null as null | (() => boolean),
 }));
 
 vi.mock("@xterm/xterm", () => ({
@@ -37,7 +39,14 @@ vi.mock("@xterm/xterm", () => ({
     unicode = { activeVersion: "6" };
     clearTextureAtlas = vi.fn();
     parser = {
-      registerOscHandler: vi.fn(() => ({ dispose: vi.fn() })),
+      registerOscHandler: (code: number, handler: (data: string) => boolean) => {
+        xtermHarness.oscHandlers.set(code, handler);
+        return { dispose: vi.fn() };
+      },
+      registerEscHandler: (_id: unknown, handler: () => boolean) => {
+        xtermHarness.fullReset = handler;
+        return { dispose: vi.fn() };
+      },
     };
 
     constructor(options: Record<string, unknown>) {
@@ -206,6 +215,33 @@ describe("createLiveXtermAdapter appearance", () => {
     expect(click("macos", { metaKey: true })).toBe(1);
     expect(click("linux", { metaKey: true })).toBe(0);
     expect(click("linux", { ctrlKey: true })).toBe(1);
+  });
+
+  it("announces and forwards the program status protocol", () => {
+    const adapter = createLiveXtermAdapter("status", { enableWebgl: false });
+    const sent: string[] = [];
+    const events: unknown[] = [];
+    adapter.setOnData((data) => sent.push(data));
+    adapter.setOnProgramStatus((event) => events.push(event));
+    adapter.open(document.createElement("div"));
+    const osc = xtermHarness.oscHandlers;
+
+    osc.get(7501)?.("?");
+    expect(sent).toEqual([
+      "\u001b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\u001b\\",
+    ]);
+    osc.get(7501)?.("state=done");
+    expect(osc.get(133)?.("A;k=i")).toBe(false);
+    osc.get(133)?.("D;0");
+    expect(xtermHarness.fullReset?.()).toBe(false);
+
+    expect(events).toEqual([
+      { type: "report", payload: "state=done" },
+      { type: "prompt" },
+      { type: "reset" },
+    ]);
+    expect(sent).toHaveLength(1);
+    adapter.dispose();
   });
 
   it("counts emoji as two cells", () => {

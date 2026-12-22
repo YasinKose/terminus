@@ -35,6 +35,13 @@ pub struct WritePtyInput {
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct AckPtyInput {
+    pub session_id: String,
+    pub seq: u64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ResizePtyInput {
     pub session_id: String,
     pub rows: u16,
@@ -155,6 +162,11 @@ pub fn open_pty(
 #[tauri::command]
 pub fn write_pty(state: State<'_, SharedAppState>, input: WritePtyInput) -> Result<(), AppError> {
     state.sessions().write(&input.session_id, &input.data)
+}
+
+#[tauri::command]
+pub fn ack_pty(state: State<'_, SharedAppState>, input: AckPtyInput) -> Result<(), AppError> {
+    state.sessions().ack_output(&input.session_id, input.seq)
 }
 
 #[tauri::command]

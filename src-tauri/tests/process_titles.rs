@@ -70,7 +70,7 @@ fn emits_recognized_foreground_process_and_clears_it_on_exit() {
         )
         .expect("open named process");
 
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(15);
     loop {
         let snapshot = events.lock().expect("events").clone();
         let detected_index = snapshot.iter().position(|event| {

@@ -1,6 +1,7 @@
 import type { PtyApi } from "@/lib/tauri/pty";
 import type { TerminalRuntimeRegistry } from "@/features/terminal/runtime";
 import { TerminalHost } from "./TerminalHost";
+import { createOutputAcker } from "./outputAck";
 import { TerminalStatus } from "./TerminalStatus";
 import { useTerminalStore } from "./terminalStore";
 import { cn } from "@/lib/utils/cn";
@@ -54,6 +55,11 @@ export function TerminalPane({
     if (!ptyApi) return;
     markStarting(sessionId);
     resetActivity(sessionId);
+    const outputParsed = createOutputAcker((seq) => {
+      ptyApi.ackPty(sessionId, seq).catch(() => {
+        // The session was closed while its last output was being parsed.
+      });
+    });
     void ptyApi.restartPty(
       {
         sessionId,
@@ -71,8 +77,11 @@ export function TerminalPane({
             store.markRunning(sessionId);
             break;
           case "output": {
+            const { data, seq } = event.data;
+            const onParsed = () => outputParsed(seq, data.length);
             const runtime = registry?.get(sessionId);
-            runtime?.write(event.data.data);
+            if (runtime) runtime.write(data, onParsed);
+            else onParsed();
             break;
           }
           case "foregroundProcess":

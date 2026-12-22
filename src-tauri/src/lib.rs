@@ -55,6 +55,7 @@ pub fn run() {
             commands::default_workspace_label,
             commands::open_pty,
             commands::write_pty,
+            commands::ack_pty,
             commands::resize_pty,
             commands::close_pty,
             commands::restart_pty,

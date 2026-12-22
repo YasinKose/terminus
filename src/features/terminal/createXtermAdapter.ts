@@ -197,8 +197,8 @@ export function createLiveXtermAdapter(
           });
       }
     },
-    write(data: string) {
-      ensure().write(data);
+    write(data: string, onParsed?: () => void) {
+      ensure().write(data, onParsed);
     },
     focus() {
       ensure().focus();

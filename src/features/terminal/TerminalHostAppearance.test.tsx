@@ -49,6 +49,7 @@ const ptyApi: PtyApi = {
     foregroundProcessTitle: null,
   }),
   writePty: async () => {},
+  ackPty: async () => {},
   resizePty: async () => {},
   closePty: async () => {},
   restartPty: async (request) => ({

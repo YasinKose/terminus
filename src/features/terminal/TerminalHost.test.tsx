@@ -13,6 +13,7 @@ import {
   resetParkingContainerForTests,
 } from "@/features/terminal/runtime";
 import type { TerminalAdapter } from "@/features/terminal/runtime";
+import { ACK_BATCH_LENGTH } from "./outputAck";
 import { TerminalHost } from "./TerminalHost";
 import { TerminalPane } from "./TerminalPane";
 import {
@@ -50,8 +51,9 @@ function createFakeAdapterFactory() {
       open() {
         this.openCalls += 1;
       },
-      write(data: string) {
+      write(data: string, onParsed?: () => void) {
         this.writeLog.push(data);
+        onParsed?.();
       },
       focus() {
         this.focusCalls += 1;
@@ -87,6 +89,7 @@ function createMockPtyApi() {
   const handlers = new Map<string, PtyEventHandler>();
   const openCalls: Array<{ request: unknown }> = [];
   const writeCalls: Array<{ sessionId: string; data: string }> = [];
+  const ackCalls: Array<{ sessionId: string; seq: number }> = [];
   const resizeCalls: Array<{
     sessionId: string;
     rows: number;
@@ -110,6 +113,9 @@ function createMockPtyApi() {
     },
     writePty: async (sessionId, data) => {
       writeCalls.push({ sessionId, data });
+    },
+    ackPty: async (sessionId, seq) => {
+      ackCalls.push({ sessionId, seq });
     },
     resizePty: async (sessionId, rows, cols) => {
       resizeCalls.push({ sessionId, rows, cols });
@@ -137,6 +143,7 @@ function createMockPtyApi() {
     api,
     openCalls,
     writeCalls,
+    ackCalls,
     resizeCalls,
     closeCalls,
     restartCalls,
@@ -437,6 +444,36 @@ describe("TerminalHost lifecycle", () => {
     expect(adapters.get("t1")?.writeLog).toContain("stream-chunk");
     const state = useTerminalStore.getState();
     expect(JSON.stringify(state)).not.toContain("stream-chunk");
+  });
+
+  it("acknowledges bulk output after the terminal parsed it", async () => {
+    render(
+      <TerminalHost
+        sessionId="t1"
+        projectId="p1"
+        registry={registry}
+        ptyApi={pty.api}
+        cols={80}
+        rows={24}
+      />,
+    );
+    await waitFor(() => expect(pty.openCalls).toHaveLength(1));
+
+    act(() => {
+      pty.emit("t1", {
+        event: "output",
+        data: { sessionId: "t1", seq: 1, data: "small" },
+      });
+    });
+    expect(pty.ackCalls).toEqual([]);
+
+    act(() => {
+      pty.emit("t1", {
+        event: "output",
+        data: { sessionId: "t1", seq: 2, data: "x".repeat(ACK_BATCH_LENGTH) },
+      });
+    });
+    expect(pty.ackCalls).toEqual([{ sessionId: "t1", seq: 2 }]);
   });
 
   it("projects foreground agent process changes into the terminal title", async () => {

@@ -54,6 +54,8 @@ export interface PtyApi {
     onEvent: PtyEventHandler,
   ) => Promise<PtySessionState>;
   writePty: (sessionId: string, data: string) => Promise<void>;
+  /** Reports that all output up to `seq` was parsed (flow control). */
+  ackPty: (sessionId: string, seq: number) => Promise<void>;
   resizePty: (
     sessionId: string,
     rows: number,
@@ -176,6 +178,8 @@ export const tauriPtyApi: PtyApi = {
     }),
   writePty: (sessionId, data) =>
     invoke<void>("write_pty", { input: { sessionId, data } }),
+  ackPty: (sessionId, seq) =>
+    invoke<void>("ack_pty", { input: { sessionId, seq } }),
   resizePty: (sessionId, rows, cols) =>
     invoke<void>("resize_pty", { input: { sessionId, rows, cols } }),
   closePty: (sessionId) =>

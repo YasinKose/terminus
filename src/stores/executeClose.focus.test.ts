@@ -35,6 +35,7 @@ const fakePtyApi: PtyApi = {
     throw new Error("not used");
   }),
   writePty: vi.fn(async () => undefined),
+  ackPty: vi.fn(async () => undefined),
   resizePty: vi.fn(async () => undefined),
   closePty: vi.fn(async () => undefined),
   restartPty: vi.fn(async () => {

@@ -143,6 +143,11 @@ describe("tauriPtyApi", () => {
       input: { sessionId: "term-1", data: "echo hi\n" },
     });
 
+    await tauriPtyApi.ackPty("term-1", 7);
+    expect(invokeMock).toHaveBeenCalledWith("ack_pty", {
+      input: { sessionId: "term-1", seq: 7 },
+    });
+
     await tauriPtyApi.resizePty("term-1", 40, 120);
     expect(invokeMock).toHaveBeenCalledWith("resize_pty", {
       input: { sessionId: "term-1", rows: 40, cols: 120 },

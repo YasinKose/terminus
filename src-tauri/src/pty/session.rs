@@ -1,6 +1,7 @@
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -11,11 +12,16 @@ use portable_pty::{Child, ChildKiller, MasterPty, PtySize};
 use serde::Serialize;
 
 use super::events::PtyEvent;
+use super::output::{decode_utf8, FlowGate};
 use super::process_title::{process_name, recognized_process_title};
 use crate::AppError;
 
-const COALESCE_MAX_BYTES: usize = 32 * 1024;
-const COALESCE_MAX_WAIT: Duration = Duration::from_millis(16);
+const READ_BUFFER_BYTES: usize = 8 * 1024;
+/// Reads buffered between the reader and the emitter before the reader blocks.
+const READ_QUEUE_LEN: usize = 256;
+const COALESCE_MAX_BYTES: usize = 64 * 1024;
+/// Minimum spacing between small output events while output keeps coming.
+const COALESCE_WINDOW: Duration = Duration::from_millis(8);
 const CLOSE_WAIT: Duration = Duration::from_millis(500);
 const FORCE_CLOSE_WAIT: Duration = Duration::from_millis(500);
 const THREAD_JOIN_WAIT: Duration = Duration::from_millis(250);
@@ -48,7 +54,9 @@ pub struct PtySession {
     pub session_id: String,
     pub cwd: PathBuf,
     master: Mutex<Option<Box<dyn MasterPty + Send>>>,
-    writer: Mutex<Option<Box<dyn Write + Send>>>,
+    writer: Mutex<Option<Sender<Vec<u8>>>>,
+    write_failed: AtomicBool,
+    flow: FlowGate,
     child_killer: Mutex<Option<Box<dyn ChildKiller + Send + Sync>>>,
     child_process_id: Option<u32>,
     lifecycle: RwLock<SessionLifecycle>,
@@ -60,6 +68,7 @@ pub struct PtySession {
     exit_emitted: AtomicBool,
     foreground_process_title: RwLock<Option<String>>,
     reader_join: Mutex<Option<JoinHandle<()>>>,
+    emitter_join: Mutex<Option<JoinHandle<()>>>,
     waiter_join: Mutex<Option<JoinHandle<()>>>,
     process_monitor_join: Mutex<Option<JoinHandle<()>>>,
 }
@@ -70,7 +79,7 @@ impl PtySession {
         session_id: String,
         cwd: PathBuf,
         master: Box<dyn MasterPty + Send>,
-        writer: Box<dyn Write + Send>,
+        mut writer: Box<dyn Write + Send>,
         child: Box<dyn Child + Send + Sync>,
         cols: u16,
         rows: u16,
@@ -79,11 +88,14 @@ impl PtySession {
     ) -> Arc<Self> {
         let child_process_id = child.process_id();
         let child_killer = child.clone_killer();
+        let (write_tx, write_rx) = mpsc::channel::<Vec<u8>>();
         let session = Arc::new(Self {
             session_id: session_id.clone(),
             cwd,
             master: Mutex::new(Some(master)),
-            writer: Mutex::new(Some(writer)),
+            writer: Mutex::new(Some(write_tx)),
+            write_failed: AtomicBool::new(false),
+            flow: FlowGate::default(),
             child_killer: Mutex::new(Some(child_killer)),
             child_process_id,
             lifecycle: RwLock::new(SessionLifecycle::Starting),
@@ -95,6 +107,7 @@ impl PtySession {
             exit_emitted: AtomicBool::new(false),
             foreground_process_title: RwLock::new(None),
             reader_join: Mutex::new(None),
+            emitter_join: Mutex::new(None),
             waiter_join: Mutex::new(None),
             process_monitor_join: Mutex::new(None),
         });
@@ -107,13 +120,39 @@ impl PtySession {
             session_id: session_id.clone(),
         });
 
-        let reader_session = Arc::clone(&session);
+        let (read_tx, read_rx) = mpsc::sync_channel::<Vec<u8>>(READ_QUEUE_LEN);
         let reader_handle = thread::Builder::new()
             .name(format!("pty-reader-{}", session_id))
-            .spawn(move || {
-                reader_session.reader_loop(&mut reader);
-            })
+            .spawn(move || read_loop(&mut reader, &read_tx))
             .expect("spawn reader");
+
+        let emitter_session = Arc::clone(&session);
+        let emitter_handle = thread::Builder::new()
+            .name(format!("pty-emitter-{}", session_id))
+            .spawn(move || emitter_session.emit_loop(&read_rx))
+            .expect("spawn emitter");
+
+        // Writes block while the child is not reading. A dedicated thread keeps
+        // them ordered without ever stalling the caller (the UI main thread).
+        // It holds no session reference: dropping the sender ends it.
+        let writer_session = Arc::downgrade(&session);
+        thread::Builder::new()
+            .name(format!("pty-writer-{}", session_id))
+            .spawn(move || {
+                for data in write_rx {
+                    if writer
+                        .write_all(&data)
+                        .and_then(|()| writer.flush())
+                        .is_err()
+                    {
+                        if let Some(session) = writer_session.upgrade() {
+                            session.write_failed.store(true, Ordering::SeqCst);
+                        }
+                        break;
+                    }
+                }
+            })
+            .expect("spawn writer");
 
         let waiter_session = Arc::clone(&session);
         let waiter_handle = thread::Builder::new()
@@ -132,6 +171,7 @@ impl PtySession {
             .expect("spawn process monitor");
 
         *session.reader_join.lock().expect("reader_join") = Some(reader_handle);
+        *session.emitter_join.lock().expect("emitter_join") = Some(emitter_handle);
         *session.waiter_join.lock().expect("waiter_join") = Some(waiter_handle);
         *session
             .process_monitor_join
@@ -154,6 +194,11 @@ impl PtySession {
 
     pub fn set_sink(&self, sink: EventSink) {
         *self.sink.write() = sink;
+        self.flow.reset();
+    }
+
+    pub fn ack_output(&self, seq: u64) {
+        self.flow.ack(seq);
     }
 
     pub fn write_data(&self, data: &str) -> Result<(), AppError> {
@@ -163,17 +208,19 @@ impl PtySession {
                 self.session_id
             )));
         }
-        let mut guard = self.writer.lock().expect("writer");
-        let writer = guard.as_mut().ok_or_else(|| {
+        if self.write_failed.load(Ordering::SeqCst) {
+            return Err(AppError::Message(format!(
+                "write failed: session {} no longer accepts input",
+                self.session_id
+            )));
+        }
+        let guard = self.writer.lock().expect("writer");
+        let writer = guard.as_ref().ok_or_else(|| {
             AppError::session_not_found(format!("session {} has no writer", self.session_id))
         })?;
         writer
-            .write_all(data.as_bytes())
-            .map_err(|e| AppError::Message(format!("write failed: {e}")))?;
-        writer
-            .flush()
-            .map_err(|e| AppError::Message(format!("flush failed: {e}")))?;
-        Ok(())
+            .send(data.as_bytes().to_vec())
+            .map_err(|_| AppError::Message("write failed: PTY writer stopped".into()))
     }
 
     pub fn resize(&self, rows: u16, cols: u16) -> Result<(), AppError> {
@@ -208,6 +255,7 @@ impl PtySession {
             let mut life = self.lifecycle.write();
             *life = SessionLifecycle::Closing;
         }
+        self.flow.close();
 
         let foreground_process_group = self.foreground_process_group();
         {
@@ -259,55 +307,38 @@ impl PtySession {
         });
     }
 
-    fn reader_loop(&self, reader: &mut Box<dyn Read + Send>) {
-        let mut buf = [0u8; 8192];
-        let mut leftover: Vec<u8> = Vec::new();
+    /// Sends output as soon as it arrives when the session was idle, and
+    /// batches it once events would otherwise follow each other too closely.
+    fn emit_loop(&self, reads: &Receiver<Vec<u8>>) {
         let mut pending: Vec<u8> = Vec::new();
+        let mut last_emit: Option<Instant> = None;
 
-        loop {
-            match reader.read(&mut buf) {
-                Ok(0) => break,
-                Ok(n) => {
-                    leftover.extend_from_slice(&buf[..n]);
-                    let valid_len = find_utf8_boundary(&leftover);
-                    if valid_len > 0 {
-                        pending.extend_from_slice(&leftover[..valid_len]);
-                        leftover.drain(..valid_len);
-                    }
-
-                    if pending.is_empty() {
-                        continue;
-                    }
-
-                    if pending.len() < COALESCE_MAX_BYTES {
-                        thread::sleep(COALESCE_MAX_WAIT);
-                    }
-                    self.flush_output(&mut pending);
+        while let Ok(chunk) = reads.recv() {
+            pending.extend_from_slice(&chunk);
+            let window_end = last_emit.map(|at| at + COALESCE_WINDOW);
+            while pending.len() < COALESCE_MAX_BYTES {
+                let wait = window_end
+                    .map(|end| end.saturating_duration_since(Instant::now()))
+                    .unwrap_or_default();
+                match reads.recv_timeout(wait) {
+                    Ok(chunk) => pending.extend_from_slice(&chunk),
+                    Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => break,
                 }
-                Err(_) => break,
             }
+            self.emit_output(decode_utf8(&mut pending));
+            last_emit = Some(Instant::now());
         }
 
-        if !leftover.is_empty() {
-            pending.extend_from_slice(&leftover);
-        }
-        if !pending.is_empty() {
-            self.flush_output(&mut pending);
-        }
+        self.emit_output(String::from_utf8_lossy(&pending).into_owned());
     }
 
-    fn flush_output(&self, pending: &mut Vec<u8>) {
-        if pending.is_empty() {
-            return;
-        }
-        let data = match String::from_utf8(std::mem::take(pending)) {
-            Ok(s) => s,
-            Err(err) => String::from_utf8_lossy(err.as_bytes()).into_owned(),
-        };
+    fn emit_output(&self, data: String) {
         if data.is_empty() {
             return;
         }
+        self.flow.wait_for_capacity();
         let seq = self.seq.fetch_add(1, Ordering::SeqCst) + 1;
+        self.flow.sent(seq, data.len());
         self.emit(PtyEvent::Output {
             session_id: self.session_id.clone(),
             seq,
@@ -441,6 +472,7 @@ impl PtySession {
         let deadline = Instant::now() + timeout;
         let handles = [
             self.reader_join.lock().expect("reader_join").take(),
+            self.emitter_join.lock().expect("emitter_join").take(),
             self.waiter_join.lock().expect("waiter_join").take(),
             self.process_monitor_join
                 .lock()
@@ -460,18 +492,18 @@ impl PtySession {
     }
 }
 
-fn find_utf8_boundary(bytes: &[u8]) -> usize {
-    let len = bytes.len();
-    if len == 0 {
-        return 0;
-    }
-    if std::str::from_utf8(bytes).is_ok() {
-        return len;
-    }
-    for i in (0..len).rev() {
-        if std::str::from_utf8(&bytes[..=i]).is_ok() {
-            return i + 1;
+fn read_loop(reader: &mut Box<dyn Read + Send>, reads: &SyncSender<Vec<u8>>) {
+    let mut buf = [0u8; READ_BUFFER_BYTES];
+    loop {
+        match reader.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => {
+                if reads.send(buf[..n].to_vec()).is_err() {
+                    break;
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(_) => break,
         }
     }
-    0
 }

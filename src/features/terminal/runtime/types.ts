@@ -2,7 +2,8 @@ import type { TerminalPresentation } from "@/features/appearance/presets";
 
 export type TerminalAdapter = {
   open: (parent: HTMLElement) => void;
-  write: (data: string) => void;
+  /** `onParsed` must always run, or output flow control stalls. */
+  write: (data: string, onParsed?: () => void) => void;
   focus: () => void;
   fit: () => void;
   dispose: () => void;
@@ -26,7 +27,8 @@ export type TerminalRuntimeHandle = {
   readonly sessionId: string;
   readonly wrapper: HTMLElement;
   readonly lifecycle: RuntimeLifecycle;
-  write: (data: string) => void;
+  /** `onParsed` must always run, or output flow control stalls. */
+  write: (data: string, onParsed?: () => void) => void;
   focus: () => void;
   fit: () => void;
   attach: (host: HTMLElement) => void;

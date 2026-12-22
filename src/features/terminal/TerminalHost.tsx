@@ -13,6 +13,7 @@ import {
 } from "./activity";
 import { createLiveXtermAdapter } from "./createXtermAdapter";
 import { sanitizeTitle } from "./osc";
+import { createOutputAcker } from "./outputAck";
 import { useTerminalStore } from "./terminalStore";
 import { useAppearanceStore } from "@/features/appearance/appearanceStore";
 import { terminalPresentationFromAppearance } from "@/features/appearance/presets";
@@ -159,6 +160,12 @@ export function TerminalHost({
       })();
     });
 
+    const outputParsed = createOutputAcker((seq) => {
+      ptyRef.current.ackPty(sessionId, seq).catch(() => {
+        // The session was closed while its last output was being parsed.
+      });
+    });
+
     const handleEvent = (event: PtyEvent) => {
       switch (event.event) {
         case "started":
@@ -167,7 +174,9 @@ export function TerminalHost({
           tracker.setFocused(focusedRef.current);
           break;
         case "output":
-          runtime.write(event.data.data);
+          runtime.write(event.data.data, () => {
+            outputParsed(event.data.seq, event.data.data.length);
+          });
           tracker.noteOutput();
           break;
         case "foregroundProcess":

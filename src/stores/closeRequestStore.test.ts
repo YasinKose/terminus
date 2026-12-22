@@ -30,6 +30,7 @@ function mockPtyApi(): PtyApi {
   return {
     openPty: vi.fn(),
     writePty: vi.fn(),
+    ackPty: vi.fn(),
     resizePty: vi.fn(),
     closePty: vi.fn(async () => {}),
     restartPty: vi.fn(),

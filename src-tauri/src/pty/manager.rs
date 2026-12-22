@@ -97,6 +97,12 @@ impl SessionManager {
         session.write_data(data)
     }
 
+    /// Reports that the UI has parsed all output up to `seq`.
+    pub fn ack_output(&self, session_id: &str, seq: u64) -> Result<(), AppError> {
+        self.get_session(session_id)?.ack_output(seq);
+        Ok(())
+    }
+
     pub fn resize(&self, session_id: &str, rows: u16, cols: u16) -> Result<(), AppError> {
         let session = self.get_session(session_id)?;
         session.resize(rows.max(1), cols.max(1))

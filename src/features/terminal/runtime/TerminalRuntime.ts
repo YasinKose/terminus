@@ -75,11 +75,12 @@ export class TerminalRuntime implements TerminalRuntimeHandle {
     this._lifecycle = "parked";
   }
 
-  write(data: string): void {
+  write(data: string, onParsed?: () => void): void {
     if (this.disposed) {
+      onParsed?.();
       return;
     }
-    this.adapter.write(data);
+    this.adapter.write(data, onParsed);
   }
 
   focus(): void {

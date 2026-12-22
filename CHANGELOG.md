@@ -26,6 +26,13 @@
 
 ### Fixed
 
+- Terminal output is no longer throttled: every PTY read used to wait 16 ms,
+  capping output near 52 KB/s on macOS and delaying each keystroke echo.
+  Output is now sent immediately when idle, batched under load, and bounded by
+  acknowledgements from the terminal so bulk output cannot flood the UI.
+- A pane no longer stops showing output after a program prints invalid UTF-8.
+- Large pastes no longer block the UI while a program is not reading input.
+- tmux installed through Homebrew is found when launched from Finder or Dock.
 - Clear stale Focus state when closing the focused pane, closing a
   workspace/project, splitting while focused (header **and** command-palette /
   shortcut splits), or completing a cross-workspace pane drag (source +

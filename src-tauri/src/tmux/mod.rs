@@ -325,6 +325,7 @@ mod tests {
         assert_eq!(args, vec!["attach", "-t", "main"]);
     }
 
+    #[cfg(not(windows))]
     #[test]
     fn search_dirs_prefer_process_path_then_login_path() {
         let dirs = tmux_search_dirs(Some("/usr/bin:/bin"), Some("/opt/homebrew/bin:/usr/bin"));
@@ -333,6 +334,7 @@ mod tests {
         assert!(dirs.contains(&PathBuf::from("/opt/homebrew/bin")));
     }
 
+    #[cfg(not(windows))]
     #[test]
     fn search_dirs_are_deduplicated() {
         let dirs = tmux_search_dirs(Some("/usr/bin:/bin"), Some("/usr/bin:/bin"));
@@ -348,8 +350,9 @@ mod tests {
     fn search_dirs_fall_back_to_known_locations_under_minimal_path() {
         // macOS GUI apps inherit `/usr/bin:/bin:/usr/sbin:/sbin` from launchd.
         let dirs = tmux_search_dirs(Some("/usr/bin:/bin:/usr/sbin:/sbin"), None);
-        assert!(dirs.contains(&PathBuf::from("/opt/homebrew/bin")));
-        assert!(dirs.contains(&PathBuf::from("/usr/local/bin")));
+        for known in known_tmux_dirs() {
+            assert!(dirs.contains(&PathBuf::from(known)), "missing {known}");
+        }
     }
 
     /// Regression: a macOS GUI launch sees only `/usr/bin:/bin:/usr/sbin:/sbin`,
@@ -382,6 +385,7 @@ mod tests {
         assert!(which_tmux(&login_env_with([])).is_ok());
     }
 
+    #[cfg(not(windows))]
     #[test]
     fn search_dirs_survive_missing_path_vars() {
         let dirs = tmux_search_dirs(None, None);

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## 0.2.6 — 2026-12-22
+
 ### Added
 
 - ⌘-click (Ctrl+click on Windows and Linux) opens web links from terminal
@@ -17,6 +19,11 @@
   dim ones.
 - Letters are no longer squeezed together when their width is not a whole
   number of pixels.
+
+### Security
+
+- Updated the Git library to a release without RUSTSEC-2026-0706; Terminus did
+  not use the affected function.
 
 ## 0.2.5 — 2026-12-22
 

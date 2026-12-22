@@ -82,7 +82,7 @@ pub fn status(project_root: &Path) -> Result<GitStatusSnapshot, AppError> {
     let mut behind = 0u32;
     if let Ok(local) = repo.find_branch(branch.as_deref().unwrap_or(""), BranchType::Local) {
         if let Ok(up) = local.upstream() {
-            upstream = up.name().ok().flatten().map(str::to_string);
+            upstream = up.name().ok().map(str::to_string);
             if let (Some(local_oid), Some(up_oid)) = (local.get().target(), up.get().target()) {
                 if let Ok((a, b)) = repo.graph_ahead_behind(local_oid, up_oid) {
                     ahead = a as u32;
@@ -96,7 +96,9 @@ pub fn status(project_root: &Path) -> Result<GitStatusSnapshot, AppError> {
     opts.include_untracked(true)
         .recurse_untracked_dirs(true)
         .renames_head_to_index(true)
-        .renames_index_to_workdir(true);
+        .renames_index_to_workdir(true)
+        // Background reads must not take the index lock from the user's git.
+        .update_index(false);
 
     let statuses = repo.statuses(Some(&mut opts)).map_err(map_git)?;
     let mut files = Vec::new();
@@ -160,8 +162,10 @@ pub fn diff_file(
     let rel_str = rel.to_string_lossy().replace('\\', "/");
 
     let mut opts = DiffOptions::new();
-    opts.pathspec(&rel_str).disable_pathspec_match(true);
-    opts.context_lines(3);
+    opts.pathspec(&rel_str)
+        .map_err(map_git)?
+        .disable_pathspec_match(true);
+    opts.context_lines(3).update_index(false);
     if !staged {
         opts.show_untracked_content(true)
             .recurse_untracked_dirs(true);
@@ -364,10 +368,11 @@ pub fn list_branches(project_root: &Path) -> Result<Vec<GitBranchInfo>, AppError
     let branches = repo.branches(None).map_err(map_git)?;
     for item in branches {
         let (branch, branch_type) = item.map_err(map_git)?;
-        let name = branch.name().map_err(map_git)?.unwrap_or("").to_string();
-        if name.is_empty() {
-            continue;
-        }
+        // One unreadable (non-UTF-8) name must not hide the other branches.
+        let name = match branch.name() {
+            Ok(name) if !name.is_empty() => name.to_string(),
+            _ => continue,
+        };
         let is_remote = branch_type == BranchType::Remote;
         let is_current = !is_remote && current.as_deref() == Some(name.as_str());
         out.push(GitBranchInfo {
@@ -492,6 +497,25 @@ mod tests {
             .files
             .iter()
             .any(|f| f.path == "README.md" && f.unstaged));
+    }
+
+    #[test]
+    fn reading_status_and_diff_leaves_the_index_untouched() {
+        let (_dir, path) = init_repo();
+        let index = path.join(".git/index");
+        // Same content with a new timestamp makes the index entry stale.
+        let file = fs::File::options()
+            .write(true)
+            .open(path.join("README.md"))
+            .expect("open");
+        file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000))
+            .expect("touch");
+        let before = fs::read(&index).expect("read index");
+
+        status(&path).expect("status");
+        diff_file(&path, "README.md", false).expect("diff");
+
+        assert_eq!(fs::read(&index).expect("read index"), before);
     }
 
     #[test]

@@ -1,6 +1,6 @@
 [package]
 name = "terminus"
-version = "0.2.5"
+version = "0.2.6"
 description = "Multi-OS local terminal workspace"
 authors = ["Terminus"]
 edition = "2021"
@@ -23,7 +23,7 @@ rusqlite = { version = "0.44", features = ["bundled"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 parking_lot = "0.12"
 tauri-plugin-dialog = "2"
-git2 = "0.21"
+git2 = "0.22"
 fontdb = "0.23"
 ttf-parser = "0.25"
 tauri-plugin-updater = "2.14.1"

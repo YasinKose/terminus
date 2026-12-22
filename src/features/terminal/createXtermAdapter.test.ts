@@ -13,6 +13,8 @@ const xtermHarness = vi.hoisted(() => ({
     keyHandler: ((event: KeyboardEvent) => boolean) | null;
     selection: string;
     clearSelection: () => void;
+    unicode: { activeVersion: string };
+    clearTextureAtlas: () => void;
   }>,
   fitCalls: 0,
 }));
@@ -27,6 +29,8 @@ vi.mock("@xterm/xterm", () => ({
     clearSelection = vi.fn(() => {
       this.selection = "";
     });
+    unicode = { activeVersion: "6" };
+    clearTextureAtlas = vi.fn();
     parser = {
       registerOscHandler: vi.fn(() => ({ dispose: vi.fn() })),
     };
@@ -70,6 +74,8 @@ vi.mock("@xterm/addon-fit", () => ({
   },
 }));
 
+vi.mock("@xterm/addon-unicode11", () => ({ Unicode11Addon: class {} }));
+
 describe("createLiveXtermAdapter appearance", () => {
   beforeEach(() => {
     xtermHarness.terminals.length = 0;
@@ -85,7 +91,7 @@ describe("createLiveXtermAdapter appearance", () => {
       ...DEFAULT_APPEARANCE,
       presetId: "ocean",
       terminal: {
-        fontFamily: "menlo",
+        fontFamily: "Menlo",
         fontSize: 16,
         lineHeight: 1.4,
         cursorStyle: "bar",
@@ -113,6 +119,14 @@ describe("createLiveXtermAdapter appearance", () => {
       cursorBlink: false,
       minimumContrastRatio: 4.5,
     });
+  });
+
+  it("counts emoji as two cells", () => {
+    const adapter = createLiveXtermAdapter("terminal-1", {
+      enableWebgl: false,
+    });
+    adapter.open(document.createElement("div"));
+    expect(xtermHarness.terminals[0]?.unicode.activeVersion).toBe("11");
   });
 
   it("applies live presentation changes, refits, and requests PTY resize", () => {
@@ -178,8 +192,16 @@ describe("createLiveXtermAdapter appearance", () => {
     const fitCallsAfterOpen = xtermHarness.fitCalls;
 
     expect(load).toHaveBeenCalledWith(
-      expect.stringContaining("JetBrains Mono Variable"),
+      expect.stringMatching(/^400 .*JetBrains Mono Variable/),
+      expect.stringContaining("ğ"),
     );
+    expect(load).toHaveBeenCalledWith(
+      expect.stringMatching(/^600 .*JetBrains Mono Variable/),
+      expect.stringContaining("ğ"),
+    );
+    const term = xtermHarness.terminals[0];
+    const fontFamily = term?.options.fontFamily;
+    expect(term?.clearTextureAtlas).not.toHaveBeenCalled();
 
     finishLoading?.();
     await loaded;
@@ -187,6 +209,8 @@ describe("createLiveXtermAdapter appearance", () => {
       expect(xtermHarness.fitCalls).toBeGreaterThan(fitCallsAfterOpen);
     });
     expect(resizeRequested).toHaveBeenCalled();
+    expect(term?.clearTextureAtlas).toHaveBeenCalled();
+    expect(term?.options.fontFamily).toBe(fontFamily);
   });
 });
 

@@ -123,10 +123,10 @@
           "label": "Terminal font",
           "options": {
             "jetbrains-mono": "JetBrains Mono",
-            "system-mono": "System monospace",
-            "sf-mono": "SF Mono",
-            "menlo": "Menlo"
-          }
+            "system-mono": "System monospace"
+          },
+          "installed": "Installed on this computer",
+          "missing": "{{font}} is not installed. JetBrains Mono is shown instead."
         },
         "fontSize": "Font size",
         "lineHeight": "Line height",
@@ -601,6 +601,9 @@
     "loadTmux": "Could not load tmux sessions",
     "attachTmux": "Could not attach tmux session",
     "noActiveWorkspace": "No active workspace",
-    "workspaceNotFound": "Workspace not found"
+    "workspaceNotFound": "Workspace not found",
+    "loadTerminalFont": "Could not load the terminal font",
+    "terminalFontMissing": "The font is not installed on this computer.",
+    "listTerminalFonts": "Could not list installed fonts"
   }
 }

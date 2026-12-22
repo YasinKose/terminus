@@ -8,6 +8,17 @@ import i18n from "@/i18n";
 import { useAppearanceStore } from "@/features/appearance/appearanceStore";
 import { DEFAULT_APPEARANCE } from "@/features/appearance/presets";
 
+vi.mock("@/lib/tauri/fonts", () => ({
+  tauriFontsApi: {
+    listTerminalFonts: async () => ["Menlo", "MesloLGS NF"],
+    resolveTerminalFont: async (family: string) =>
+      family === "MesloLGS NF"
+        ? { family, source: "webView", faces: [] }
+        : null,
+    readTerminalFontFace: async () => new ArrayBuffer(0),
+  },
+}));
+
 describe("SettingsSheet confirmations", () => {
   beforeEach(async () => {
     await i18n.changeLanguage("en");
@@ -133,7 +144,7 @@ describe("SettingsSheet confirmations", () => {
     ).toBeVisible();
     expect(screen.getByRole("slider", { name: "Font size" })).toHaveValue("14");
     expect(screen.getByRole("slider", { name: "Line height" })).toHaveValue(
-      "1.25",
+      "1.1",
     );
     expect(
       screen.getByRole("radiogroup", { name: "Cursor style" }),
@@ -141,6 +152,46 @@ describe("SettingsSheet confirmations", () => {
     expect(
       screen.getByRole("switch", { name: "Blinking cursor" }),
     ).toBeChecked();
+  });
+
+  it("lists installed fonts and warns when the saved one is gone", async () => {
+    const api: SettingsApi = {
+      saveProfile: vi.fn(async (profile) => profile),
+      deleteProfile: vi.fn(async () => {}),
+      saveSetting: vi.fn(async () => {}),
+    };
+    useSettingsStore.getState().setApi(api);
+    useAppearanceStore.getState().setApi(api);
+    useAppearanceStore.getState().hydrateFromBootstrap({
+      appearance: {
+        presetId: "graphite",
+        terminal: { fontFamily: "Uninstalled Mono" },
+      },
+    });
+    const user = userEvent.setup();
+
+    render(<SettingsSheet />);
+    await user.click(screen.getByRole("button", { name: /appearance/i }));
+
+    const select = screen.getByRole("combobox", { name: "Terminal font" });
+    expect(select).toHaveValue("Uninstalled Mono");
+    expect(
+      await screen.findByText(/Uninstalled Mono is not installed/),
+    ).toBeVisible();
+
+    await screen.findByRole("option", { name: "MesloLGS NF" });
+    await user.selectOptions(select, "MesloLGS NF");
+    await waitFor(() => {
+      expect(api.saveSetting).toHaveBeenLastCalledWith(
+        "appearance",
+        expect.objectContaining({
+          terminal: expect.objectContaining({ fontFamily: "MesloLGS NF" }),
+        }),
+      );
+    });
+    await waitFor(() => {
+      expect(screen.queryByText(/is not installed/)).toBeNull();
+    });
   });
 
   it("persists live terminal font and cursor choices", async () => {

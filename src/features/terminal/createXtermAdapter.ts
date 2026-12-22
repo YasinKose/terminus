@@ -1,5 +1,6 @@
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
+import { Unicode11Addon } from "@xterm/addon-unicode11";
 import type { TerminalAdapter } from "@/features/terminal/runtime";
 import { isSupportedOscNotification, parseOsc7Cwd } from "./osc";
 import { resolveClipboardKeyAction } from "./clipboardKeys";
@@ -12,6 +13,9 @@ import {
   terminalPresentationFromAppearance,
   type TerminalPresentation,
 } from "@/features/appearance/presets";
+
+/** Covers both bundled font files; the browser loads each one on demand. */
+const FONT_LOAD_SAMPLE = "Aağış";
 
 export type XtermAdapterHooks = {
   onData?: (data: string) => void;
@@ -43,7 +47,7 @@ export function createLiveXtermAdapter(
 ): LiveXtermHandle {
   const scrollback = options.scrollback ?? 10000;
   const platform = options.platform ?? detectDesktopPlatform();
-  const wantWebgl = options.enableWebgl ?? import.meta.env.PROD;
+  const wantWebgl = options.enableWebgl ?? import.meta.env.MODE !== "test";
 
   let term: Terminal | null = null;
   let fitAddon: FitAddon | null = null;
@@ -75,6 +79,10 @@ export function createLiveXtermAdapter(
       });
       fitAddon = new FitAddon();
       term.loadAddon(fitAddon);
+      // xterm defaults to Unicode 6, where emoji are one cell wide and overlap
+      // the next character. Must be set before the first write.
+      term.loadAddon(new Unicode11Addon());
+      term.unicode.activeVersion = "11";
 
       const t = term;
       t.attachCustomKeyEventHandler((event) => {
@@ -153,12 +161,20 @@ export function createLiveXtermAdapter(
     const fonts = parentElement?.ownerDocument.fonts;
     if (!fonts) return;
     const request = ++fontLoadSequence;
-    void fonts
-      .load(
-        `${currentAppearance.fontWeight} ${currentAppearance.fontSize}px ${currentAppearance.fontFamily}`,
-      )
+    const { fontFamily, fontSize, fontWeight, fontWeightBold } =
+      currentAppearance;
+    void Promise.all(
+      [fontWeight, fontWeightBold].map((weight) =>
+        fonts.load(`${weight} ${fontSize}px ${fontFamily}`, FONT_LOAD_SAMPLE),
+      ),
+    )
       .then(() => {
-        if (disposed || request !== fontLoadSequence) return;
+        if (disposed || request !== fontLoadSequence || !term) return;
+        // Cells and cached glyphs may come from the fallback font. xterm only
+        // re-measures when the option value changes.
+        term.options.fontFamily = "monospace";
+        term.options.fontFamily = fontFamily;
+        term.clearTextureAtlas();
         fitAddon?.fit();
         requestResize();
       })

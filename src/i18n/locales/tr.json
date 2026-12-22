@@ -123,10 +123,10 @@
           "label": "Terminal fontu",
           "options": {
             "jetbrains-mono": "JetBrains Mono",
-            "system-mono": "Sistem eş aralıklı fontu",
-            "sf-mono": "SF Mono",
-            "menlo": "Menlo"
-          }
+            "system-mono": "Sistem eş aralıklı fontu"
+          },
+          "installed": "Bu bilgisayarda yüklü",
+          "missing": "{{font}} yüklü değil. Yerine JetBrains Mono gösteriliyor."
         },
         "fontSize": "Font boyutu",
         "lineHeight": "Satır yüksekliği",
@@ -601,6 +601,9 @@
     "loadTmux": "tmux oturumları yüklenemedi",
     "attachTmux": "tmux oturumuna bağlanılamadı",
     "noActiveWorkspace": "Etkin çalışma alanı yok",
-    "workspaceNotFound": "Çalışma alanı bulunamadı"
+    "workspaceNotFound": "Çalışma alanı bulunamadı",
+    "loadTerminalFont": "Terminal fontu yüklenemedi",
+    "terminalFontMissing": "Bu font bu bilgisayarda yüklü değil.",
+    "listTerminalFonts": "Yüklü fontlar listelenemedi"
   }
 }

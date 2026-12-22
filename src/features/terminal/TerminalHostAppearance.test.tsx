@@ -76,7 +76,7 @@ describe("TerminalHost initial appearance", () => {
         presetId: "ocean",
         terminal: {
           ...DEFAULT_APPEARANCE.terminal,
-          fontFamily: "menlo",
+          fontFamily: "Menlo",
           fontSize: 17,
         },
       },

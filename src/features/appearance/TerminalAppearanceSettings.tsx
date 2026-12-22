@@ -1,22 +1,23 @@
+import { useEffect, useState } from "react";
 import { TerminalSquare, Type } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { reportError } from "@/lib/errors";
+import { tauriFontsApi } from "@/lib/tauri/fonts";
 import { useAppearanceStore } from "./appearanceStore";
 import {
   TERMINAL_CURSOR_STYLES,
-  TERMINAL_FONT_STACKS,
   type TerminalCursorStyle,
-  type TerminalFontFamilyId,
 } from "./presets";
+import {
+  BUNDLED_TERMINAL_FONT,
+  SYSTEM_TERMINAL_FONT,
+  isBuiltInTerminalFont,
+  terminalFontStack,
+} from "./terminalFonts";
 
-const FONT_FAMILY_ORDER: TerminalFontFamilyId[] = [
-  "jetbrains-mono",
-  "system-mono",
-  "sf-mono",
-  "menlo",
-];
+const BUILT_IN_FONTS = [BUNDLED_TERMINAL_FONT, SYSTEM_TERMINAL_FONT];
 
 function CursorGlyph({ style }: { style: TerminalCursorStyle }) {
   if (style === "bar") {
@@ -46,6 +47,8 @@ function CursorGlyph({ style }: { style: TerminalCursorStyle }) {
 export function TerminalAppearanceSettings() {
   const { t } = useTranslation();
   const terminal = useAppearanceStore((state) => state.appearance.terminal);
+  const fontMissing = useAppearanceStore((state) => state.terminalFontMissing);
+  const [installedFonts, setInstalledFonts] = useState<string[]>([]);
   const setTerminalFontFamily = useAppearanceStore(
     (state) => state.setTerminalFontFamily,
   );
@@ -61,6 +64,28 @@ export function TerminalAppearanceSettings() {
   const setTerminalCursorBlink = useAppearanceStore(
     (state) => state.setTerminalCursorBlink,
   );
+
+  useEffect(() => {
+    let cancelled = false;
+    tauriFontsApi
+      .listTerminalFonts()
+      .then((fonts) => {
+        if (!cancelled) setInstalledFonts(fonts);
+      })
+      .catch((error) => {
+        if (!cancelled) reportError(t("errors.listTerminalFonts"), error);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [t]);
+
+  // Keep the saved font selectable while the list loads or if it is missing.
+  const fontOptions =
+    isBuiltInTerminalFont(terminal.fontFamily) ||
+    installedFonts.includes(terminal.fontFamily)
+      ? installedFonts
+      : [terminal.fontFamily, ...installedFonts];
 
   const runUpdate = (operation: Promise<void>): void => {
     void operation.catch((error) => {
@@ -106,7 +131,7 @@ export function TerminalAppearanceSettings() {
           className="min-h-24 px-4 py-3"
           style={{
             color: "var(--terminal-foreground)",
-            fontFamily: TERMINAL_FONT_STACKS[terminal.fontFamily],
+            fontFamily: terminalFontStack(terminal.fontFamily),
             fontSize: `${terminal.fontSize}px`,
             lineHeight: terminal.lineHeight,
           }}
@@ -146,20 +171,36 @@ export function TerminalAppearanceSettings() {
             className="h-11 w-full rounded-lg border border-input bg-surface-raised px-3 text-xs text-foreground outline-none transition-[background-color,border-color,box-shadow] duration-150 focus-visible:border-ring focus-visible:bg-surface focus-visible:shadow-field-focus"
             onChange={(event) => {
               runUpdate(
-                setTerminalFontFamily(
-                  event.target.value as TerminalFontFamilyId,
-                ),
+                setTerminalFontFamily(event.target.value),
               );
             }}
           >
-            {FONT_FAMILY_ORDER.map((fontFamily) => (
+            {BUILT_IN_FONTS.map((fontFamily) => (
               <option key={fontFamily} value={fontFamily}>
                 {t(
                   `settings.appearance.terminal.fontFamily.options.${fontFamily}`,
                 )}
               </option>
             ))}
+            {fontOptions.length > 0 ? (
+              <optgroup
+                label={t("settings.appearance.terminal.fontFamily.installed")}
+              >
+                {fontOptions.map((fontFamily) => (
+                  <option key={fontFamily} value={fontFamily}>
+                    {fontFamily}
+                  </option>
+                ))}
+              </optgroup>
+            ) : null}
           </select>
+          {fontMissing ? (
+            <p role="status" className="text-[11px] leading-4 text-destructive">
+              {t("settings.appearance.terminal.fontFamily.missing", {
+                font: terminal.fontFamily,
+              })}
+            </p>
+          ) : null}
         </div>
 
         <div className="space-y-2">

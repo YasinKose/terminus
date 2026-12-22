@@ -1,3 +1,9 @@
+import {
+  BUNDLED_TERMINAL_FONT,
+  parseTerminalFontFamily,
+  terminalFontStack,
+} from "./terminalFonts";
+
 export type PresetId =
   | "graphite"
   | "ocean"
@@ -56,50 +62,22 @@ export type AppearancePreset = {
   xterm: XtermThemeTokens;
 };
 
-export type TerminalFontFamilyId =
-  | "jetbrains-mono"
-  | "system-mono"
-  | "sf-mono"
-  | "menlo";
-
 export type TerminalCursorStyle = "block" | "bar" | "underline";
 
 export type TerminalAppearanceSettings = {
-  fontFamily: TerminalFontFamilyId;
+  /** Built-in font id or installed family name. */
+  fontFamily: string;
   fontSize: number;
   lineHeight: number;
   cursorStyle: TerminalCursorStyle;
   cursorBlink: boolean;
 };
 
-export const TERMINAL_FONT_FAMILY_IDS = [
-  "jetbrains-mono",
-  "system-mono",
-  "sf-mono",
-  "menlo",
-] as const satisfies ReadonlyArray<TerminalFontFamilyId>;
-
 export const TERMINAL_CURSOR_STYLES = [
   "block",
   "bar",
   "underline",
 ] as const satisfies ReadonlyArray<TerminalCursorStyle>;
-
-// Nerd Font glyphs (prompt themes, eza/lsd icons) live in the Private Use Area,
-// which the primary fonts lack; the browser falls back per glyph to these.
-const NERD_FONT_FALLBACK =
-  '"Symbols Nerd Font Mono", "MesloLGS NF", "MesloLGS Nerd Font", "MesloLGM Nerd Font", "JetBrainsMono Nerd Font"';
-const PORTABLE_MONO_FALLBACK =
-  `Consolas, "Liberation Mono", "Courier New", ${NERD_FONT_FALLBACK}, monospace`;
-const SYSTEM_MONO_STACK =
-  `ui-monospace, SFMono-Regular, Menlo, Monaco, ${PORTABLE_MONO_FALLBACK}`;
-
-export const TERMINAL_FONT_STACKS: Record<TerminalFontFamilyId, string> = {
-  "jetbrains-mono": `"JetBrains Mono Variable", "JetBrains Mono", ${SYSTEM_MONO_STACK}`,
-  "system-mono": SYSTEM_MONO_STACK,
-  "sf-mono": `"SF Mono", SFMono-Regular, Menlo, Monaco, ${PORTABLE_MONO_FALLBACK}`,
-  menlo: `Menlo, Monaco, ${PORTABLE_MONO_FALLBACK}`,
-};
 
 export type AppearanceSettings = {
   presetId: PresetId;
@@ -168,9 +146,9 @@ export const XTERM_THEME_KEYS = [
 ] as const;
 
 export const DEFAULT_TERMINAL_APPEARANCE: TerminalAppearanceSettings = {
-  fontFamily: "jetbrains-mono",
+  fontFamily: BUNDLED_TERMINAL_FONT,
   fontSize: 14,
-  lineHeight: 1.25,
+  lineHeight: 1.1,
   cursorStyle: "block",
   cursorBlink: true,
 };
@@ -502,11 +480,9 @@ function parseTerminalAppearanceSettings(
     return { ...DEFAULT_TERMINAL_APPEARANCE };
   }
   const terminal = raw as Record<string, unknown>;
-  const fontFamily = (TERMINAL_FONT_FAMILY_IDS as readonly unknown[]).includes(
-    terminal.fontFamily,
-  )
-    ? (terminal.fontFamily as TerminalFontFamilyId)
-    : DEFAULT_TERMINAL_APPEARANCE.fontFamily;
+  const fontFamily =
+    parseTerminalFontFamily(terminal.fontFamily) ??
+    DEFAULT_TERMINAL_APPEARANCE.fontFamily;
   const fontSize =
     typeof terminal.fontSize === "number" && Number.isFinite(terminal.fontSize)
       ? Math.round(clamp(terminal.fontSize, 12, 20))
@@ -619,7 +595,7 @@ export function applyAppearanceToDocument(
   }
   root.style.setProperty(
     "--terminal-font-family",
-    TERMINAL_FONT_STACKS[settings.terminal.fontFamily],
+    terminalFontStack(settings.terminal.fontFamily),
   );
   root.style.setProperty(
     "--terminal-font-size",
@@ -647,7 +623,7 @@ export function terminalPresentationFromAppearance(
 ): TerminalPresentation {
   return {
     theme: xtermThemeFromPreset(appearance.presetId),
-    fontFamily: TERMINAL_FONT_STACKS[appearance.terminal.fontFamily],
+    fontFamily: terminalFontStack(appearance.terminal.fontFamily),
     fontSize: appearance.terminal.fontSize,
     lineHeight: appearance.terminal.lineHeight,
     fontWeight: 400,

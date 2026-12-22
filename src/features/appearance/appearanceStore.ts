@@ -11,12 +11,13 @@ import {
   type AppearanceSettings,
   type PresetId,
   type TerminalCursorStyle,
-  type TerminalFontFamilyId,
   terminalPresentationFromAppearance,
 } from "./presets";
 import {
   getDefaultTerminalRuntimeRegistryIfInitialized,
 } from "@/features/terminal/runtime/TerminalRuntimeRegistry";
+import { tauriFontsApi, type FontsApi } from "@/lib/tauri/fonts";
+import { isBuiltInTerminalFont, loadTerminalFont } from "./terminalFonts";
 import { reportError } from "@/lib/errors";
 import i18n from "@/i18n";
 
@@ -52,13 +53,16 @@ function notifyAppearance(appearance: AppearanceSettings): void {
 
 export interface AppearanceStoreState {
   appearance: AppearanceSettings;
+  /** The saved font is not installed, so the bundled font is shown. */
+  terminalFontMissing: boolean;
   setApi: (api: SettingsApi) => void;
+  setFontsApi: (api: FontsApi) => void;
   hydrateFromBootstrap: (settings: Record<string, unknown>) => void;
   setPreset: (id: PresetId) => Promise<void>;
   setPaneBorderWidth: (width: number) => Promise<void>;
   setPaneRadius: (radius: number) => Promise<void>;
   setActivePaneHighlight: (on: boolean) => Promise<void>;
-  setTerminalFontFamily: (fontFamily: TerminalFontFamilyId) => Promise<void>;
+  setTerminalFontFamily: (fontFamily: string) => Promise<void>;
   setTerminalFontSize: (fontSize: number) => Promise<void>;
   setTerminalLineHeight: (lineHeight: number) => Promise<void>;
   setTerminalCursorStyle: (cursorStyle: TerminalCursorStyle) => Promise<void>;
@@ -67,6 +71,24 @@ export interface AppearanceStoreState {
 }
 
 let api: SettingsApi = tauriSettingsApi;
+let fontsApi: FontsApi = tauriFontsApi;
+
+/** Terminals open with a fallback font first; redraw once the font is ready. */
+async function loadSavedFont(
+  get: () => AppearanceStoreState,
+  set: (partial: Partial<AppearanceStoreState>) => void,
+): Promise<void> {
+  const { fontFamily } = get().appearance.terminal;
+  if (isBuiltInTerminalFont(fontFamily)) return;
+  try {
+    const loaded = await loadTerminalFont(fontFamily, fontsApi);
+    if (get().appearance.terminal.fontFamily !== fontFamily) return;
+    set({ terminalFontMissing: !loaded });
+    if (loaded) notifyAppearance(get().appearance);
+  } catch (error) {
+    reportError(i18n.t("errors.loadTerminalFont"), error);
+  }
+}
 
 async function persist(
   next: AppearanceSettings,
@@ -102,8 +124,14 @@ export const useAppearanceStore = create<AppearanceStoreState>((set, get) => ({
     terminal: { ...DEFAULT_APPEARANCE.terminal },
   },
 
+  terminalFontMissing: false,
+
   setApi: (next) => {
     api = next;
+  },
+
+  setFontsApi: (next) => {
+    fontsApi = next;
   },
 
   hydrateFromBootstrap: (settings) => {
@@ -112,9 +140,10 @@ export const useAppearanceStore = create<AppearanceStoreState>((set, get) => ({
       ...DEFAULT_APPEARANCE,
       terminal: { ...DEFAULT_APPEARANCE.terminal },
     };
-    set({ appearance });
+    set({ appearance, terminalFontMissing: false });
     applyAppearanceToDocument(appearance);
     notifyAppearance(appearance);
+    void loadSavedFont(get, set);
   },
 
   applyToDocument: () => {
@@ -155,7 +184,11 @@ export const useAppearanceStore = create<AppearanceStoreState>((set, get) => ({
   },
 
   setTerminalFontFamily: async (fontFamily) => {
+    if (!(await loadTerminalFont(fontFamily, fontsApi))) {
+      throw new Error(i18n.t("errors.terminalFontMissing"));
+    }
     await persistTerminal({ fontFamily }, get, set);
+    set({ terminalFontMissing: false });
   },
 
   setTerminalFontSize: async (fontSize) => {

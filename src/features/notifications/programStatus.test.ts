@@ -16,11 +16,13 @@ describe("parseProgramStatus", () => {
       id: "",
       state: "blocked",
       detail: "permission:dHJ1c3QgdGhpcyBmb2xkZXI=",
+      message: "trust this folder",
     });
     expect(parseProgramStatus("state=done:app=claude-code")).toEqual({
       id: "",
       state: "done",
       detail: ":",
+      message: null,
     });
   });
 
@@ -129,5 +131,42 @@ describe("createProgramStatus", () => {
     for (let n = 0; n < 300; n += 1) status.report(`state=working:id=w${n}`);
     expect(status.size()).toBe(256);
     expect(status.report("state=idle")).toBeNull();
+  });
+});
+
+describe("program activity", () => {
+  const encode = (text: string) =>
+    btoa(String.fromCharCode(...new TextEncoder().encode(text)));
+
+  it("prefers a question over other work and forgets it once answered", () => {
+    const status = createProgramStatus();
+    status.report("state=working:id=a");
+    expect(status.activity()).toEqual({ state: "working", message: null });
+    status.report(`state=blocked:id=b:msg=${encode("Dosya silinsin mi?")}`);
+    status.markSeen();
+    expect(status.activity()).toEqual({
+      state: "blocked",
+      message: "Dosya silinsin mi?",
+    });
+    status.report("state=working:id=b");
+    expect(status.activity()?.state).toBe("working");
+    status.report("state=done:id=a");
+    status.report("state=done:id=b");
+    expect(status.activity()).toBeNull();
+  });
+
+  it("shortens a message and drops marks that reorder text", () => {
+    const status = createProgramStatus();
+    status.report(`state=blocked:msg=${encode("\u202Eabc" + "x".repeat(400))}`);
+    const message = status.activity()?.message;
+    expect(message).toHaveLength(200);
+    expect(message).toMatch(/^abc/);
+  });
+
+  it("ends with the program", () => {
+    const status = createProgramStatus();
+    status.report("state=working");
+    status.programEnded();
+    expect(status.activity()).toBeNull();
   });
 });

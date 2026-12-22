@@ -256,6 +256,21 @@ describe("seeing a pane", () => {
     expect(waiting()).toEqual({ b: "finished" });
   });
 
+  it("does not answer a question", () => {
+    report("b", "state=blocked");
+    markPaneSeen("b");
+    expect(waiting()).toEqual({ b: "blocked" });
+    report("b", "state=working");
+    expect(waiting()).toEqual({});
+    expect(useAttentionStore.getState().programs.b?.state).toBe("working");
+  });
+
+  it("shows a question of the selected pane without notifying", () => {
+    report("a", "state=blocked");
+    expect(waiting()).toEqual({ a: "blocked" });
+    expect(notify).not.toHaveBeenCalled();
+  });
+
   it("is immediate when the user clicks into it", () => {
     signalAttention("b", "finished");
     markPaneSeen("b");

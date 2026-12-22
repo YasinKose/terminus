@@ -18,14 +18,24 @@ describe("terminal title priority", () => {
     expect(useTerminalStore.getState().sessions.s1?.title).toBe("Terminal");
   });
 
-  it("keeps a recognized foreground process above its OSC title", () => {
+  it("adds what an agent works on to its name", () => {
     useTerminalStore.getState().setForegroundProcessTitle("s1", "Claude Code");
     useTerminalStore.getState().setTitle("s1", "api-server");
 
-    expect(useTerminalStore.getState().sessions.s1?.title).toBe("Claude Code");
+    expect(useTerminalStore.getState().sessions.s1?.title).toBe(
+      "Claude · api-server",
+    );
 
     useTerminalStore.getState().setForegroundProcessTitle("s1", null);
     expect(useTerminalStore.getState().sessions.s1?.title).toBe("api-server");
+  });
+
+  it("ignores the moving mark before an agent's title", () => {
+    useTerminalStore.getState().setForegroundProcessTitle("s1", "Claude Code");
+    useTerminalStore.getState().setTitle("s1", "⠂ Refunds");
+    const before = useTerminalStore.getState().sessions;
+    useTerminalStore.getState().setTitle("s1", "⠐ Refunds");
+    expect(useTerminalStore.getState().sessions).toBe(before);
   });
 
   it("keeps a locked user title above automatic title sources", () => {

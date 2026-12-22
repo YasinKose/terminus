@@ -90,10 +90,14 @@ function createLiveSession(
     });
   });
 
-  const exited = (code: number | null) => {
-    store.markExited(sessionId, code);
+  const programEnded = () => {
     // Reports in the last output are parsed after this event arrives.
     runtime.write("", () => reportProgramStatus(sessionId, { type: "prompt" }));
+  };
+
+  const exited = (code: number | null) => {
+    store.markExited(sessionId, code);
+    programEnded();
     tracker.markExited();
     projector.flush();
   };
@@ -118,6 +122,9 @@ function createLiveSession(
         break;
       case "foregroundProcess":
         store.setForegroundProcessTitle(sessionId, event.data.title);
+        // Not every shell marks its prompt, so a program that was killed
+        // would otherwise seem to wait forever.
+        if (event.data.title === null) programEnded();
         break;
       case "exited":
         exited(event.data.code);

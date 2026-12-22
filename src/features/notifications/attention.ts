@@ -16,6 +16,7 @@ import {
   createProgramStatus,
   type AttentionReason,
   type AttentionSignal,
+  type ProgramActivity,
   type ProgramStatus,
   type ProgramStatusEvent,
 } from "./programStatus";
@@ -26,12 +27,15 @@ import {
  */
 type AttentionStoreState = {
   waiting: Record<string, AttentionReason>;
+  /** What the program in a terminal reports to be doing. */
+  programs: Record<string, ProgramActivity>;
   /** Whether Terminus is the app the user works in. */
   windowActive: boolean;
 };
 
 export const useAttentionStore = create<AttentionStoreState>(() => ({
   waiting: {},
+  programs: {},
   windowActive: true,
 }));
 
@@ -70,9 +74,33 @@ function clearWaiting(sessionId: string): void {
   });
 }
 
+/** A question stays open until it is answered, even after it was seen. */
+function isBlocked(sessionId: string): boolean {
+  return programs.get(sessionId)?.activity()?.state === "blocked";
+}
+
 export function markPaneSeen(sessionId: string): void {
   programs.get(sessionId)?.markSeen();
-  clearWaiting(sessionId);
+  if (!isBlocked(sessionId)) clearWaiting(sessionId);
+}
+
+function setActivity(
+  sessionId: string,
+  activity: ProgramActivity | null,
+): void {
+  useAttentionStore.setState((state) => {
+    const current = state.programs[sessionId];
+    if (
+      current?.state === activity?.state &&
+      current?.message === activity?.message
+    ) {
+      return state;
+    }
+    const { [sessionId]: _previous, ...others } = state.programs;
+    return {
+      programs: activity ? { ...others, [sessionId]: activity } : others,
+    };
+  });
 }
 
 /** Output of a terminal can still be parsed after it was closed. */
@@ -167,19 +195,21 @@ export function reportProgramStatus(
   if (event.type === "report") signal = program.report(event.payload);
   else if (event.type === "prompt") signal = program.programEnded();
   else signal = program.reset();
-  if (!signal) return;
   const watched = getWatchedPane() === sessionId;
-  if (watched) program.markSeen();
-  else if (signal.waiting) markWaiting(sessionId, signal.waiting);
+  if (signal && watched) program.markSeen();
+  setActivity(sessionId, program.activity());
+  const reason = isBlocked(sessionId) ? "blocked" : program.unseen();
+  if (reason) markWaiting(sessionId, reason);
   else if (useAttentionStore.getState().waiting[sessionId] !== "notice") {
     clearWaiting(sessionId);
   }
-  if (signal.news) notify(sessionId, signal.news, watched);
+  if (signal?.news) notify(sessionId, signal.news, watched);
 }
 
 /** The terminal was closed or gets a fresh shell. */
 export function forgetTerminal(sessionId: string): void {
   programs.delete(sessionId);
+  setActivity(sessionId, null);
   for (const key of [...lastSent.keys()]) {
     if (key.endsWith(`:${sessionId}`)) lastSent.delete(key);
   }
@@ -190,5 +220,5 @@ export function resetAttentionForTests(): void {
   programs.clear();
   lastSent.clear();
   api = tauriNotificationsApi;
-  useAttentionStore.setState({ waiting: {}, windowActive: true });
+  useAttentionStore.setState({ waiting: {}, programs: {}, windowActive: true });
 }

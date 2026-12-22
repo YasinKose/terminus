@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type { ErrorPayload } from "@/lib/tauri/commands";
 import type { ActivityLevel, TerminalActivitySnapshot } from "./activity";
+import { agentTitle, stripTitleDecoration } from "./agentTitle";
 
 export type TerminalSessionStatus =
   | "starting"
@@ -89,11 +90,9 @@ function automaticTitle(
     "fallbackTitle" | "oscTitle" | "foregroundProcessTitle"
   >,
 ): string {
-  return (
-    session.foregroundProcessTitle ??
-    session.oscTitle ??
-    session.fallbackTitle
-  );
+  return session.foregroundProcessTitle
+    ? agentTitle(session.foregroundProcessTitle, session.oscTitle)
+    : (session.oscTitle ?? session.fallbackTitle);
 }
 
 export const useTerminalStore = create<TerminalStoreState>((set, get) => ({
@@ -205,6 +204,15 @@ export const useTerminalStore = create<TerminalStoreState>((set, get) => ({
       if (!cur) return s;
       if (cur.titleLocked && !options?.force) return s;
       if (cur.title === title && cur.oscTitle === title) return s;
+      // Agents change the mark before their title several times a second.
+      if (
+        !options?.force &&
+        cur.foregroundProcessTitle &&
+        cur.oscTitle !== null &&
+        stripTitleDecoration(cur.oscTitle) === stripTitleDecoration(title)
+      ) {
+        return s;
+      }
       const next = { ...cur, oscTitle: title };
       return {
         sessions: {

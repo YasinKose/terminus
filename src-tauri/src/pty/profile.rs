@@ -11,6 +11,7 @@ pub struct LoginEnvironment {
 
 impl LoginEnvironment {
     pub fn from_map(mut vars: HashMap<String, String>) -> Self {
+        vars.retain(|key, _| !identifies_another_terminal(key));
         apply_term_defaults(&mut vars);
         Self { vars }
     }
@@ -41,6 +42,26 @@ pub struct ResolveProfileInput<'a> {
     pub project_root: &'a Path,
     pub login_env: &'a LoginEnvironment,
     pub shell_override: Option<String>,
+}
+
+/// Whether a variable tells programs which terminal they run in. Terminus gets
+/// these when it is started from another terminal; passed on, programs would use
+/// that terminal's features, such as its notifications.
+pub(crate) fn identifies_another_terminal(key: &str) -> bool {
+    const NAMES: [&str; 10] = [
+        "TERM_PROGRAM",
+        "TERM_PROGRAM_VERSION",
+        "TERM_SESSION_ID",
+        "TERM_FEATURES",
+        "LC_TERMINAL",
+        "LC_TERMINAL_VERSION",
+        "VTE_VERSION",
+        "WT_SESSION",
+        "TMUX",
+        "TMUX_PANE",
+    ];
+    const PREFIXES: [&str; 5] = ["ITERM_", "KITTY_", "GHOSTTY_", "WEZTERM_", "ALACRITTY_"];
+    NAMES.contains(&key) || PREFIXES.iter().any(|prefix| key.starts_with(prefix))
 }
 
 pub fn capture_login_environment() -> LoginEnvironment {

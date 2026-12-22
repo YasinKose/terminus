@@ -258,3 +258,22 @@ fn login_environment_does_not_overwrite_existing_term() {
     assert_eq!(env.get("TERM"), Some("xterm"));
     assert_eq!(env.get("COLORTERM"), Some("24bit"));
 }
+
+#[test]
+fn login_environment_drops_the_identity_of_another_terminal() {
+    let map = [
+        "TERM_PROGRAM",
+        "ITERM_SESSION_ID",
+        "LC_TERMINAL",
+        "TMUX",
+        "TMUX_BIN",
+        "LC_ALL",
+    ]
+    .map(|key| (key.to_string(), "x".to_string()));
+    let env = LoginEnvironment::from_map(HashMap::from(map));
+    for key in ["TERM_PROGRAM", "ITERM_SESSION_ID", "LC_TERMINAL", "TMUX"] {
+        assert_eq!(env.get(key), None, "{key}");
+    }
+    assert_eq!(env.get("TMUX_BIN"), Some("x"));
+    assert_eq!(env.get("LC_ALL"), Some("x"));
+}

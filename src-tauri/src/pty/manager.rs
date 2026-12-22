@@ -5,7 +5,7 @@ use std::sync::Arc;
 use parking_lot::Mutex;
 use portable_pty::{native_pty_system, CommandBuilder, PtySize};
 
-use super::profile::ResolvedProfile;
+use super::profile::{identifies_another_terminal, ResolvedProfile};
 use super::session::{EventSink, PtySession, SessionInfo};
 use crate::AppError;
 
@@ -56,6 +56,12 @@ impl SessionManager {
             cmd.arg(arg);
         }
         cmd.cwd(&request.profile.cwd);
+        // The builder starts from the environment of Terminus itself.
+        for (key, _) in std::env::vars_os() {
+            if key.to_str().is_some_and(identifies_another_terminal) {
+                cmd.env_remove(key);
+            }
+        }
         for (key, value) in &request.profile.env {
             cmd.env(key, value);
         }

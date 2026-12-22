@@ -15,9 +15,18 @@ function isShellTitle(title: string, program: string): boolean {
   );
 }
 
+/** What an agent says it works on, if it says so. */
+export function agentTopic(
+  program: string,
+  title: string | null,
+): string | null {
+  const topic = stripTitleDecoration(title ?? "");
+  const isName = topic.toLowerCase() === program.toLowerCase();
+  return !topic || isName || isShellTitle(topic, program) ? null : topic;
+}
+
 /** "Claude · Refund flow", so several agents can be told apart. */
 export function agentTitle(program: string, title: string | null): string {
-  const topic = stripTitleDecoration(title ?? "");
-  if (!topic || isShellTitle(topic, program)) return program;
-  return `${SHORT_NAMES[program] ?? program} · ${topic}`;
+  const topic = agentTopic(program, title);
+  return topic ? `${SHORT_NAMES[program] ?? program} · ${topic}` : program;
 }

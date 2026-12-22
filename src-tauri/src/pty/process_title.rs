@@ -18,7 +18,7 @@ pub fn recognized_process_title(process_name: &str) -> Option<&'static str> {
 }
 
 #[cfg(target_os = "macos")]
-pub(super) fn process_name(process_id: i32) -> Option<String> {
+pub(crate) fn process_name(process_id: i32) -> Option<String> {
     let mut buffer = [0u8; 1024];
     // SAFETY: proc_name writes at most buffer.len() bytes to the valid buffer
     // for the process ID returned by tcgetpgrp.
@@ -33,7 +33,7 @@ pub(super) fn process_name(process_id: i32) -> Option<String> {
 }
 
 #[cfg(target_os = "linux")]
-pub(super) fn process_name(process_id: i32) -> Option<String> {
+pub(crate) fn process_name(process_id: i32) -> Option<String> {
     std::fs::read_to_string(format!("/proc/{process_id}/comm"))
         .ok()
         .map(|name| name.trim().to_owned())
@@ -41,6 +41,6 @@ pub(super) fn process_name(process_id: i32) -> Option<String> {
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-pub(super) fn process_name(_process_id: i32) -> Option<String> {
+pub(crate) fn process_name(_process_id: i32) -> Option<String> {
     None
 }

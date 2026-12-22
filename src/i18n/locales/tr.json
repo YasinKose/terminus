@@ -715,5 +715,17 @@
     "waiting": {
       "empty": "Sizi bekleyen oturum yok."
     }
+  },
+  "claude": {
+    "untitled": "Adsız oturum",
+    "resume": {
+      "session": "Claude oturumu:",
+      "continue": "Kaldığı yerden devam et",
+      "dismiss": "Kapat",
+      "running": "Bu oturum başka bir terminalde açık. Önce orada kapatın.",
+      "busy": "Önce burada çalışan programı bitirin.",
+      "missing": "Claude bu oturumu artık bulamıyor.",
+      "failed": "Claude oturumuna devam edilemedi"
+    }
   }
 }

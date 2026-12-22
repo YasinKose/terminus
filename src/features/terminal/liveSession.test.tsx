@@ -1,6 +1,7 @@
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PtyApi, PtyEventHandler, SessionLifecycle } from "@/lib/tauri/pty";
+import { findLiveSession } from "./liveSession";
 import { TerminalRuntimeRegistry } from "./runtime";
 import { WEBGL_RELEASE_MS } from "./runtime/TerminalRuntime";
 import { TerminalPane } from "./TerminalPane";
@@ -165,5 +166,23 @@ describe("a terminal without a panel", () => {
     expect(t.detachWebgl).toHaveBeenCalledTimes(1);
     t.show();
     expect(t.attachWebgl).toHaveBeenCalledTimes(2);
+  });
+
+  it("knows when the shell has finished its first output", async () => {
+    const t = setup();
+    t.show();
+    await waitFor(() => expect(session()?.status).toBe("running"));
+    const live = findLiveSession(t.registry.get("t1"));
+    const quiet = vi.fn();
+    void live?.whenQuiet().then(quiet);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(quiet).not.toHaveBeenCalled();
+    t.emit(output);
+    await vi.advanceTimersByTimeAsync(200);
+    t.emit(output);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(quiet).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(250);
+    expect(quiet).toHaveBeenCalledOnce();
   });
 });

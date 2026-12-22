@@ -9,6 +9,7 @@ mod session;
 pub use events::PtyEvent;
 pub use manager::{OpenSessionRequest, SessionManager};
 pub use output::MAX_UNACKED_BYTES;
+pub(crate) use process_title::process_name;
 pub use process_title::recognized_process_title;
 pub use profile::{
     capture_login_environment, resolve_profile, LoginEnvironment, ResolveProfileInput,

@@ -1,4 +1,5 @@
 mod app_error;
+mod claude;
 mod commands;
 mod fonts;
 pub mod git;
@@ -104,6 +105,9 @@ pub fn run() {
             commands::tasks_save_board,
             commands::tmux_detect,
             commands::tmux_list_sessions,
+            commands::claude_list_sessions,
+            commands::claude_resume,
+            commands::claude_session_of,
             commands::open_web_url,
             commands::notify_terminal,
             commands::update_check,

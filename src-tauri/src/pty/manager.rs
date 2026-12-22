@@ -137,6 +137,16 @@ impl SessionManager {
         Ok(self.get_session(session_id)?.current_dir())
     }
 
+    /// The process group that has the terminal now.
+    pub fn foreground_process(&self, session_id: &str) -> Result<Option<i32>, AppError> {
+        Ok(self.get_session(session_id)?.foreground_process_group())
+    }
+
+    /// Whether the shell itself, not a program it started, has the terminal.
+    pub fn shell_in_front(&self, session_id: &str) -> Result<bool, AppError> {
+        Ok(self.get_session(session_id)?.shell_in_front())
+    }
+
     pub fn session_info(&self, session_id: &str) -> Option<SessionInfo> {
         self.sessions
             .lock()

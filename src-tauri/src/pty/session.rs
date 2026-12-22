@@ -411,7 +411,14 @@ impl PtySession {
         super::process_cwd::process_cwd(process_id)
     }
 
-    fn foreground_process_group(&self) -> Option<i32> {
+    pub(super) fn shell_in_front(&self) -> bool {
+        let shell = self
+            .child_process_id
+            .and_then(|process_id| i32::try_from(process_id).ok());
+        shell.is_some() && self.foreground_process_group() == shell
+    }
+
+    pub(super) fn foreground_process_group(&self) -> Option<i32> {
         #[cfg(unix)]
         {
             return self

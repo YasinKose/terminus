@@ -33,7 +33,13 @@ export type LiveSession = {
   setFocused: (focused: boolean) => void;
   resize: (size: { cols: number; rows: number }) => void;
   write: (data: string) => Promise<void>;
+  /** Resolves when the output has paused, as it does at a prompt. */
+  whenQuiet: () => Promise<void>;
 };
+
+const QUIET_MS = 300;
+const MAX_QUIET_WAIT_MS = 4000;
+const QUIET_CHECK_MS = 100;
 
 const liveSessions = new WeakMap<TerminalRuntimeHandle, LiveSession>();
 
@@ -50,6 +56,12 @@ export function getLiveSession(
   return live;
 }
 
+export function findLiveSession(
+  runtime: TerminalRuntimeHandle | null | undefined,
+): LiveSession | null {
+  return (runtime && liveSessions.get(runtime)) ?? null;
+}
+
 function createLiveSession(
   runtime: TerminalRuntimeHandle,
   pty: PtyApi,
@@ -59,6 +71,7 @@ function createLiveSession(
   const store = useTerminalStore.getState();
   let size = initialSize;
   let opened = false;
+  let lastOutputAt: number | null = null;
 
   const tracker = createActivityTracker();
   const projector = createThrottledProjector<TerminalActivitySnapshot>((snap) =>
@@ -118,6 +131,7 @@ function createLiveSession(
         runtime.write(event.data.data, () => {
           outputParsed(event.data.seq, event.data.data.length);
         });
+        lastOutputAt = Date.now();
         tracker.noteOutput();
         break;
       case "foregroundProcess":
@@ -140,6 +154,7 @@ function createLiveSession(
     options: LaunchOptions,
   ): Promise<void> => {
     opened = true;
+    lastOutputAt = null;
     store.markStarting(sessionId);
     let state: PtySessionState;
     try {
@@ -195,5 +210,16 @@ function createLiveSession(
       void pty.resizePty(sessionId, next.rows, next.cols);
     },
     write: (data) => pty.writePty(sessionId, data),
+    whenQuiet: () =>
+      new Promise((resolve) => {
+        const deadline = Date.now() + MAX_QUIET_WAIT_MS;
+        const check = () => {
+          const now = Date.now();
+          const quiet = lastOutputAt !== null && now - lastOutputAt >= QUIET_MS;
+          if (quiet || now >= deadline) resolve();
+          else setTimeout(check, QUIET_CHECK_MS);
+        };
+        check();
+      }),
   };
 }

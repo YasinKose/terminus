@@ -16,6 +16,7 @@ export type SessionMemory = {
   title?: string;
   /** The Claude session that ran in it. */
   claude?: string;
+  claudeTitle?: string;
   /** Imported: continue that session as soon as the terminal is first shown. */
   autoResume?: boolean;
 };
@@ -46,12 +47,15 @@ export function setSessionMemoryApi(
 
 function parseEntry(raw: unknown): SessionMemory | null {
   if (typeof raw !== "object" || raw === null) return null;
-  const { title, claude, autoResume } = raw as Record<string, unknown>;
+  const { title, claude, claudeTitle, autoResume } = raw as Record<string, unknown>;
   const entry: SessionMemory = {
     ...(typeof title === "string" && title
       ? { title: title.slice(0, MAX_TITLE_LENGTH) }
       : {}),
     ...(isClaudeSessionId(claude) ? { claude } : {}),
+    ...(isClaudeSessionId(claude) && typeof claudeTitle === "string"
+      ? { claudeTitle: claudeTitle.slice(0, MAX_TITLE_LENGTH) }
+      : {}),
     ...(autoResume === true && isClaudeSessionId(claude)
       ? { autoResume: true }
       : {}),

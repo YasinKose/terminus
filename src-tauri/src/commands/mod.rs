@@ -1,3 +1,4 @@
+pub mod claude;
 pub mod fonts;
 pub mod git;
 pub mod links;
@@ -11,6 +12,7 @@ pub mod tmux;
 pub mod updates;
 pub mod workspaces;
 
+pub use claude::*;
 pub use fonts::*;
 pub use git::*;
 pub use links::*;

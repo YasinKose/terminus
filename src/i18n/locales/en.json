@@ -716,5 +716,17 @@
     "waiting": {
       "empty": "No terminal is waiting for you."
     }
+  },
+  "claude": {
+    "untitled": "Untitled session",
+    "resume": {
+      "session": "Claude session:",
+      "continue": "Continue where it left off",
+      "dismiss": "Dismiss",
+      "running": "This session is open in another terminal. Close it there first.",
+      "busy": "End the program that runs here first.",
+      "missing": "Claude no longer has this session.",
+      "failed": "Could not continue the Claude session"
+    }
   }
 }

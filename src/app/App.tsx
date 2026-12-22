@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { AppShell } from "@/app/AppShell";
 import { CloseHost } from "@/app/CloseHost";
+import { ClaudeSessionHost } from "@/features/claude/ClaudeSessionHost";
 import { parseRoot } from "@/features/panes/parseRoot";
 import { collectTerminalIds } from "@/features/panes/tree";
 import {
@@ -196,6 +197,7 @@ export function App({
       <UpdateHost />
       <FileDropHost />
       <NotificationHost />
+      <ClaudeSessionHost />
       <CloseHost
         destroyWindow={async () => {
           const { getCurrentWindow } = await import("@tauri-apps/api/window");

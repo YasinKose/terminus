@@ -4,6 +4,7 @@ import {
   getDefaultTerminalRuntimeRegistryIfInitialized,
   type TerminalRuntimeRegistry,
 } from "@/features/terminal/runtime";
+import { ResumeBar } from "@/features/claude/ResumeBar";
 import { useAttentionStore } from "@/features/notifications/attention";
 import { useUiStore } from "@/features/ui/uiStore";
 import { TerminalHost } from "./TerminalHost";
@@ -100,6 +101,7 @@ export function TerminalPane({
           </div>
         </div>
       ) : null}
+      <ResumeBar sessionId={sessionId} />
       <div className="relative min-h-0 flex-1">
         <TerminalHost
           sessionId={sessionId}

@@ -5,11 +5,11 @@ use crate::tmux::{detect, list_sessions, TmuxDetect, TmuxSession};
 use crate::AppError;
 
 #[tauri::command]
-pub fn tmux_detect() -> Result<TmuxDetect, AppError> {
-    Ok(detect())
+pub fn tmux_detect(state: State<'_, SharedAppState>) -> Result<TmuxDetect, AppError> {
+    Ok(detect(state.login_environment()))
 }
 
 #[tauri::command]
-pub fn tmux_list_sessions(_state: State<'_, SharedAppState>) -> Result<Vec<TmuxSession>, AppError> {
-    list_sessions()
+pub fn tmux_list_sessions(state: State<'_, SharedAppState>) -> Result<Vec<TmuxSession>, AppError> {
+    list_sessions(state.login_environment())
 }

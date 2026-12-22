@@ -3,6 +3,7 @@ use std::process::Command;
 
 use serde::Serialize;
 
+use crate::pty::LoginEnvironment;
 use crate::AppError;
 
 const SESSION_NAME_RE: &str = r"^[A-Za-z0-9._:-]+$";
@@ -45,24 +46,102 @@ pub fn validate_session_name(name: &str) -> Result<(), AppError> {
     Ok(())
 }
 
-pub fn which_tmux() -> Result<PathBuf, AppError> {
-    if let Ok(path) = std::env::var("TMUX_BIN") {
-        let p = PathBuf::from(path);
+pub fn which_tmux(login_env: &LoginEnvironment) -> Result<PathBuf, AppError> {
+    let process_tmux_bin = std::env::var("TMUX_BIN").ok();
+    if let Some(explicit) = tmux_bin_override(process_tmux_bin.as_deref(), login_env) {
+        let p = PathBuf::from(explicit);
         if p.is_file() {
             return Ok(p);
         }
     }
-    if let Some(found) = find_on_path("tmux") {
+
+    let process_path = std::env::var("PATH").ok();
+    let dirs = tmux_search_dirs(process_path.as_deref(), login_env.get("PATH"));
+    if let Some(found) = find_in_dirs(&dirs, "tmux") {
         return Ok(found);
     }
-    Err(AppError::tmux_unavailable(
-        "tmux not found on PATH (install tmux or set TMUX_BIN)",
-    ))
+
+    let searched = dirs
+        .iter()
+        .map(|d| d.to_string_lossy().to_string())
+        .collect::<Vec<_>>()
+        .join(", ");
+    Err(AppError::tmux_unavailable(format!(
+        "tmux not found (install tmux or set TMUX_BIN); searched: {searched}"
+    )))
 }
 
-fn find_on_path(name: &str) -> Option<PathBuf> {
-    let path = std::env::var_os("PATH")?;
-    for dir in std::env::split_paths(&path) {
+/// `TMUX_BIN` as seen by the app process, falling back to the login shell
+/// environment so a `TMUX_BIN` exported from a shell rc file still applies when
+/// the app is launched from Finder/Dock (which does not source shell rc files).
+fn tmux_bin_override(process_value: Option<&str>, login_env: &LoginEnvironment) -> Option<String> {
+    process_value
+        .and_then(non_empty)
+        .or_else(|| login_env.get("TMUX_BIN").and_then(non_empty))
+}
+
+fn non_empty(value: &str) -> Option<String> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_string())
+    }
+}
+
+/// Directories searched for the tmux binary, in priority order.
+///
+/// GUI launches on macOS inherit a minimal `PATH` from launchd
+/// (`/usr/bin:/bin:/usr/sbin:/sbin`), which excludes package-manager prefixes
+/// such as Homebrew's. So the login shell `PATH` and the well-known install
+/// prefixes are searched in addition to the process `PATH`.
+fn tmux_search_dirs(process_path: Option<&str>, login_path: Option<&str>) -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    for source in [process_path, login_path].into_iter().flatten() {
+        for dir in std::env::split_paths(source) {
+            push_unique(&mut dirs, dir);
+        }
+    }
+    for dir in known_tmux_dirs() {
+        push_unique(&mut dirs, PathBuf::from(dir));
+    }
+    dirs
+}
+
+fn push_unique(dirs: &mut Vec<PathBuf>, dir: PathBuf) {
+    if !dir.as_os_str().is_empty() && !dirs.contains(&dir) {
+        dirs.push(dir);
+    }
+}
+
+fn known_tmux_dirs() -> &'static [&'static str] {
+    #[cfg(windows)]
+    {
+        &[]
+    }
+    #[cfg(target_os = "macos")]
+    {
+        &[
+            "/opt/homebrew/bin", // Homebrew on Apple Silicon
+            "/usr/local/bin",    // Homebrew on Intel, manual installs
+            "/opt/local/bin",    // MacPorts
+            "/usr/bin",
+        ]
+    }
+    #[cfg(all(not(windows), not(target_os = "macos")))]
+    {
+        &[
+            "/usr/local/bin",
+            "/home/linuxbrew/.linuxbrew/bin",
+            "/snap/bin",
+            "/usr/bin",
+            "/bin",
+        ]
+    }
+}
+
+fn find_in_dirs(dirs: &[PathBuf], name: &str) -> Option<PathBuf> {
+    for dir in dirs {
         let candidate = dir.join(name);
         if candidate.is_file() {
             return Some(candidate);
@@ -78,8 +157,8 @@ fn find_on_path(name: &str) -> Option<PathBuf> {
     None
 }
 
-pub fn detect() -> TmuxDetect {
-    match which_tmux() {
+pub fn detect(login_env: &LoginEnvironment) -> TmuxDetect {
+    match which_tmux(login_env) {
         Ok(path) => {
             let version = Command::new(&path).arg("-V").output().ok().and_then(|out| {
                 if !out.status.success() {
@@ -106,8 +185,8 @@ pub fn detect() -> TmuxDetect {
     }
 }
 
-pub fn list_sessions() -> Result<Vec<TmuxSession>, AppError> {
-    let tmux = which_tmux()?;
+pub fn list_sessions(login_env: &LoginEnvironment) -> Result<Vec<TmuxSession>, AppError> {
+    let tmux = which_tmux(login_env)?;
     let output = Command::new(&tmux)
         .args([
             "list-sessions",
@@ -170,9 +249,12 @@ pub fn parse_list_sessions_output(stdout: &str) -> Vec<TmuxSession> {
         .collect()
 }
 
-pub fn attach_args(session_name: &str) -> Result<(PathBuf, Vec<String>), AppError> {
+pub fn attach_args(
+    session_name: &str,
+    login_env: &LoginEnvironment,
+) -> Result<(PathBuf, Vec<String>), AppError> {
     let args = attach_command_args(session_name)?;
-    let tmux = which_tmux()?;
+    let tmux = which_tmux(login_env)?;
     Ok((tmux, args))
 }
 
@@ -188,8 +270,9 @@ fn attach_command_args(session_name: &str) -> Result<Vec<String>, AppError> {
 pub fn tmux_profile(
     session_name: &str,
     project_root: &Path,
+    login_env: &LoginEnvironment,
 ) -> Result<crate::persistence::ProfileRecord, AppError> {
-    let (executable, args) = attach_args(session_name)?;
+    let (executable, args) = attach_args(session_name, login_env)?;
     let args_json = serde_json::to_string(&args)
         .map_err(|e| AppError::tmux_op_failed(format!("serialize args: {e}")))?;
     Ok(crate::persistence::ProfileRecord {
@@ -240,5 +323,95 @@ mod tests {
     fn attach_args_are_fixed() {
         let args = attach_command_args("main").expect("attach");
         assert_eq!(args, vec!["attach", "-t", "main"]);
+    }
+
+    #[test]
+    fn search_dirs_prefer_process_path_then_login_path() {
+        let dirs = tmux_search_dirs(Some("/usr/bin:/bin"), Some("/opt/homebrew/bin:/usr/bin"));
+        assert_eq!(dirs[0], PathBuf::from("/usr/bin"));
+        assert_eq!(dirs[1], PathBuf::from("/bin"));
+        assert!(dirs.contains(&PathBuf::from("/opt/homebrew/bin")));
+    }
+
+    #[test]
+    fn search_dirs_are_deduplicated() {
+        let dirs = tmux_search_dirs(Some("/usr/bin:/bin"), Some("/usr/bin:/bin"));
+        let usr_bin = dirs
+            .iter()
+            .filter(|d| *d == &PathBuf::from("/usr/bin"))
+            .count();
+        assert_eq!(usr_bin, 1);
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn search_dirs_fall_back_to_known_locations_under_minimal_path() {
+        // macOS GUI apps inherit `/usr/bin:/bin:/usr/sbin:/sbin` from launchd.
+        let dirs = tmux_search_dirs(Some("/usr/bin:/bin:/usr/sbin:/sbin"), None);
+        assert!(dirs.contains(&PathBuf::from("/opt/homebrew/bin")));
+        assert!(dirs.contains(&PathBuf::from("/usr/local/bin")));
+    }
+
+    /// Regression: a macOS GUI launch sees only `/usr/bin:/bin:/usr/sbin:/sbin`,
+    /// so a Homebrew tmux must still be discovered.
+    #[cfg(not(windows))]
+    #[test]
+    fn finds_tmux_under_minimal_path_when_installed_in_a_known_prefix() {
+        let installed = known_tmux_dirs()
+            .iter()
+            .any(|d| Path::new(d).join("tmux").is_file());
+        if !installed {
+            return; // tmux genuinely absent from every known prefix.
+        }
+        let dirs = tmux_search_dirs(Some("/usr/bin:/bin:/usr/sbin:/sbin"), None);
+        assert!(find_in_dirs(&dirs, "tmux").is_some());
+    }
+
+    /// End-to-end discovery with an empty login environment: run this test
+    /// binary under `env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin` to reproduce the
+    /// exact environment a Finder/Dock launch gets.
+    #[cfg(not(windows))]
+    #[test]
+    fn which_tmux_discovers_tmux_without_relying_on_login_env() {
+        let installed = known_tmux_dirs()
+            .iter()
+            .any(|d| Path::new(d).join("tmux").is_file());
+        if !installed {
+            return;
+        }
+        assert!(which_tmux(&login_env_with([])).is_ok());
+    }
+
+    #[test]
+    fn search_dirs_survive_missing_path_vars() {
+        let dirs = tmux_search_dirs(None, None);
+        assert!(!dirs.is_empty());
+    }
+
+    #[test]
+    fn tmux_bin_override_prefers_process_env_over_login_env() {
+        let login = login_env_with([("TMUX_BIN", "/login/tmux")]);
+        assert_eq!(
+            tmux_bin_override(Some("/process/tmux"), &login).as_deref(),
+            Some("/process/tmux")
+        );
+        assert_eq!(
+            tmux_bin_override(None, &login).as_deref(),
+            Some("/login/tmux")
+        );
+        assert_eq!(
+            tmux_bin_override(Some("   "), &login).as_deref(),
+            Some("/login/tmux")
+        );
+        assert_eq!(tmux_bin_override(None, &login_env_with([])), None);
+    }
+
+    fn login_env_with<const N: usize>(pairs: [(&str, &str); N]) -> LoginEnvironment {
+        LoginEnvironment::from_map(
+            pairs
+                .into_iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect(),
+        )
     }
 }

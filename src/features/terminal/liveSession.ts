@@ -33,8 +33,8 @@ export type LiveSession = {
   setFocused: (focused: boolean) => void;
   resize: (size: { cols: number; rows: number }) => void;
   write: (data: string) => Promise<void>;
-  /** Resolves when the output has paused, as it does at a prompt. */
-  whenQuiet: () => Promise<void>;
+  /** True once the output has paused, as at a prompt; false if it goes on. */
+  whenQuiet: () => Promise<boolean>;
 };
 
 const REDRAW_MS = 500;
@@ -220,7 +220,7 @@ function createLiveSession(
         const check = () => {
           const now = Date.now();
           const quiet = lastOutputAt !== null && now - lastOutputAt >= QUIET_MS;
-          if (quiet || now >= deadline) resolve();
+          if (quiet || now >= deadline) resolve(quiet);
           else setTimeout(check, QUIET_CHECK_MS);
         };
         check();

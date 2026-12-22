@@ -15,6 +15,7 @@ import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import type { ClaudeApi, ClaudeSession } from "@/lib/tauri/claude";
 import type { WorkspaceApi } from "@/lib/tauri/workspaces";
 import {
+  importClaudeSessions,
   openClaudeImport,
   resetClaudeImportForTests,
   useClaudeImport,
@@ -39,6 +40,8 @@ const session = (
   ...patch,
 });
 const listSessions = vi.fn<ClaudeApi["listSessions"]>();
+const ensureDefaultWorkspace =
+  vi.fn<WorkspaceApi["ensureDefaultWorkspace"]>();
 const saveWorkspace = vi.fn<WorkspaceApi["saveWorkspace"]>();
 const project = {
   id: "shop",
@@ -76,6 +79,7 @@ beforeEach(() => {
   saveWorkspace.mockReset().mockImplementation(async (record) => record);
   const api = {
     addProject: async () => project,
+    ensureDefaultWorkspace,
     saveWorkspace,
     setLastActiveWorkspace: async () => project,
   } as Partial<WorkspaceApi> as WorkspaceApi;
@@ -136,6 +140,14 @@ describe("choosing sessions", () => {
       autoResume: true,
     });
     expect(entries[old!.id]?.claude).toBe(id(2));
+  });
+
+  it("makes a workspace first when the project has none", async () => {
+    const [workspace] = useWorkspaceStore.getState().workspaces;
+    useWorkspaceStore.setState({ workspaces: [], activeWorkspaceId: null });
+    ensureDefaultWorkspace.mockResolvedValue({ ...workspace!, rootJson: null });
+    await importClaudeSessions("shop", [session(1, "Refund flow")]);
+    expect(collectTerminals(root())).toHaveLength(1);
   });
 
   it("remembers nothing when the save fails", async () => {

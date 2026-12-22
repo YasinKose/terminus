@@ -48,7 +48,11 @@ export function WorkspaceArea({
   const keptEmpty = useUiStore((s) => s.keptEmpty);
   const toggleFocusedPane = useUiStore((s) => s.toggleFocusedPane);
 
-  const initialized = workspaces.filter((w) => w.initialized);
+  const closing = useUiStore((s) => s.closingWorkspaces);
+
+  const initialized = workspaces.filter(
+    (w) => w.initialized && !closing.includes(w.id),
+  );
 
   const report = useCallback(
     (change: Promise<unknown>) => {

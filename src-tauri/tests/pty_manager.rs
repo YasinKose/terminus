@@ -404,3 +404,70 @@ fn open_request_uses_profile_cwd() {
 
     manager.close("s-cwd").expect("close");
 }
+
+/// The user may have half a command, or an open quote, at the prompt.
+#[cfg(unix)]
+#[test]
+fn a_command_never_joins_unfinished_input() {
+    for (shell, args) in [
+        ("/bin/zsh", vec!["-f", "-i"]),
+        ("/bin/bash", vec!["--norc", "--noprofile", "-i"]),
+    ] {
+        if !std::path::Path::new(shell).exists() {
+            continue;
+        }
+        let dir = tempfile::tempdir().expect("tempdir");
+        let ran = dir.path().join("ran");
+        for (index, unfinished) in ["touch joined ", "touch 'joined\r", "touch joined \\\r"]
+            .into_iter()
+            .enumerate()
+        {
+            let manager = SessionManager::new();
+            let (sink, events) = collect_sink();
+            let id = format!("prompt-{index}");
+            manager
+                .open(
+                    OpenSessionRequest {
+                        session_id: id.clone(),
+                        profile: ResolvedProfile {
+                            executable: shell.into(),
+                            args: args.iter().map(ToString::to_string).collect(),
+                            env: HashMap::from([
+                                ("PS1".into(), "READY> ".into()),
+                                ("PATH".into(), "/usr/bin:/bin".into()),
+                                ("TERM".into(), "xterm-256color".into()),
+                            ]),
+                            cwd: dir.path().to_path_buf(),
+                        },
+                        cols: 80,
+                        rows: 24,
+                    },
+                    sink,
+                )
+                .expect("open");
+            assert!(
+                wait_for_event(&events, Duration::from_secs(10), |event| {
+                    matches!(event, PtyEvent::Output { data, .. } if !data.is_empty())
+                })
+                .is_some(),
+                "{shell} shows a prompt"
+            );
+            std::thread::sleep(Duration::from_millis(500));
+            manager.write(&id, unfinished).expect("write");
+            std::thread::sleep(Duration::from_millis(200));
+            assert!(manager.run_at_prompt(&id, "echo x > ran").expect("run"));
+
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !ran.exists() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            let files: Vec<_> = std::fs::read_dir(dir.path())
+                .expect("read dir")
+                .map(|entry| entry.expect("entry").file_name())
+                .collect();
+            assert_eq!(files, ["ran"], "{shell} after {unfinished:?}");
+            std::fs::remove_file(&ran).expect("remove");
+            manager.close(&id).expect("close");
+        }
+    }
+}

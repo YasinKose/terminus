@@ -35,6 +35,10 @@ export interface UiStoreState {
    */
   keptEmpty: Record<string, true>;
   keepWorkspaceEmpty: (workspaceId: string) => void;
+  stopKeepingEmpty: (workspaceId: string) => void;
+  /** Workspaces whose terminals are being ended; none may start there. */
+  closingWorkspaces: string[];
+  setClosingWorkspaces: (workspaceIds: string[]) => void;
 }
 
 export const useUiStore = create<UiStoreState>((set, get) => ({
@@ -101,4 +105,12 @@ export const useUiStore = create<UiStoreState>((set, get) => ({
   keptEmpty: {},
   keepWorkspaceEmpty: (workspaceId) =>
     set((s) => ({ keptEmpty: { ...s.keptEmpty, [workspaceId]: true } })),
+  stopKeepingEmpty: (workspaceId) =>
+    set((s) => {
+      const { [workspaceId]: _kept, ...keptEmpty } = s.keptEmpty;
+      return { keptEmpty };
+    }),
+  closingWorkspaces: [],
+  setClosingWorkspaces: (workspaceIds) =>
+    set({ closingWorkspaces: workspaceIds }),
 }));

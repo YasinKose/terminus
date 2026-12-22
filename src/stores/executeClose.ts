@@ -51,6 +51,39 @@ async function closeSession(
   forgetTerminal(sessionId);
 }
 
+/**
+ * Ends every terminal of some workspaces, then removes them. Layout changes
+ * wait and panes are off meanwhile: a terminal opened or shown in between
+ * would go on without a place in any list.
+ */
+function closeWorkspaces(
+  listIds: () => string[],
+  remove: () => Promise<void>,
+  ptyApi: PtyApi,
+  registry: { delete: (id: string) => void },
+): Promise<void> {
+  return changeLayout(async () => {
+    const ids = listIds();
+    const ui = useUiStore.getState();
+    ui.setClosingWorkspaces(ids);
+    try {
+      for (const id of ids) {
+        const workspace = useWorkspaceStore.getState().getWorkspace(id);
+        for (const terminal of collectTerminalIds(
+          parseRoot(workspace?.rootJson),
+        )) {
+          await closeSession(terminal, ptyApi, registry);
+          useSessionMemory.getState().forget(terminal);
+        }
+      }
+      await remove();
+      ui.clearFocusedPanes(ids);
+    } finally {
+      ui.setClosingWorkspaces([]);
+    }
+  });
+}
+
 export async function executeClose(
   request: CloseRequest,
   deps: ExecuteCloseDeps = {},
@@ -65,13 +98,14 @@ export async function executeClose(
       if (!findTerminal(store().workspaces, sessionId)) {
         throw new Error(`terminal not found: ${sessionId}`);
       }
-      await closeSession(sessionId, ptyApi, registry);
-      useSessionMemory.getState().forget(sessionId);
+      // Nothing may show or move it while its shell ends.
       await changeLayout(async () => {
-        // It may have been moved while its shell was ending.
+        await closeSession(sessionId, ptyApi, registry);
+        useSessionMemory.getState().forget(sessionId);
         const workspace = findTerminal(store().workspaces, sessionId)?.workspace;
         const root = parseRoot(workspace?.rootJson);
         if (!workspace || !root) return;
+        useUiStore.getState().stopKeepingEmpty(workspace.id);
         if (useUiStore.getState().focusedPanes[workspace.id] === sessionId) {
           useUiStore.getState().setFocusedPane(workspace.id, null);
         }
@@ -91,34 +125,30 @@ export async function executeClose(
       break;
     }
     case "workspace": {
-      const ws = useWorkspaceStore.getState().getWorkspace(request.workspaceId);
-      if (!ws) {
-        throw new Error(`workspace not found: ${request.workspaceId}`);
+      const { workspaceId } = request;
+      if (!useWorkspaceStore.getState().getWorkspace(workspaceId)) {
+        throw new Error(`workspace not found: ${workspaceId}`);
       }
-      const ids = collectTerminalIds(parseRoot(ws.rootJson));
-      for (const id of ids) {
-        await closeSession(id, ptyApi, registry);
-        useSessionMemory.getState().forget(id);
-      }
-      await useWorkspaceStore.getState().removeWorkspace(request.workspaceId);
-      useUiStore.getState().clearFocusedPanes([request.workspaceId]);
+      await closeWorkspaces(
+        () => [workspaceId],
+        () => useWorkspaceStore.getState().removeWorkspace(workspaceId),
+        ptyApi,
+        registry,
+      );
       break;
     }
     case "project": {
-      const workspaces = useWorkspaceStore
-        .getState()
-        .listForProject(request.projectId);
-      for (const ws of workspaces) {
-        const ids = collectTerminalIds(parseRoot(ws.rootJson));
-        for (const id of ids) {
-          await closeSession(id, ptyApi, registry);
-          useSessionMemory.getState().forget(id);
-        }
-      }
-      await useProjectStore.getState().removeProject(request.projectId);
-      useUiStore
-        .getState()
-        .clearFocusedPanes(workspaces.map((w) => w.id));
+      const { projectId } = request;
+      await closeWorkspaces(
+        () =>
+          useWorkspaceStore
+            .getState()
+            .listForProject(projectId)
+            .map(({ id }) => id),
+        () => useProjectStore.getState().removeProject(projectId),
+        ptyApi,
+        registry,
+      );
       break;
     }
     case "application": {

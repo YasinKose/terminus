@@ -99,8 +99,13 @@ export async function importClaudeSessions(
   projectId: string,
   sessions: ClaudeSession[],
 ): Promise<void> {
+  if (sessions.length === 0) return;
+  if (!importTarget(projectId)) {
+    // Its last workspace was closed; selecting the project makes a new one.
+    await useProjectStore.getState().selectProject(projectId);
+  }
   const workspaceId = importTarget(projectId);
-  if (!workspaceId || sessions.length === 0) return;
+  if (!workspaceId) throw new Error(`no workspace in project: ${projectId}`);
   const memory = useSessionMemory.getState();
   const leaves = sessions.map((session) => {
     const leaf = createTerminalLeaf(crypto.randomUUID(), {

@@ -58,6 +58,10 @@ export function ProjectRail({
       0,
     );
   const total = countIn();
+  const withCount = (label: string, count: number) =>
+    count > 0
+      ? `${label}, ${t("notifications.waitingCount", { count })}`
+      : label;
 
   return (
     <nav
@@ -69,7 +73,7 @@ export function ProjectRail({
           type="button"
           data-testid="rail-waiting"
           aria-current={waitingSelected ? "true" : undefined}
-          aria-label={t("sessions.waiting.title")}
+          aria-label={withCount(t("sessions.waiting.title"), total)}
           className={cn(
             ITEM,
             waitingSelected
@@ -110,7 +114,10 @@ export function ProjectRail({
                       data-testid={`project-row-${project.id}`}
                       data-workspace-drop-id={target ?? undefined}
                       aria-current={selected ? "true" : undefined}
-                      aria-label={project.displayName}
+                      aria-label={withCount(
+                        project.displayName,
+                        countIn(project.id),
+                      )}
                       className={cn(
                         ITEM,
                         "text-[11px] font-semibold tracking-wide",

@@ -1,3 +1,4 @@
+import { usePaneDragStore } from "./paneDragStore";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -77,6 +78,25 @@ describe("PaneTree", () => {
     );
     expect(screen.getByTestId("terminal-t-only")).toBeTruthy();
     expect(screen.getByTestId("pane-leaf-t-only")).toBeTruthy();
+  });
+
+  it.each(["Escape", "unmount"])("ends a header drag on %s", (how) => {
+    const { unmount } = render(
+      <PaneTree
+        root={createTerminalLeaf("t-drag")}
+        projectId="p1"
+        workspaceId="ws-1"
+        onTreeChange={() => undefined}
+      />,
+    );
+    fireEvent.pointerDown(screen.getByTestId("pane-drag-handle-t-drag"), {
+      button: 0,
+      pointerId: 1,
+    });
+    expect(usePaneDragStore.getState().drag.status).toBe("dragging");
+    if (how === "Escape") fireEvent.keyDown(window, { key: "Escape" });
+    else unmount();
+    expect(usePaneDragStore.getState().drag.status).toBe("idle");
   });
 
   it("renames a terminal from its pane header", async () => {

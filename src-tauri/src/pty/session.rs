@@ -56,6 +56,7 @@ pub struct PtySession {
     master: Mutex<Option<Box<dyn MasterPty + Send>>>,
     writer: Mutex<Option<Sender<Vec<u8>>>>,
     write_failed: AtomicBool,
+    typed: AtomicBool,
     flow: FlowGate,
     child_killer: Mutex<Option<Box<dyn ChildKiller + Send + Sync>>>,
     child_process_id: Option<u32>,
@@ -71,6 +72,22 @@ pub struct PtySession {
     emitter_join: Mutex<Option<JoinHandle<()>>>,
     waiter_join: Mutex<Option<JoinHandle<()>>>,
     process_monitor_join: Mutex<Option<JoinHandle<()>>>,
+}
+
+/// What xterm.js answers by itself: focus, cursor position, device reports.
+fn is_terminal_reply(data: &str) -> bool {
+    let Some(rest) = data.strip_prefix('\x1b') else {
+        return data.is_empty();
+    };
+    if rest.starts_with(['P', ']']) || rest == "[I" || rest == "[O" {
+        return true;
+    }
+    let Some(report) = rest.strip_prefix('[') else {
+        return false;
+    };
+    let is_number = |c: char| c.is_ascii_digit() || matches!(c, ';' | '?' | '>' | '$');
+    let end = report.trim_start_matches(is_number);
+    matches!(end, "R" | "c" | "n" | "y")
 }
 
 impl PtySession {
@@ -95,6 +112,7 @@ impl PtySession {
             master: Mutex::new(Some(master)),
             writer: Mutex::new(Some(write_tx)),
             write_failed: AtomicBool::new(false),
+            typed: AtomicBool::new(false),
             flow: FlowGate::default(),
             child_killer: Mutex::new(Some(child_killer)),
             child_process_id,
@@ -199,6 +217,18 @@ impl PtySession {
 
     pub fn ack_output(&self, seq: u64) {
         self.flow.ack(seq);
+    }
+
+    /// Input of the user, which may stay unfinished at the prompt.
+    pub(super) fn write_input(&self, data: &str) -> Result<(), AppError> {
+        if !is_terminal_reply(data) {
+            self.typed.store(true, Ordering::SeqCst);
+        }
+        self.write_data(data)
+    }
+
+    pub(super) fn was_typed_in(&self) -> bool {
+        self.typed.load(Ordering::SeqCst)
     }
 
     pub fn write_data(&self, data: &str) -> Result<(), AppError> {
@@ -520,6 +550,26 @@ fn read_loop(reader: &mut Box<dyn Read + Send>, reads: &SyncSender<Vec<u8>>) {
             }
             Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
             Err(_) => break,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_terminal_reply;
+
+    #[test]
+    fn tells_replies_of_the_terminal_from_input() {
+        for reply in [
+            "\x1b[I",
+            "\x1b[12;40R",
+            "\x1b[?1;2c",
+            "\x1b]10;rgb:0/0/0\x07",
+        ] {
+            assert!(is_terminal_reply(reply), "{reply:?}");
+        }
+        for input in ["l", "\r", "\x1b[A", "\x1b[200~rm\x1b[201~", "\x1bb"] {
+            assert!(!is_terminal_reply(input), "{input:?}");
         }
     }
 }

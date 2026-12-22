@@ -172,7 +172,12 @@ describe("the project icons", () => {
       within(rail)
         .getAllByRole("button")
         .map((item) => item.getAttribute("aria-label")),
-    ).toEqual(["Waiting for you", "Shop", "My blog", "Open project"]);
+    ).toEqual([
+      "Waiting for you, 2 terminals are waiting for you",
+      "Shop, 1 terminal is waiting for you",
+      "My blog, 1 terminal is waiting for you",
+      "Open project",
+    ]);
     expect(within(rail).getByTestId("rail-waiting-count")).toHaveTextContent(
       "2",
     );

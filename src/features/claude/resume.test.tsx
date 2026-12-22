@@ -23,7 +23,7 @@ const A = "0b9d6a52-6c1e-4a53-9d0a-0f0c6f4f1a01";
 const B = "0b9d6a52-6c1e-4a53-9d0a-0f0c6f4f1a02";
 const resume = vi.fn<ClaudeApi["resume"]>();
 const sessionOf = vi.fn<ClaudeApi["sessionOf"]>();
-const whenQuiet = vi.fn(async () => undefined);
+const whenQuiet = vi.fn<live.LiveSession["whenQuiet"]>(async () => true);
 const memory = () => useSessionMemory.getState().entries.t1;
 const terminal = () => useTerminalStore.getState();
 const settle = (ms = 0) => act(() => vi.advanceTimersByTimeAsync(ms));
@@ -103,6 +103,16 @@ describe("after a restart", () => {
     await settle();
     expect(screen.getByRole("status")).toHaveTextContent(text);
     expect(continueButton() !== null).toBe(canRetry);
+  });
+
+  it("types nothing into a shell that is still starting", async () => {
+    whenQuiet.mockResolvedValueOnce(false);
+    show({ claude: A });
+    act(() => terminal().markRunning("t1"));
+    fireEvent.click(continueButton()!);
+    await settle();
+    expect(resume).not.toHaveBeenCalled();
+    expect(continueButton()).toBeVisible();
   });
 
   it("forgets a session the user dismisses", () => {

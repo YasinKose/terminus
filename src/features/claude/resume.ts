@@ -48,8 +48,10 @@ export async function resumeClaude(sessionId: string): Promise<void> {
   if (useClaudeResume.getState().tries[sessionId] === "started") return;
   setTry(sessionId, "started");
   try {
-    await live.whenQuiet();
-    const result = await api.resume(sessionId, claude);
+    // A shell that is still starting could take the command as an answer.
+    const result = (await live.whenQuiet())
+      ? await api.resume(sessionId, claude)
+      : "busy";
     setTry(sessionId, result);
     if (result !== "started") return;
     setTimeout(() => {

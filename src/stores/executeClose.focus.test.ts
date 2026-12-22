@@ -5,6 +5,7 @@ import type {
   WorkspaceView,
 } from "@/lib/tauri/contracts";
 import { createTerminalLeaf } from "@/features/panes/model";
+import { addTerminal } from "@/features/sessions/sessionActions";
 import { useUiStore } from "@/features/ui/uiStore";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import { executeClose } from "./executeClose";
@@ -106,5 +107,55 @@ describe("executeClose focus cleanup", () => {
       { ptyApi: fakePtyApi, registry: fakeRegistry },
     );
     expect(useUiStore.getState().focusedPanes["ws-1"]).toBeUndefined();
+  });
+
+  it("lets no terminal start in a workspace that is closing", async () => {
+    let finish = () => {};
+    vi.mocked(fakePtyApi.closePty).mockImplementationOnce(
+      () => new Promise<void>((resolve) => (finish = resolve)),
+    );
+    const removeWorkspace = vi.fn(async (id: string) =>
+      useWorkspaceStore.setState((s) => ({
+        workspaces: s.workspaces.filter((w) => w.id !== id),
+      })),
+    );
+    useWorkspaceStore.setState({ removeWorkspace });
+    const closing = executeClose(
+      {
+        kind: "workspace",
+        workspaceId: "ws-1",
+        projectId: "p1",
+        name: "Workspace 1",
+        terminalCount: 2,
+      },
+      { ptyApi: fakePtyApi, registry: fakeRegistry },
+    );
+    const added = addTerminal("ws-1", { leaf: { initialCwd: "/x" } });
+    await vi.waitFor(() => expect(fakePtyApi.closePty).toHaveBeenCalled());
+    expect(useUiStore.getState().closingWorkspaces).toEqual(["ws-1"]);
+    finish();
+    await closing;
+    expect(await added).toBeNull();
+    expect(useWorkspaceStore.getState().saveWorkspace).not.toHaveBeenCalled();
+    expect(useUiStore.getState().closingWorkspaces).toEqual([]);
+  });
+
+  it("starts a shell again after the user closes the last terminal", async () => {
+    useWorkspaceStore.setState({
+      workspaces: [view({ rootJson: JSON.stringify(createTerminalLeaf("t-1")) })],
+    });
+    useUiStore.getState().keepWorkspaceEmpty("ws-1");
+    await executeClose(
+      {
+        kind: "terminal",
+        sessionId: "t-1",
+        workspaceId: "ws-1",
+        projectId: "p1",
+        title: "Shell",
+        terminalCount: 1,
+      },
+      { ptyApi: fakePtyApi, registry: fakeRegistry },
+    );
+    expect(useUiStore.getState().keptEmpty).toEqual({});
   });
 });

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   EyeOff,
   GripVertical,
@@ -120,6 +120,26 @@ function TerminalLeafView({
     drag.over.paneId === leaf.id
       ? drag.over.zone
       : null;
+
+  // The pane may go away under the pointer, as when it is hidden by a key.
+  useEffect(() => {
+    if (!isSource) return;
+    const cancel = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      endDrag();
+    };
+    window.addEventListener("keydown", cancel, true);
+    window.addEventListener("pointerup", endDrag);
+    window.addEventListener("pointercancel", endDrag);
+    return () => {
+      window.removeEventListener("keydown", cancel, true);
+      window.removeEventListener("pointerup", endDrag);
+      window.removeEventListener("pointercancel", endDrag);
+      endDrag();
+    };
+  }, [endDrag, isSource]);
 
   const onPointerDownHandle = (e: React.PointerEvent) => {
     if (e.button !== 0) return;

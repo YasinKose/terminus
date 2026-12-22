@@ -428,6 +428,11 @@ button:not(:disabled),
 }
 
 .terminus-terminal-host .xterm {
+  /* xterm draws ASCII on a detached canvas, which ignores the page's font
+     smoothing, and other letters on an attached one, which inherits it. Keep
+     the default here so ş, ı and ğ are as thick as their neighbours. */
+  -webkit-font-smoothing: auto;
+  -moz-osx-font-smoothing: auto;
   height: 100%;
   padding: 10px 12px;
   background: var(--terminal-background);

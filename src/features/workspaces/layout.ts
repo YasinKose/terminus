@@ -1,0 +1,77 @@
+import type { PaneNode, TreeResult } from "@/features/panes/model";
+import { parseRoot } from "@/features/panes/parseRoot";
+import { collectVisibleIds } from "@/features/panes/tree";
+import type { WorkspaceRecord, WorkspaceView } from "@/lib/tauri/contracts";
+import { useWorkspaceStore } from "./workspaceStore";
+
+export type LayoutChange = (root: PaneNode) => TreeResult<PaneNode>;
+
+let queue: Promise<unknown> = Promise.resolve();
+
+/**
+ * Runs layout changes one after the other. A change is saved before the store
+ * shows it, so two at once would start from the same layout and one would be
+ * lost, together with the terminals it added. Do not nest.
+ */
+export function changeLayout<T>(change: () => Promise<T>): Promise<T> {
+  const run = queue.then(change, change);
+  queue = run.catch(() => undefined);
+  return run;
+}
+
+export function toRecord(
+  workspace: WorkspaceView,
+  root: PaneNode | null,
+  activePaneId: string | null = workspace.activePaneId,
+): WorkspaceRecord {
+  return {
+    id: workspace.id,
+    projectId: workspace.projectId,
+    name: workspace.name,
+    rootJson: root ? JSON.stringify(root) : null,
+    activePaneId,
+    position: workspace.position,
+    createdAt: workspace.createdAt,
+    updatedAt: Date.now(),
+  };
+}
+
+/** The selected terminal, or the first one on screen. */
+export function activePaneOf(
+  workspace: Pick<WorkspaceView, "rootJson" | "activePaneId"> | null,
+): string | null {
+  const visible = collectVisibleIds(parseRoot(workspace?.rootJson));
+  const active = workspace?.activePaneId;
+  return active && visible.includes(active) ? active : (visible[0] ?? null);
+}
+
+/** Changes the layout of one workspace; nothing happens when it is gone. */
+export function updateLayout(
+  workspaceId: string,
+  change: LayoutChange,
+  activePaneId?: string,
+): Promise<void> {
+  return changeLayout(async () => {
+    const store = useWorkspaceStore.getState();
+    const workspace = store.getWorkspace(workspaceId);
+    const root = parseRoot(workspace?.rootJson);
+    if (!workspace || !root) return;
+    const next = change(root);
+    if (!next.ok) throw new Error(next.error);
+    await store.saveWorkspace(toRecord(workspace, next.value, activePaneId));
+  });
+}
+
+export function activatePane(
+  workspaceId: string,
+  paneId: string,
+): Promise<void> {
+  return changeLayout(async () => {
+    const store = useWorkspaceStore.getState();
+    const workspace = store.getWorkspace(workspaceId);
+    const root = parseRoot(workspace?.rootJson);
+    if (!workspace || workspace.activePaneId === paneId) return;
+    if (!collectVisibleIds(root).includes(paneId)) return;
+    await store.saveWorkspace(toRecord(workspace, root, paneId));
+  });
+}

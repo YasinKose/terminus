@@ -1,3 +1,4 @@
+import { useSessionMemory } from "@/features/sessions/sessionMemory";
 import { create } from "zustand";
 import { errorMessage } from "@/lib/errors";
 import {
@@ -93,8 +94,11 @@ export const useUpdateStore = create<UpdateStoreState>((set, get) => ({
     if (get().phase !== "ready") return;
     set({ phase: "installing", error: null });
     try {
+      // Installing ends every terminal and restarts the app.
+      await useSessionMemory.getState().freeze();
       await api.install();
     } catch (error) {
+      useSessionMemory.getState().thaw();
       set({ phase: "ready", error: errorMessage(error) });
     }
   },

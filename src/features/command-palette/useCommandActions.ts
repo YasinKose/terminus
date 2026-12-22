@@ -1,23 +1,21 @@
 import { useCallback, useMemo } from "react";
-import {
-  createTerminalLeaf,
-  type Edge,
-  type PaneNode,
-} from "@/features/panes/model";
+import { toast } from "sonner";
+import type { Edge } from "@/features/panes/model";
 import { parseRoot } from "@/features/panes/parseRoot";
-import {
-  collectTerminalIds,
-  findNeighborPane,
-  findNode,
-  splitPane,
-} from "@/features/panes/tree";
+import { collectVisibleIds, findNeighborPane } from "@/features/panes/tree";
 import { useProjectStore } from "@/features/projects/projectStore";
 import { useSettingsStore } from "@/features/settings/settingsStore";
-import { resolveSplitCwd } from "@/features/terminal/splitCwd";
+import {
+  addTerminal,
+  hideSession,
+  nextWaitingSession,
+  requestCloseSession,
+  showSession,
+} from "@/features/sessions/sessionActions";
 import { useUiStore } from "@/features/ui/uiStore";
+import { activatePane, activePaneOf } from "@/features/workspaces/layout";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import type { WorkspaceRecord } from "@/lib/tauri/contracts";
-import { useCloseRequestStore } from "@/stores/closeRequestStore";
 import type { CommandContext } from "./commandRegistry";
 import { useTranslation } from "react-i18next";
 
@@ -38,6 +36,7 @@ export function useCommandActions(options: {
   const listForProject = useWorkspaceStore((s) => s.listForProject);
 
   const toggleSidebar = useUiStore((s) => s.toggleSidebar);
+  const toggleWaiting = useUiStore((s) => s.toggleWaiting);
   const toggleGitPanel = useUiStore((s) => s.toggleGitPanel);
   const toggleSnippetsPanel = useUiStore((s) => s.toggleSnippetsPanel);
   const toggleTasksPanel = useUiStore((s) => s.toggleTasksPanel);
@@ -67,144 +66,77 @@ export function useCommandActions(options: {
     await selectWorkspace(activeProjectId, saved.id);
   }, [activeProjectId, listForProject, saveWorkspace, selectWorkspace, t]);
 
-  const mutateActiveTree = useCallback(
-    async (
-      mutator: (
-        root: PaneNode,
-        activePaneId: string | null,
-        cwd: string,
-      ) => { root: PaneNode; activePaneId: string | null } | null,
-    ) => {
-      if (!activeWorkspaceId) return;
-      const readWorkspace = () =>
-        useWorkspaceStore.getState().getWorkspace(activeWorkspaceId);
-      const before = readWorkspace();
-      const sourceId =
-        before?.activePaneId ??
-        collectTerminalIds(parseRoot(before?.rootJson ?? null))[0];
-      const cwd = sourceId ? await resolveSplitCwd(sourceId) : "";
-      // Read again: the layout may have changed while asking for the folder.
-      const ws = readWorkspace();
-      if (!ws) return;
-      let root = parseRoot(ws.rootJson);
-      if (!root) {
-        const leafId = crypto.randomUUID();
-        root = createTerminalLeaf(leafId, { initialCwd: "" });
-        await saveWorkspace({
-          ...ws,
-          rootJson: JSON.stringify(root),
-          activePaneId: leafId,
-        });
-        return;
-      }
-      const result = mutator(root, ws.activePaneId, cwd);
-      if (!result) return;
-      // Command-scope splits (newTerminal / split*) must match header-split
-      // behavior: exit per-pane Focus so the new leaf is not CSS-hidden.
-      const ui = useUiStore.getState();
-      if (ui.focusedPanes[ws.id]) {
-        ui.setFocusedPane(ws.id, null);
-      }
-      await saveWorkspace({
-        ...ws,
-        rootJson: JSON.stringify(result.root),
-        activePaneId: result.activePaneId,
-        updatedAt: Date.now(),
-      });
+  const addToActive = useCallback(
+    async (direction: "row" | "column") => {
+      if (activeWorkspaceId) await addTerminal(activeWorkspaceId, { direction });
     },
-    [activeWorkspaceId, saveWorkspace],
+    [activeWorkspaceId],
   );
 
-  const newTerminal = useCallback(async () => {
-    await mutateActiveTree((root, activePaneId, cwd) => {
-      const targetId = activePaneId ?? collectTerminalIds(root)[0];
-      if (!targetId) return null;
-      const leaf = createTerminalLeaf(crypto.randomUUID(), {
-        initialCwd: cwd,
-      });
-      const splitId = crypto.randomUUID();
-      const split = splitPane(root, targetId, "row", leaf, splitId);
-      if (!split.ok) return null;
-      return { root: split.value, activePaneId: leaf.id };
-    });
-  }, [mutateActiveTree]);
-
-  const splitInDirection = useCallback(
-    async (direction: "row" | "column") => {
-      await mutateActiveTree((root, activePaneId, cwd) => {
-        const targetId = activePaneId ?? collectTerminalIds(root)[0];
-        if (!targetId) return null;
-        const leaf = createTerminalLeaf(crypto.randomUUID(), {
-          initialCwd: cwd,
-        });
-        const splitId = crypto.randomUUID();
-        const split = splitPane(root, targetId, direction, leaf, splitId);
-        if (!split.ok) return null;
-        return { root: split.value, activePaneId: leaf.id };
-      });
-    },
-    [mutateActiveTree],
+  /** The terminal the user works in; a hidden one never is. */
+  const currentPane = useCallback(
+    () =>
+      activeWorkspaceId
+        ? activePaneOf(
+            useWorkspaceStore.getState().getWorkspace(activeWorkspaceId),
+          )
+        : null,
+    [activeWorkspaceId],
   );
 
   const closePane = useCallback(() => {
-    if (!activeWorkspaceId) return;
-    const ws = workspaces.find((w) => w.id === activeWorkspaceId);
-    if (!ws?.activePaneId) return;
-    useCloseRequestStore.getState().requestClose({
-      kind: "terminal",
-      sessionId: ws.activePaneId,
-      workspaceId: ws.id,
-      projectId: ws.projectId,
-      title: t("terminal.defaultTitle"),
-      terminalCount: 1,
-    });
-  }, [activeWorkspaceId, t, workspaces]);
+    const paneId = currentPane();
+    if (paneId) requestCloseSession(paneId);
+  }, [currentPane]);
+
+  const hidePane = useCallback(async () => {
+    const paneId = currentPane();
+    if (paneId) await hideSession(paneId);
+  }, [currentPane]);
+
+  const nextWaiting = useCallback(async () => {
+    const sessionId = nextWaitingSession();
+    if (sessionId) await showSession(sessionId);
+    else toast.info(t("sessions.waiting.empty"));
+  }, [t]);
 
   const findInTerminal = useCallback(() => {
-    const ws = workspaces.find((w) => w.id === activeWorkspaceId);
-    const paneId =
-      ws?.activePaneId ??
-      collectTerminalIds(parseRoot(ws?.rootJson ?? null))[0];
+    const paneId = currentPane();
     if (paneId) useUiStore.getState().openTerminalSearch(paneId);
-  }, [activeWorkspaceId, workspaces]);
+  }, [currentPane]);
 
   const focusNeighborPane = useCallback(
     async (side: Edge) => {
-      if (!activeWorkspaceId) return;
+      const current = currentPane();
+      if (!activeWorkspaceId || !current) return;
       const ws = useWorkspaceStore.getState().getWorkspace(activeWorkspaceId);
-      const root = parseRoot(ws?.rootJson ?? null);
-      if (!ws || !root) return;
-      const current = ws.activePaneId ?? collectTerminalIds(root)[0];
-      const target = current ? findNeighborPane(root, current, side) : null;
+      const root = parseRoot(ws?.rootJson);
+      const target = root ? findNeighborPane(root, current, side) : null;
       if (!target) return;
       const ui = useUiStore.getState();
-      if (ui.focusedPanes[ws.id]) ui.setFocusedPane(ws.id, target);
-      await saveWorkspace({ ...ws, activePaneId: target });
+      if (ui.focusedPanes[activeWorkspaceId]) {
+        ui.setFocusedPane(activeWorkspaceId, target);
+      }
+      await activatePane(activeWorkspaceId, target);
     },
-    [activeWorkspaceId, saveWorkspace],
+    [activeWorkspaceId, currentPane],
   );
 
   const toggleFocusPane = useCallback(async () => {
     if (!activeWorkspaceId) return;
-    const ws = workspaces.find((w) => w.id === activeWorkspaceId);
-    if (!ws) return;
     const ui = useUiStore.getState();
-    if (ui.focusedPanes[ws.id]) {
-      ui.setFocusedPane(ws.id, null);
+    if (ui.focusedPanes[activeWorkspaceId]) {
+      ui.setFocusedPane(activeWorkspaceId, null);
       return;
     }
-    const root = parseRoot(ws.rootJson);
-    if (!root || root.type === "terminal") return;
-    const target =
-      ws.activePaneId && findNode(root, ws.activePaneId)
-        ? ws.activePaneId
-        : collectTerminalIds(root)[0] ?? null;
-    if (!target) return;
-    ui.setFocusedPane(ws.id, target);
-    if (ws.activePaneId !== target) {
-      await saveWorkspace({ ...ws, activePaneId: target });
+    const ws = useWorkspaceStore.getState().getWorkspace(activeWorkspaceId);
+    const target = currentPane();
+    if (!target || collectVisibleIds(parseRoot(ws?.rootJson)).length < 2) {
+      return;
     }
-  }, [activeWorkspaceId, saveWorkspace, workspaces]);
+    ui.setFocusedPane(activeWorkspaceId, target);
+    await activatePane(activeWorkspaceId, target);
+  }, [activeWorkspaceId, currentPane]);
 
   const nextWorkspace = useCallback(async () => {
     if (!activeProjectId) return;
@@ -238,10 +170,13 @@ export function useCommandActions(options: {
       toggleTmuxPanel,
       openPalette: () => setPaletteOpen(true),
       newWorkspace,
-      newTerminal,
-      splitHorizontal: () => splitInDirection("row"),
-      splitVertical: () => splitInDirection("column"),
+      newTerminal: () => addToActive("row"),
+      splitHorizontal: () => addToActive("row"),
+      splitVertical: () => addToActive("column"),
       closePane,
+      hidePane,
+      toggleWaiting,
+      nextWaiting,
       findInTerminal,
       focusNeighborPane,
       nextWorkspace,
@@ -264,11 +199,13 @@ export function useCommandActions(options: {
     }),
     [
       activeProjectId,
+      addToActive,
       closePane,
       findInTerminal,
       focusNeighborPane,
-      newTerminal,
+      hidePane,
       newWorkspace,
+      nextWaiting,
       nextWorkspace,
       prevWorkspace,
       projects,
@@ -276,7 +213,6 @@ export function useCommandActions(options: {
       selectWorkspace,
       setPaletteOpen,
       setSettingsOpen,
-      splitInDirection,
       toggleFocusPane,
       toggleZenMode,
       toggleGitPanel,
@@ -284,6 +220,7 @@ export function useCommandActions(options: {
       toggleTasksPanel,
       toggleTmuxPanel,
       toggleSidebar,
+      toggleWaiting,
       workspaces,
     ],
   );

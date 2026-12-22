@@ -30,6 +30,7 @@ describe("PaneContextMenu", () => {
         selectedProfileId={null}
         onSplit={vi.fn()}
         onToggleFocus={vi.fn()}
+        onHide={vi.fn()}
         onRename={vi.fn()}
         onSelectProfile={onSelectProfile}
         onClose={vi.fn()}

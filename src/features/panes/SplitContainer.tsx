@@ -1,15 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { LayoutChange } from "@/features/workspaces/layout";
 import type { PaneNode, SplitContainer as SplitNode } from "./model";
 import { MIN_PANE_SIZE_PX } from "./constants";
 import { PaneDivider } from "./PaneDivider";
-import { findNode, normalizeSizes, resizeSplit } from "./tree";
+import { findNode, normalizeSizes, resizeVisibleSplit } from "./tree";
 
 export type SplitContainerProps = {
+  /** As far as it is on screen; hidden children are left out. */
   node: SplitNode;
-  root: PaneNode;
   focusedLeafId?: string | null;
   renderChild: (child: PaneNode) => React.ReactNode;
-  onTreeChange: (next: PaneNode) => void;
+  onTreeChange: (change: LayoutChange) => void;
 };
 
 function clampPair(
@@ -34,7 +35,6 @@ function clampPair(
 
 export function SplitContainerView({
   node,
-  root,
   focusedLeafId,
   renderChild,
   onTreeChange,
@@ -50,7 +50,12 @@ export function SplitContainerView({
   const visualRef = useRef<number[] | null>(null);
   visualRef.current = visualSizes;
 
-  const sizes = visualSizes ?? node.sizes;
+  // Hidden children take a share as well, so these may not add up to 100.
+  const nodeSizes = useMemo(() => {
+    const normalized = normalizeSizes(node.sizes);
+    return normalized.ok ? normalized.value : node.sizes;
+  }, [node.sizes]);
+  const sizes = visualSizes ?? nodeSizes;
 
   useEffect(() => {
     if (!dragRef.current) {
@@ -94,13 +99,12 @@ export function SplitContainerView({
     dragRef.current = null;
     setDragging(false);
 
-    const finalSizes = visualRef.current ?? node.sizes;
-    const result = resizeSplit(root, node.id, finalSizes);
+    const finalSizes = visualRef.current;
     setVisualSizes(null);
-    if (result.ok) {
-      onTreeChange(result.value);
+    if (finalSizes) {
+      onTreeChange((root) => resizeVisibleSplit(root, node, finalSizes));
     }
-  }, [node.id, node.sizes, onTreeChange, root]);
+  }, [node, onTreeChange]);
 
   const handlePointerDown = (
     index: number,
@@ -114,7 +118,7 @@ export function SplitContainerView({
     }
     dragRef.current = {
       index,
-      startSizes: [...(visualSizes ?? node.sizes)],
+      startSizes: [...sizes],
       pointerId: event.pointerId,
     };
     setDragging(true);

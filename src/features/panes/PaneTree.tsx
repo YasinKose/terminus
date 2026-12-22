@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useId, useMemo, useRef, useState } from "react";
 import {
+  EyeOff,
   GripVertical,
   Maximize2,
   Minimize2,
@@ -42,11 +43,18 @@ import { createTerminalLeaf } from "./model";
 import { usePaneDragStore } from "./paneDragStore";
 import { SplitContainerView } from "./SplitContainer";
 import {
+  collectTerminalIds,
   findNode,
   renameTerminal,
   setTerminalProfile,
   splitPane,
+  visibleTree,
 } from "./tree";
+import type { LayoutChange } from "@/features/workspaces/layout";
+import { useSessionMemory } from "@/features/sessions/sessionMemory";
+import { hideSession } from "@/features/sessions/sessionActions";
+import { reportError } from "@/lib/errors";
+import { sessionTitle } from "@/features/sessions/sessionTitle";
 import { useTranslation } from "react-i18next";
 
 export type PaneTreeProps = {
@@ -56,7 +64,7 @@ export type PaneTreeProps = {
   activePaneId?: string | null;
   focusedPaneId?: string | null;
   onTreeChange: (
-    next: PaneNode,
+    change: LayoutChange,
     options?: { activePaneId?: string },
   ) => void;
   onActivatePane?: (paneId: string) => void;
@@ -106,10 +114,8 @@ function TerminalLeafView({
   const attention = useAttentionStore((s) => s.waiting[leaf.id] ?? null);
   const focused = activePaneId === leaf.id;
   const isFocused = focusedLeafId === leaf.id;
-  const displayTitle =
-    leaf.titleOverride?.trim() ||
-    session?.title?.trim() ||
-    t("terminal.defaultTitle");
+  const memory = useSessionMemory((s) => s.entries[leaf.id]);
+  const displayTitle = sessionTitle(leaf, session, memory);
   const profileLabel = paneProfileLabel(
     leaf.profileId,
     profiles,
@@ -201,6 +207,12 @@ function TerminalLeafView({
     setRenameOpen(false);
   };
 
+  const hide = () => {
+    hideSession(leaf.id).catch((error) =>
+      reportError(t("errors.changeLayout"), error),
+    );
+  };
+
   const requestClose = () => {
     useCloseRequestStore.getState().requestClose({
       kind: "terminal",
@@ -219,6 +231,7 @@ function TerminalLeafView({
         selectedProfileId={leaf.profileId}
         onSplit={(direction) => onSplit(leaf.id, direction)}
         onToggleFocus={onToggleFocus}
+        onHide={hide}
         onRename={openRenameDialog}
         onSelectProfile={(profileId) => onSelectProfile(leaf.id, profileId)}
         onClose={requestClose}
@@ -333,6 +346,18 @@ function TerminalLeafView({
               ) : null}
               <button
                 type="button"
+                className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 outline-none transition duration-150 group-hover/pane:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/35"
+                aria-label={t("panes.hide")}
+                title={t("panes.hide")}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  hide();
+                }}
+              >
+                <EyeOff aria-hidden className="size-3.5" />
+              </button>
+              <button
+                type="button"
                 data-testid={`close-pane-${leaf.id}`}
                 className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors duration-150 hover:bg-destructive/15 hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring/35"
                 aria-label={t("terminal.close")}
@@ -351,12 +376,7 @@ function TerminalLeafView({
                 profileId={leaf.profileId}
                 initialCwd={leaf.initialCwd || null}
                 tmuxSession={leaf.tmuxSession}
-                title={
-                  leaf.titleOverride ??
-                  (leaf.tmuxSession
-                    ? `tmux: ${leaf.tmuxSession}`
-                    : t("terminal.defaultTitle"))
-                }
+                title={displayTitle}
                 focused={focused}
                 showChrome={false}
               />
@@ -428,46 +448,35 @@ export function PaneTree({
 }: PaneTreeProps) {
   const profiles = useProfileStore((state) => state.profiles);
 
+  const visible = useMemo(() => visibleTree(root), [root]);
   const focusedLeafId =
-    focusedPaneId && findNode(root, focusedPaneId) ? focusedPaneId : null;
+    focusedPaneId && findNode(visible, focusedPaneId) ? focusedPaneId : null;
 
   const handleRenameTerminal = useCallback(
-    (terminalId: string, title: string) => {
-      const renamed = renameTerminal(root, terminalId, title);
-      if (renamed.ok) onTreeChange(renamed.value);
-    },
-    [onTreeChange, root],
+    (terminalId: string, title: string) =>
+      onTreeChange((current) => renameTerminal(current, terminalId, title)),
+    [onTreeChange],
   );
 
   const handleSelectProfile = useCallback(
-    (terminalId: string, profileId: string | null) => {
-      const updated = setTerminalProfile(root, terminalId, profileId);
-      if (updated.ok) onTreeChange(updated.value);
-    },
-    [onTreeChange, root],
+    (terminalId: string, profileId: string | null) =>
+      onTreeChange((current) =>
+        setTerminalProfile(current, terminalId, profileId),
+      ),
+    [onTreeChange],
   );
-
-  // Splitting first asks for the shell's folder; the layout may change meanwhile.
-  const latestRef = useRef({ root, onTreeChange });
-  useEffect(() => {
-    latestRef.current = { root, onTreeChange };
-  }, [onTreeChange, root]);
 
   const handleSplit = useCallback(
     async (terminalId: string, direction: "row" | "column") => {
       const initialCwd = await resolveSplitCwd(terminalId);
       const leaf = createTerminalLeaf(crypto.randomUUID(), { initialCwd });
-      const { root: currentRoot, onTreeChange: commit } = latestRef.current;
-      const updated = splitPane(
-        currentRoot,
-        terminalId,
-        direction,
-        leaf,
-        crypto.randomUUID(),
+      onTreeChange(
+        (current) =>
+          splitPane(current, terminalId, direction, leaf, crypto.randomUUID()),
+        { activePaneId: leaf.id },
       );
-      if (updated.ok) commit(updated.value, { activePaneId: leaf.id });
     },
-    [],
+    [onTreeChange],
   );
 
   const renderNode = useCallback(
@@ -480,7 +489,7 @@ export function PaneTree({
             workspaceId={workspaceId}
             activePaneId={activePaneId}
             focusedLeafId={focusedLeafId}
-            singleLeaf={root.type === "terminal"}
+            singleLeaf={collectTerminalIds(visible).length === 1}
             profiles={profiles}
             onActivate={onActivatePane}
             onDragCommit={onDragCommit}
@@ -495,7 +504,6 @@ export function PaneTree({
       return (
         <SplitContainerView
           node={node}
-          root={root}
           focusedLeafId={focusedLeafId}
           onTreeChange={onTreeChange}
           renderChild={renderNode}
@@ -514,11 +522,12 @@ export function PaneTree({
       onTreeChange,
       profiles,
       projectId,
-      root,
+      visible,
       workspaceId,
     ],
   );
 
+  if (!visible) return null;
   return (
     <div
       data-testid="pane-tree"
@@ -526,7 +535,7 @@ export function PaneTree({
       data-workspace-id={workspaceId}
       className="h-full min-h-0 w-full min-w-0"
     >
-      {renderNode(root)}
+      {renderNode(visible)}
     </div>
   );
 }

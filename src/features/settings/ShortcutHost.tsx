@@ -46,6 +46,15 @@ function runCommand(id: ShortcutCommandId, ctx: CommandContext): void {
     case "closePane":
       ctx.closePane();
       break;
+    case "hidePane":
+      void ctx.hidePane();
+      break;
+    case "toggleWaiting":
+      ctx.toggleWaiting();
+      break;
+    case "nextWaiting":
+      void ctx.nextWaiting();
+      break;
     case "toggleFocus":
       ctx.toggleFocus();
       break;

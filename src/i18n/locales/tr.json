@@ -204,7 +204,8 @@
         "twoModifiers": "En az iki değiştirici tuş kullanın",
         "conflict": "Kısayol başka bir komutla çakışıyor",
         "saveFailed": "Gezgin kısayolu kaydedilemedi. Tekrar deneyin."
-      }
+      },
+      "unassigned": "Kısayol yok"
     },
     "profiles": {
       "title": "Terminal profilleri",
@@ -284,7 +285,10 @@
     "nextWorkspace": "Sonraki çalışma alanı",
     "prevWorkspace": "Önceki çalışma alanı",
     "goToProject": "Projeye git: {{name}}",
-    "goToWorkspace": "Çalışma alanına git: {{name}}"
+    "goToWorkspace": "Çalışma alanına git: {{name}}",
+    "hidePane": "Oturumu gizle",
+    "nextWaiting": "Sonraki bekleyen oturuma git",
+    "toggleWaiting": "Sizi bekleyenler"
   },
   "commandPalette": {
     "title": "Komut paleti",
@@ -338,7 +342,9 @@
       "selectTitle": "Bir çalışma alanı seçin",
       "selectDescription": "Çalışma alanı etkin olduğunda terminaliniz başlayacak.",
       "startTitle": "Bir terminal başlatın",
-      "startDescription": "Bu çalışma alanı hazır. Başlamak için yerel bir kabuk açın."
+      "startDescription": "Bu çalışma alanı hazır. Başlamak için yerel bir kabuk açın.",
+      "allHiddenTitle": "Ekranda oturum yok",
+      "allHiddenDescription": "Soldaki göze basarak birini gösterin."
     }
   },
   "closeDialogs": {
@@ -413,8 +419,10 @@
       "rename": "Terminali yeniden adlandır…",
       "profile": "Profil",
       "globalDefault": "Genel varsayılan — {{name}}",
-      "close": "Terminali kapat…"
-    }
+      "close": "Terminali kapat…",
+      "hide": "Gizle"
+    },
+    "hide": "Gizle; program çalışmaya devam eder"
   },
   "navigator": {
     "region": "Çalışma alanı gezgini",
@@ -631,7 +639,8 @@
     "fileDrop": "Bırakılan dosyalar dinlenemedi",
     "notify": "Bildirim gönderilemedi",
     "notifications": "Bildirimler başlatılamadı",
-    "openTerminal": "Terminal açılamadı"
+    "openTerminal": "Terminal açılamadı",
+    "changeLayout": "Yerleşim değiştirilemedi"
   },
   "updates": {
     "titlebar": "{{version}} sürümüne güncelle",
@@ -700,6 +709,11 @@
         }
       },
       "permission": "Bildirim gelmiyorsa işletim sisteminin bildirim ayarlarında Terminus'a izin verin."
+    }
+  },
+  "sessions": {
+    "waiting": {
+      "empty": "Sizi bekleyen oturum yok."
     }
   }
 }

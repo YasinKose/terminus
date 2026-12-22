@@ -204,7 +204,8 @@
         "twoModifiers": "Use at least two modifier keys",
         "conflict": "Shortcut conflicts with another command",
         "saveFailed": "Could not save navigator shortcut. Try again."
-      }
+      },
+      "unassigned": "No shortcut"
     },
     "profiles": {
       "title": "Terminal profiles",
@@ -284,7 +285,10 @@
     "nextWorkspace": "Next workspace",
     "prevWorkspace": "Previous workspace",
     "goToProject": "Go to project: {{name}}",
-    "goToWorkspace": "Go to workspace: {{name}}"
+    "goToWorkspace": "Go to workspace: {{name}}",
+    "hidePane": "Hide terminal",
+    "nextWaiting": "Go to the next waiting terminal",
+    "toggleWaiting": "Waiting for you"
   },
   "commandPalette": {
     "title": "Command palette",
@@ -338,7 +342,9 @@
       "selectTitle": "Select a workspace",
       "selectDescription": "Your terminal will start when the workspace becomes active.",
       "startTitle": "Start a terminal",
-      "startDescription": "This workspace is ready. Open a local shell to begin."
+      "startDescription": "This workspace is ready. Open a local shell to begin.",
+      "allHiddenTitle": "No terminal on screen",
+      "allHiddenDescription": "Select the eye of a terminal in the list on the left to show it."
     }
   },
   "closeDialogs": {
@@ -413,8 +419,10 @@
       "rename": "Rename terminal…",
       "profile": "Profile",
       "globalDefault": "Global default — {{name}}",
-      "close": "Close terminal…"
-    }
+      "close": "Close terminal…",
+      "hide": "Hide"
+    },
+    "hide": "Hide; the program keeps running"
   },
   "navigator": {
     "region": "Workspace navigator",
@@ -631,7 +639,8 @@
     "fileDrop": "Could not listen for dropped files",
     "notify": "Could not send the notification",
     "notifications": "Could not start notifications",
-    "openTerminal": "Could not open the terminal"
+    "openTerminal": "Could not open the terminal",
+    "changeLayout": "Could not change the layout"
   },
   "updates": {
     "titlebar": "Update {{version}}",
@@ -701,6 +710,11 @@
         }
       },
       "permission": "If none appear, allow Terminus in the notification settings of your operating system."
+    }
+  },
+  "sessions": {
+    "waiting": {
+      "empty": "No terminal is waiting for you."
     }
   }
 }

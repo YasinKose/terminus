@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { tauriSettingsApi, type SettingsApi } from "@/lib/tauri/settings";
 
-const MEMORY_KEY = "sessionMemory";
+export const SESSION_MEMORY_KEY = "sessionMemory";
 export const SAVE_AFTER_MS = 2000;
 const MAX_TITLE_LENGTH = 200;
 const CLAUDE_ID =
@@ -114,7 +114,7 @@ export const useSessionMemory = create<SessionMemoryState>((set, get) => {
       if (!dirty) return;
       dirty = false;
       try {
-        await api.saveSetting(MEMORY_KEY, get().entries);
+        await api.saveSetting(SESSION_MEMORY_KEY, get().entries);
       } catch (error) {
         // Only names and resume offers are at stake; the next change retries.
         dirty = true;

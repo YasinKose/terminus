@@ -25,6 +25,9 @@ export type CommandContext = {
   splitHorizontal: () => void | Promise<void>;
   splitVertical: () => void | Promise<void>;
   closePane: () => void;
+  hidePane: () => void | Promise<void>;
+  toggleWaiting: () => void;
+  nextWaiting: () => void | Promise<void>;
   findInTerminal: () => void;
   focusNeighborPane: (side: Edge) => void | Promise<void>;
   nextWorkspace: () => void | Promise<void>;
@@ -146,6 +149,24 @@ export function buildCommands(
       id: "closePane",
       label: t("commands.closePane"),
       run: () => ctx.closePane(),
+    },
+    {
+      id: "hidePane",
+      label: t("commands.hidePane"),
+      keywords: ["background", "eye"],
+      run: () => ctx.hidePane(),
+    },
+    {
+      id: "nextWaiting",
+      label: t("commands.nextWaiting"),
+      keywords: ["blocked", "question", "attention"],
+      run: () => ctx.nextWaiting(),
+    },
+    {
+      id: "toggleWaiting",
+      label: t("commands.toggleWaiting"),
+      keywords: ["bell", "attention", "notifications"],
+      run: () => ctx.toggleWaiting(),
     },
     {
       id: "nextWorkspace",

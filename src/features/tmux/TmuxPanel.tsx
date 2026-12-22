@@ -5,9 +5,7 @@ import {
   WorkbenchPanel,
   WorkbenchSectionHeader,
 } from "@/components/workbench/WorkbenchPanel";
-import { createTerminalLeaf } from "@/features/panes/model";
-import { parseRoot } from "@/features/panes/parseRoot";
-import { collectTerminalIds, splitPane } from "@/features/panes/tree";
+import { addTerminal } from "@/features/sessions/sessionActions";
 import { useTmuxStore } from "@/features/tmux/tmuxStore";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import { reportError } from "@/lib/errors";
@@ -35,7 +33,6 @@ export function TmuxPanel({ projectId, open, onClose }: TmuxPanelProps) {
 
   const workspaces = useWorkspaceStore((s) => s.workspaces);
   const activeWorkspaceId = useWorkspaceStore((s) => s.activeWorkspaceId);
-  const saveWorkspace = useWorkspaceStore((s) => s.saveWorkspace);
 
   useEffect(() => {
     if (!open) return;
@@ -55,42 +52,12 @@ export function TmuxPanel({ projectId, open, onClose }: TmuxPanelProps) {
       return;
     }
     try {
-      let root = parseRoot(ws.rootJson);
-      const leaf = createTerminalLeaf(crypto.randomUUID(), {
-        initialCwd: "",
-        titleOverride: `tmux: ${session.name}`,
-        tmuxSession: session.name,
-      });
-      if (!root) {
-        root = leaf;
-        await saveWorkspace({
-          ...ws,
-          rootJson: JSON.stringify(root),
-          activePaneId: leaf.id,
-          updatedAt: Date.now(),
-        });
-        return;
-      }
-      const targetId = ws.activePaneId ?? collectTerminalIds(root)[0];
-      if (!targetId) {
-        await saveWorkspace({
-          ...ws,
-          rootJson: JSON.stringify(leaf),
-          activePaneId: leaf.id,
-          updatedAt: Date.now(),
-        });
-        return;
-      }
-      const split = splitPane(root, targetId, "row", leaf, crypto.randomUUID());
-      if (!split.ok) {
-        reportError(t("errors.attachTmux"), split.error);
-        return;
-      }
-      await saveWorkspace({
-        ...ws,
-        rootJson: JSON.stringify(split.value),
-        activePaneId: leaf.id,
-        updatedAt: Date.now(),
+      await addTerminal(ws.id, {
+        leaf: {
+          initialCwd: "",
+          titleOverride: `tmux: ${session.name}`,
+          tmuxSession: session.name,
+        },
       });
     } catch (error) {
       reportError(t("errors.attachTmux"), error);

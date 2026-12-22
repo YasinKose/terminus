@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProfileRecord } from "@/lib/tauri/contracts";
 import { useProfileStore } from "@/features/profiles/profileStore";
-import { PaneTree } from "./PaneTree";
+import { PaneTree, type PaneTreeProps } from "./PaneTree";
 import {
   createTerminalLeaf,
   type PaneNode,
@@ -57,6 +57,18 @@ function split(
   };
 }
 
+/** Reports the layout that a requested change leads to. */
+function applyTo(
+  root: PaneNode,
+  onTreeChange: (next: PaneNode, options?: { activePaneId?: string }) => void,
+): PaneTreeProps["onTreeChange"] {
+  return (change, options) => {
+    const next = change(root);
+    if (!next.ok) throw new Error(next.error);
+    onTreeChange(next.value, options);
+  };
+}
+
 describe("PaneTree", () => {
   it("renders a single terminal leaf with stable key/id", () => {
     const root = createTerminalLeaf("t-only");
@@ -79,7 +91,7 @@ describe("PaneTree", () => {
         root={root}
         projectId="p1"
         workspaceId="ws-1"
-        onTreeChange={onTreeChange}
+        onTreeChange={applyTo(root, onTreeChange)}
       />,
     );
 
@@ -147,14 +159,14 @@ describe("PaneTree", () => {
       <PaneTree
         root={withSibling}
         projectId="p1" workspaceId="ws-1"
-        onTreeChange={onTreeChange}
+        onTreeChange={applyTo(withSibling, onTreeChange)}
       />,
     );
     expect(screen.getByTestId("terminal-t-keep")).toBeTruthy();
     expect(screen.getByTestId("terminal-t-gone")).toBeTruthy();
 
     rerender(
-      <PaneTree root={onlyKeep} projectId="p1" workspaceId="ws-1" onTreeChange={onTreeChange} />,
+      <PaneTree root={onlyKeep} projectId="p1" workspaceId="ws-1" onTreeChange={applyTo(onlyKeep, onTreeChange)} />,
     );
     expect(screen.getByTestId("terminal-t-keep")).toBeTruthy();
     expect(screen.queryByTestId("terminal-t-gone")).toBeNull();
@@ -180,7 +192,7 @@ describe("PaneTree", () => {
 
     render(
       <div style={{ width: 400, height: 200 }}>
-        <PaneTree root={root} projectId="p1" workspaceId="ws-1" onTreeChange={onTreeChange} />
+        <PaneTree root={root} projectId="p1" workspaceId="ws-1" onTreeChange={applyTo(root, onTreeChange)} />
       </div>,
     );
 
@@ -242,7 +254,7 @@ describe("PaneTree", () => {
 
     render(
       <div style={{ width: 400, height: 200 }}>
-        <PaneTree root={root} projectId="p1" workspaceId="ws-1" onTreeChange={onTreeChange} />
+        <PaneTree root={root} projectId="p1" workspaceId="ws-1" onTreeChange={applyTo(root, onTreeChange)} />
       </div>,
     );
 
@@ -296,7 +308,7 @@ describe("PaneTree", () => {
 
     render(
       <div style={{ width: 200, height: 400 }}>
-        <PaneTree root={root} projectId="p1" workspaceId="ws-1" onTreeChange={onTreeChange} />
+        <PaneTree root={root} projectId="p1" workspaceId="ws-1" onTreeChange={applyTo(root, onTreeChange)} />
       </div>,
     );
 
@@ -349,7 +361,7 @@ describe("PaneTree", () => {
         root={root}
         projectId="p1"
         workspaceId="ws-1"
-        onTreeChange={onTreeChange}
+        onTreeChange={applyTo(root, onTreeChange)}
       />,
     );
 
@@ -437,7 +449,7 @@ describe("PaneTree", () => {
           root={root}
           projectId="p1"
           workspaceId="ws-1"
-          onTreeChange={onTreeChange}
+          onTreeChange={applyTo(root, onTreeChange)}
         />,
       );
 
@@ -464,7 +476,7 @@ describe("PaneTree", () => {
           root={root}
           projectId="p1"
           workspaceId="ws-1"
-          onTreeChange={onTreeChange}
+          onTreeChange={applyTo(root, onTreeChange)}
         />,
       );
 

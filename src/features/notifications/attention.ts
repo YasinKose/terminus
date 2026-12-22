@@ -8,7 +8,7 @@ import { reportError } from "@/lib/errors";
 import { useProjectStore } from "@/features/projects/projectStore";
 import { useSettingsStore } from "@/features/settings/settingsStore";
 import { useSourcePreviewStore } from "@/features/source-preview/sourcePreviewStore";
-import { useTerminalStore } from "@/features/terminal/terminalStore";
+import { currentSessionTitle } from "@/features/sessions/sessionTitle";
 import { useUiStore } from "@/features/ui/uiStore";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import { findTerminal } from "./findTerminal";
@@ -136,10 +136,9 @@ function describeTerminal(sessionId: string): string {
   const project = useProjectStore
     .getState()
     .projects.find(({ id }) => id === found?.workspace.projectId);
-  const title =
-    found?.leaf.titleOverride?.trim() ||
-    useTerminalStore.getState().sessions[sessionId]?.title.trim() ||
-    i18n.t("terminal.defaultTitle");
+  const title = found
+    ? currentSessionTitle(found.leaf)
+    : i18n.t("terminal.defaultTitle");
   return [project?.displayName, found?.workspace.name, title]
     .filter(Boolean)
     .join(" · ");

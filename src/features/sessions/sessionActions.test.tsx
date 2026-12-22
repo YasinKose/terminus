@@ -1,0 +1,251 @@
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  resetAttentionForTests,
+  useAttentionStore,
+} from "@/features/notifications/attention";
+import {
+  createTerminalLeaf,
+  type PaneNode,
+  type SplitContainer,
+} from "@/features/panes/model";
+import { parseRoot } from "@/features/panes/parseRoot";
+import { collectTerminalIds, collectVisibleIds } from "@/features/panes/tree";
+import { useProjectStore } from "@/features/projects/projectStore";
+import { useSettingsStore } from "@/features/settings/settingsStore";
+import {
+  resetTerminalStoreForTests,
+  useTerminalStore,
+} from "@/features/terminal/terminalStore";
+import { useUiStore } from "@/features/ui/uiStore";
+import { WorkspaceArea } from "@/features/workspaces/WorkspaceArea";
+import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
+import type { WorkspaceRecord } from "@/lib/tauri/contracts";
+import type { WorkspaceApi } from "@/lib/tauri/workspaces";
+import {
+  dropSession,
+  hideSession,
+  moveSession,
+  nextWaitingSession,
+  renameSession,
+  showSession,
+} from "./sessionActions";
+
+vi.mock("@/features/terminal/TerminalPane", () => ({
+  TerminalPane: ({ sessionId }: { sessionId: string }) => (
+    <div data-testid={`terminal-${sessionId}`} />
+  ),
+}));
+vi.mock("@/features/terminal/splitCwd", () => ({
+  resolveSplitCwd: async (id: string) =>
+    useTerminalStore.getState().sessions[id]?.cwd ?? "",
+}));
+
+const row = (...ids: string[]): SplitContainer => ({
+  type: "split",
+  id: `split-${ids.join("")}`,
+  direction: "row",
+  children: ids.map((id) => createTerminalLeaf(id)),
+  sizes: ids.map(() => 100 / ids.length),
+});
+const record = (
+  id: string,
+  projectId: string,
+  root: PaneNode | null,
+  activePaneId: string | null,
+): WorkspaceRecord => ({
+  id,
+  projectId,
+  name: id,
+  rootJson: root && JSON.stringify(root),
+  activePaneId,
+  position: 0,
+  createdAt: 0,
+  updatedAt: 0,
+});
+const workspace = (id: string) =>
+  useWorkspaceStore.getState().getWorkspace(id)!;
+const root = (id: string) => parseRoot(workspace(id).rootJson);
+const saveTwoWorkspaces = vi.fn<WorkspaceApi["saveTwoWorkspaces"]>(
+  async (a, b) => [a, b],
+);
+// Slower than a click, so overlapping changes would start from the same layout.
+const saveWorkspace = vi.fn<WorkspaceApi["saveWorkspace"]>(async (saved) => {
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  return saved;
+});
+
+beforeEach(() => {
+  saveTwoWorkspaces.mockClear();
+  saveWorkspace.mockClear();
+  resetTerminalStoreForTests();
+  resetAttentionForTests();
+  useSettingsStore.setState({ settingsOpen: false });
+  useUiStore.setState({ focusedPanes: {}, keptEmpty: {} });
+  const project = { color: "#fff", createdAt: 0, updatedAt: 0 };
+  const projects = [
+    { ...project, id: "shop", displayName: "Shop", canonicalPath: "/shop", lastActiveWorkspaceId: "w1" },
+    { ...project, id: "blog", displayName: "Blog", canonicalPath: "/blog", lastActiveWorkspaceId: "w3" },
+  ];
+  const api = {
+    saveWorkspace,
+    saveTwoWorkspaces,
+    setLastActiveWorkspace: async (id: string) =>
+      projects.find((item) => item.id === id),
+  } as Partial<WorkspaceApi> as WorkspaceApi;
+  useProjectStore.getState().setApi(api);
+  useWorkspaceStore.getState().setApi(api);
+  useProjectStore.setState({ activeProjectId: "shop", projects });
+  useWorkspaceStore.setState({
+    activeWorkspaceId: "w1",
+    workspaces: [
+      { ...record("w1", "shop", row("a", "b"), "a"), initialized: true },
+      { ...record("w2", "shop", createTerminalLeaf("c"), "c"), initialized: false },
+      { ...record("w3", "blog", null, null), initialized: false },
+    ],
+  });
+});
+afterEach(cleanup);
+
+const showArea = () => {
+  const Area = () => (
+    <WorkspaceArea
+      projectId="shop"
+      workspaces={useWorkspaceStore((s) => s.workspaces).filter(
+        ({ projectId }) => projectId === "shop",
+      )}
+      activeWorkspaceId="w1"
+    />
+  );
+  return render(<Area />);
+};
+
+describe("hiding and showing", () => {
+  it("selects the first terminal still on screen", async () => {
+    useUiStore.setState({ focusedPanes: { w1: "a" } });
+    await hideSession("a");
+    expect(collectVisibleIds(root("w1"))).toEqual(["b"]);
+    expect(workspace("w1").activePaneId).toBe("b");
+    expect(useUiStore.getState().focusedPanes.w1).toBeNull();
+  });
+
+  it("does not lose one of two changes made at once", async () => {
+    await Promise.all([hideSession("a"), hideSession("b")]);
+    expect(collectTerminalIds(root("w1"))).toEqual(["a", "b"]);
+    expect(collectVisibleIds(root("w1"))).toEqual([]);
+    expect(workspace("w1").activePaneId).toBeNull();
+  });
+
+  it("explains an empty screen and starts nothing", async () => {
+    showArea();
+    expect(screen.getByTestId("terminal-a")).toBeInTheDocument();
+    await hideSession("a");
+    await hideSession("b");
+    expect(await screen.findByText("No terminal on screen")).toBeVisible();
+    expect(screen.queryByTestId("terminal-a")).toBeNull();
+    expect(collectTerminalIds(root("w1"))).toEqual(["a", "b"]);
+  });
+
+  it("shows a hidden terminal in its workspace and leaves a maximised one", async () => {
+    await hideSession("b");
+    useUiStore.setState({ focusedPanes: { w1: "a" } });
+    useWorkspaceStore.setState({ activeWorkspaceId: "w2" });
+    await showSession("b");
+    expect(useWorkspaceStore.getState().activeWorkspaceId).toBe("w1");
+    expect(collectVisibleIds(root("w1"))).toEqual(["a", "b"]);
+    expect(workspace("w1").activePaneId).toBe("b");
+    expect(useUiStore.getState().focusedPanes.w1).toBeNull();
+  });
+});
+
+describe("moving", () => {
+  it("keeps the folder when the project changes, in one save", async () => {
+    useTerminalStore.getState().ensureSession("a", "shop");
+    useTerminalStore.getState().setCwd("a", "/shop/api");
+    await hideSession("a");
+    await moveSession("a", "w3");
+    expect(saveTwoWorkspaces).toHaveBeenCalledTimes(1);
+    expect(root("w3")).toMatchObject({
+      id: "a",
+      hidden: true,
+      initialCwd: "/shop/api",
+    });
+    expect(workspace("w3").activePaneId).toBeNull();
+    expect(useWorkspaceStore.getState().activeWorkspaceId).toBe("w1");
+  });
+
+  it("uses the old project's folder when the terminal never ran", async () => {
+    await moveSession("a", "w3");
+    expect(root("w3")).toMatchObject({ initialCwd: "/shop" });
+    expect(workspace("w3").activePaneId).toBe("a");
+  });
+
+  it("leaves an emptied workspace empty", async () => {
+    showArea();
+    await moveSession("a", "w2");
+    await moveSession("b", "w2");
+    expect(
+      await screen.findByRole("button", { name: "New terminal" }),
+    ).toBeVisible();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(root("w1")).toBeNull();
+    expect(collectTerminalIds(root("w2"))).toEqual(["c", "a", "b"]);
+    expect(workspace("w2").activePaneId).toBe("c");
+  });
+
+  it("does nothing within the same workspace or for a closed one", async () => {
+    await moveSession("a", "w1");
+    await moveSession("a", "gone");
+    expect(saveTwoWorkspaces).not.toHaveBeenCalled();
+  });
+
+  it("shows a hidden terminal where it is dropped beside another", async () => {
+    await hideSession("b");
+    await dropSession({
+      status: "dragging",
+      source: {
+        paneId: "b",
+        workspaceId: "w1",
+        projectId: "shop",
+        pointerId: 1,
+        origin: "list",
+      },
+      over: { kind: "pane", paneId: "a", zone: "left" },
+    });
+    expect(collectVisibleIds(root("w1"))).toEqual(["b", "a"]);
+    expect(workspace("w1").activePaneId).toBe("b");
+  });
+
+  it("follows a header that is dropped on another project", async () => {
+    await dropSession({
+      status: "dragging",
+      source: {
+        paneId: "a",
+        workspaceId: "w1",
+        projectId: "shop",
+        pointerId: 1,
+      },
+      over: { kind: "workspace", workspaceId: "w3" },
+    });
+    expect(useProjectStore.getState().activeProjectId).toBe("blog");
+    expect(workspace("w3").activePaneId).toBe("a");
+  });
+});
+
+it("renames a terminal wherever it is", async () => {
+  await renameSession("c", "  Logs ");
+  expect(root("w2")).toMatchObject({ titleOverride: "Logs" });
+});
+
+it("finds who needs the user most, but not the terminal in front", async () => {
+  useAttentionStore.setState({
+    windowActive: true,
+    waiting: { b: "finished", c: "failed", a: "blocked" },
+  });
+  expect(nextWaitingSession()).toBe("c");
+  useAttentionStore.setState({ windowActive: false });
+  expect(nextWaitingSession()).toBe("a");
+  useAttentionStore.setState({ waiting: {} });
+  expect(nextWaitingSession()).toBeNull();
+  await waitFor(() => undefined);
+});

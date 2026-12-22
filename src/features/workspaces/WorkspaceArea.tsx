@@ -1,30 +1,34 @@
 import { useCallback, useEffect } from "react";
-import type { WorkspaceRecord, WorkspaceView } from "@/lib/tauri/contracts";
+import type { WorkspaceView } from "@/lib/tauri/contracts";
 import { parseRoot } from "@/features/panes/parseRoot";
-import { createTerminalLeaf, type PaneNode } from "@/features/panes/model";
+import { createTerminalLeaf } from "@/features/panes/model";
+import { collectVisibleIds } from "@/features/panes/tree";
 import { PaneTree } from "@/features/panes/PaneTree";
-import {
-  commitDrag,
-  type DragCommitResult,
-} from "@/features/panes/PaneDragController";
 import { usePaneDragStore } from "@/features/panes/paneDragStore";
 import { useUiStore } from "@/features/ui/uiStore";
+import { dropSession } from "@/features/sessions/sessionActions";
+import {
+  activatePane,
+  changeLayout,
+  toRecord,
+  updateLayout,
+  type LayoutChange,
+} from "@/features/workspaces/layout";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
+import { reportError } from "@/lib/errors";
 import { Button } from "@/components/ui/button";
-import { SquareTerminal } from "lucide-react";
+import { EyeOff, SquareTerminal } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-function toRecord(ws: WorkspaceView, root: PaneNode | null): WorkspaceRecord {
-  return {
-    id: ws.id,
-    projectId: ws.projectId,
-    name: ws.name,
-    rootJson: root ? JSON.stringify(root) : null,
-    activePaneId: ws.activePaneId,
-    position: ws.position,
-    createdAt: ws.createdAt,
-    updatedAt: Date.now(),
-  };
+/** The first terminal of an empty workspace, in the project folder. */
+function startFirstTerminal(workspaceId: string): Promise<void> {
+  return changeLayout(async () => {
+    const store = useWorkspaceStore.getState();
+    const workspace = store.getWorkspace(workspaceId);
+    if (!workspace || workspace.rootJson) return;
+    const leaf = createTerminalLeaf(crypto.randomUUID());
+    await store.saveWorkspace(toRecord(workspace, leaf, leaf.id));
+  });
 }
 
 export type WorkspaceAreaProps = {
@@ -39,117 +43,49 @@ export function WorkspaceArea({
   activeWorkspaceId,
 }: WorkspaceAreaProps) {
   const { t } = useTranslation();
-  const saveWorkspace = useWorkspaceStore((s) => s.saveWorkspace);
-  const saveTwoWorkspaces = useWorkspaceStore((s) => s.saveTwoWorkspaces);
-  const activateWorkspace = useWorkspaceStore((s) => s.activateWorkspace);
   const endDrag = usePaneDragStore((s) => s.endDrag);
   const focusedPanes = useUiStore((s) => s.focusedPanes);
+  const keptEmpty = useUiStore((s) => s.keptEmpty);
   const toggleFocusedPane = useUiStore((s) => s.toggleFocusedPane);
 
   const initialized = workspaces.filter((w) => w.initialized);
 
-  useEffect(() => {
-    const active = workspaces.find((w) => w.id === activeWorkspaceId);
-    if (!active || !active.initialized) return;
-    if (active.rootJson) return;
+  const report = useCallback(
+    (change: Promise<unknown>) => {
+      change.catch((error) => reportError(t("errors.changeLayout"), error));
+    },
+    [t],
+  );
 
-    const leafId = crypto.randomUUID();
-    const root = createTerminalLeaf(leafId, { initialCwd: "" });
-    const next = {
-      ...active,
-      rootJson: JSON.stringify(root),
-      activePaneId: leafId,
-    };
-    void saveWorkspace(next);
-  }, [activeWorkspaceId, workspaces, saveWorkspace]);
+  const active = workspaces.find((w) => w.id === activeWorkspaceId);
+  const startsShell = Boolean(
+    active?.initialized && !active.rootJson && !keptEmpty[active.id],
+  );
+  useEffect(() => {
+    if (startsShell && activeWorkspaceId) {
+      report(startFirstTerminal(activeWorkspaceId));
+    }
+  }, [activeWorkspaceId, report, startsShell]);
 
   const handleTreeChange = useCallback(
     (
-      workspace: WorkspaceView,
-      next: PaneNode,
+      workspaceId: string,
+      change: LayoutChange,
       options?: { activePaneId?: string },
     ) => {
       const ui = useUiStore.getState();
-      if (options?.activePaneId && ui.focusedPanes[workspace.id]) {
-        ui.setFocusedPane(workspace.id, null);
+      if (options?.activePaneId && ui.focusedPanes[workspaceId]) {
+        ui.setFocusedPane(workspaceId, null);
       }
-      void saveWorkspace({
-        ...workspace,
-        rootJson: JSON.stringify(next),
-        ...(options?.activePaneId
-          ? { activePaneId: options.activePaneId }
-          : {}),
-      });
+      report(updateLayout(workspaceId, change, options?.activePaneId));
     },
-    [saveWorkspace],
-  );
-
-  const handleActivatePane = useCallback(
-    (workspace: WorkspaceView, paneId: string) => {
-      if (workspace.activePaneId === paneId) return;
-      void saveWorkspace({
-        ...workspace,
-        activePaneId: paneId,
-      });
-    },
-    [saveWorkspace],
-  );
-
-  const applyCommit = useCallback(
-    async (result: DragCommitResult) => {
-      if (!result.ok) return;
-      if (result.kind === "noop") return;
-
-      if (result.kind === "same-workspace") {
-        const ws = workspaces.find((w) => w.id === result.workspaceId);
-        if (!ws) return;
-        await saveWorkspace({
-          ...toRecord(ws, result.root),
-          activePaneId: result.activePaneId,
-        });
-        return;
-      }
-
-      const sourceWs = workspaces.find((w) => w.id === result.sourceWorkspaceId);
-      const destWs = workspaces.find((w) => w.id === result.destWorkspaceId);
-      if (!sourceWs || !destWs) return;
-
-      await saveTwoWorkspaces(
-        {
-          ...toRecord(sourceWs, result.sourceRoot),
-          activePaneId:
-            sourceWs.activePaneId === result.activePaneId
-              ? null
-              : sourceWs.activePaneId,
-        },
-        {
-          ...toRecord(destWs, result.destRoot),
-          activePaneId: result.activePaneId,
-        },
-      );
-      await activateWorkspace(result.destWorkspaceId);
-      useUiStore.getState().clearFocusedPanes([
-        result.sourceWorkspaceId,
-        result.destWorkspaceId,
-      ]);
-    },
-    [activateWorkspace, saveTwoWorkspaces, saveWorkspace, workspaces],
+    [report],
   );
 
   const handleDragCommit = useCallback(() => {
-    const drag = usePaneDragStore.getState().drag;
-    if (drag.status !== "dragging") return;
-
-    const roots: Record<string, PaneNode | null> = {};
-    for (const ws of workspaces) {
-      roots[ws.id] = parseRoot(ws.rootJson);
-    }
-
-    const result = commitDrag(drag, roots);
-    void applyCommit(result).finally(() => {
-      endDrag();
-    });
-  }, [applyCommit, endDrag, workspaces]);
+    report(dropSession(usePaneDragStore.getState().drag));
+    endDrag();
+  }, [endDrag, report]);
 
   if (initialized.length === 0) {
     return (
@@ -203,19 +139,24 @@ export function WorkspaceArea({
                   type="button"
                   size="sm"
                   className="mt-4"
-                  onClick={() => {
-                    const leafId = crypto.randomUUID();
-                    const leaf = createTerminalLeaf(leafId);
-                    void saveWorkspace({
-                      ...ws,
-                      rootJson: JSON.stringify(leaf),
-                      activePaneId: leafId,
-                    });
-                  }}
+                  onClick={() => report(startFirstTerminal(ws.id))}
                 >
                   <SquareTerminal aria-hidden className="size-3.5" />
                   {t("commands.newTerminal")}
                 </Button>
+              </div>
+            ) : collectVisibleIds(root).length === 0 ? (
+              <div className="flex h-full flex-col items-center justify-center p-6 text-center">
+                <EyeOff
+                  aria-hidden
+                  className="mb-3 size-5 text-muted-foreground"
+                />
+                <p className="text-sm font-medium text-foreground">
+                  {t("workspaces.area.allHiddenTitle")}
+                </p>
+                <p className="mt-1 max-w-xs text-xs leading-5 text-muted-foreground">
+                  {t("workspaces.area.allHiddenDescription")}
+                </p>
               </div>
             ) : (
               <PaneTree
@@ -224,10 +165,12 @@ export function WorkspaceArea({
                 workspaceId={ws.id}
                 activePaneId={ws.activePaneId}
                 focusedPaneId={focusedPanes[ws.id] ?? null}
-                onTreeChange={(next, options) =>
-                  handleTreeChange(ws, next, options)
+                onTreeChange={(change, options) =>
+                  handleTreeChange(ws.id, change, options)
                 }
-                onActivatePane={(paneId) => handleActivatePane(ws, paneId)}
+                onActivatePane={(paneId) =>
+                  report(activatePane(ws.id, paneId))
+                }
                 onToggleFocusPane={(paneId) =>
                   toggleFocusedPane(ws.id, paneId)
                 }

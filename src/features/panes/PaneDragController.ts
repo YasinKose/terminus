@@ -18,6 +18,8 @@ export type DragSource = {
   workspaceId: string;
   projectId: string;
   pointerId: number;
+  /** Dragged by its header, or as a row of the session list. */
+  origin?: "pane" | "list";
 };
 
 export type DragState =

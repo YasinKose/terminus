@@ -21,6 +21,7 @@ export type PaneContextMenuProps = {
   selectedProfileId: string | null;
   onSplit: (direction: "row" | "column") => void;
   onToggleFocus: () => void;
+  onHide: () => void;
   onRename: () => void;
   onSelectProfile: (profileId: string | null) => void;
   onClose: () => void;
@@ -32,6 +33,7 @@ export function PaneContextMenu({
   selectedProfileId,
   onSplit,
   onToggleFocus,
+  onHide,
   onRename,
   onSelectProfile,
   onClose,
@@ -51,6 +53,9 @@ export function PaneContextMenu({
         </ContextMenuItem>
         <ContextMenuItem onSelect={onToggleFocus}>
           {t("panes.menu.focus")}
+        </ContextMenuItem>
+        <ContextMenuItem onSelect={onHide}>
+          {t("panes.menu.hide")}
         </ContextMenuItem>
         <ContextMenuSeparator />
         <ContextMenuItem onSelect={onRename}>

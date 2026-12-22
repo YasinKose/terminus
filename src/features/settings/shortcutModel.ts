@@ -8,6 +8,9 @@ export type ShortcutCommandId =
   | "splitHorizontal"
   | "splitVertical"
   | "closePane"
+  | "hidePane"
+  | "nextWaiting"
+  | "toggleWaiting"
   | "toggleFocus"
   | "toggleZen"
   | "toggleSidebar"
@@ -32,6 +35,14 @@ export type ModifierChord = Omit<ShortcutChord, "key">;
 
 export type ShortcutMap = Record<ShortcutCommandId, ShortcutChord>;
 
+const UNASSIGNED: ShortcutChord = {
+  key: "",
+  meta: false,
+  ctrl: false,
+  alt: false,
+  shift: false,
+};
+
 export const DEFAULT_NAVIGATOR_MODIFIERS: ModifierChord = {
   meta: false,
   ctrl: true,
@@ -49,6 +60,9 @@ export const SHORTCUT_COMMANDS: {
   { id: "splitHorizontal", label: "Split horizontal" },
   { id: "splitVertical", label: "Split vertical" },
   { id: "closePane", label: "Close pane" },
+  { id: "hidePane", label: "Hide terminal" },
+  { id: "nextWaiting", label: "Go to the next waiting terminal" },
+  { id: "toggleWaiting", label: "Waiting for you" },
   { id: "toggleFocus", label: "Focus pane" },
   { id: "toggleZen", label: "Toggle zen mode" },
   { id: "toggleSidebar", label: "Toggle sidebar" },
@@ -69,6 +83,9 @@ export const DEFAULT_SHORTCUTS: ShortcutMap = {
   splitHorizontal: { key: "d", meta: true, ctrl: false, alt: false, shift: false },
   splitVertical: { key: "d", meta: true, ctrl: false, alt: false, shift: true },
   closePane: { key: "w", meta: true, ctrl: false, alt: false, shift: false },
+  hidePane: { key: "h", meta: true, ctrl: false, alt: false, shift: true },
+  nextWaiting: { key: "u", meta: true, ctrl: false, alt: false, shift: true },
+  toggleWaiting: { key: "b", meta: true, ctrl: false, alt: false, shift: true },
   toggleFocus: { key: "f", meta: true, ctrl: false, alt: false, shift: true },
   toggleZen: { key: "z", meta: true, ctrl: false, alt: false, shift: true },
   toggleSidebar: { key: "b", meta: true, ctrl: false, alt: false, shift: false },
@@ -157,6 +174,9 @@ export function defaultShortcutsForPlatform(
       alt: false,
       shift: true,
     },
+    hidePane: { key: "e", meta: false, ctrl: true, alt: true, shift: false },
+    nextWaiting: { key: "j", meta: false, ctrl: true, alt: false, shift: true },
+    toggleWaiting: { key: "b", meta: false, ctrl: true, alt: true, shift: false },
     toggleFocus: {
       key: "f",
       meta: false,
@@ -276,6 +296,7 @@ export function formatChord(
   chord: ShortcutChord,
   platform: DesktopPlatform,
 ): string {
+  if (!chord.key) return i18n.t("settings.shortcuts.unassigned");
   if (platform === "macos") return formatChordMac(chord);
   const parts: string[] = [];
   if (chord.ctrl) parts.push("Ctrl");
@@ -394,7 +415,7 @@ export function findConflicts(
     for (let j = i + 1; j < ids.length; j++) {
       const a = ids[i]!;
       const b = ids[j]!;
-      if (chordsEqual(map[a], map[b])) {
+      if (map[a].key && chordsEqual(map[a], map[b])) {
         conflicts.push({ a, b });
       }
     }
@@ -433,6 +454,15 @@ export function parseShortcutMap(
       alt: Boolean(e.alt),
       shift: Boolean(e.shift),
     };
+  }
+  // A command added by an update must not take a key the user already gave to
+  // another one; it stays without a key until the user picks one.
+  for (const { id } of SHORTCUT_COMMANDS) {
+    if (id in raw) continue;
+    const taken = SHORTCUT_COMMANDS.some(
+      (other) => other.id in raw && chordsEqual(result[other.id], result[id]),
+    );
+    if (taken) result[id] = { ...UNASSIGNED };
   }
   return result;
 }

@@ -54,6 +54,14 @@ export function collectVisibleIds(root: PaneNode | null | undefined): string[] {
   return collectTerminalIds(visibleTree(root));
 }
 
+export function collectTerminals(
+  root: PaneNode | null | undefined,
+): TerminalLeaf[] {
+  if (!root) return [];
+  if (root.type === "terminal") return [root];
+  return root.children.flatMap(collectTerminals);
+}
+
 type Rect = { left: number; top: number; right: number; bottom: number };
 
 function leafRects(node: PaneNode, rect: Rect, out: Map<string, Rect>): void {

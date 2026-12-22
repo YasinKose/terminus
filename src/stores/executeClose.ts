@@ -1,14 +1,19 @@
 import { parseRoot } from "@/features/panes/parseRoot";
 import { collectTerminalIds, removePane } from "@/features/panes/tree";
-import type { PaneNode } from "@/features/panes/model";
 import { getDefaultTerminalRuntimeRegistry } from "@/features/terminal/runtime";
 import { forgetTerminal } from "@/features/notifications/attention";
+import { findTerminal } from "@/features/notifications/findTerminal";
+import { useSessionMemory } from "@/features/sessions/sessionMemory";
 import { useTerminalStore } from "@/features/terminal/terminalStore";
 import { useProjectStore } from "@/features/projects/projectStore";
 import { useUiStore } from "@/features/ui/uiStore";
+import {
+  activePaneOf,
+  changeLayout,
+  toRecord,
+} from "@/features/workspaces/layout";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import { errorCode, errorMessage } from "@/lib/errors";
-import type { WorkspaceRecord, WorkspaceView } from "@/lib/tauri/contracts";
 import { tauriPtyApi, type PtyApi } from "@/lib/tauri/pty";
 import type { CloseRequest } from "./closeRequestStore";
 import { useCloseRequestStore } from "./closeRequestStore";
@@ -22,19 +27,6 @@ export type ExecuteCloseDeps = {
   registry?: { delete: (sessionId: string) => void; disposeAll?: () => void };
   destroyWindow?: () => Promise<void>;
 };
-
-function toRecord(ws: WorkspaceView, root: PaneNode | null): WorkspaceRecord {
-  return {
-    id: ws.id,
-    projectId: ws.projectId,
-    name: ws.name,
-    rootJson: root ? JSON.stringify(root) : null,
-    activePaneId: ws.activePaneId,
-    position: ws.position,
-    createdAt: ws.createdAt,
-    updatedAt: Date.now(),
-  };
-}
 
 async function closeSession(
   sessionId: string,
@@ -68,41 +60,33 @@ export async function executeClose(
 
   switch (request.kind) {
     case "terminal": {
-      const ws = useWorkspaceStore.getState().getWorkspace(request.workspaceId);
-      if (!ws) {
-        throw new Error(`workspace not found: ${request.workspaceId}`);
+      const { sessionId } = request;
+      const store = () => useWorkspaceStore.getState();
+      if (!findTerminal(store().workspaces, sessionId)) {
+        throw new Error(`terminal not found: ${sessionId}`);
       }
-      await closeSession(request.sessionId, ptyApi, registry);
-      if (
-        useUiStore.getState().focusedPanes[request.workspaceId] ===
-        request.sessionId
-      ) {
-        useUiStore
-          .getState()
-          .setFocusedPane(request.workspaceId, null);
-      }
-      const root = parseRoot(ws.rootJson);
-      if (!root) {
-        await useWorkspaceStore.getState().saveWorkspace({
-          ...toRecord(ws, null),
-          activePaneId: null,
-        });
-        break;
-      }
-      const removed = removePane(root, request.sessionId);
-      if (!removed.ok) {
-        throw new Error(removed.error);
-      }
-      const nextRoot = removed.value;
-      const activePaneId =
-        nextRoot && ws.activePaneId === request.sessionId
-          ? collectTerminalIds(nextRoot)[0] ?? null
-          : nextRoot
-            ? ws.activePaneId
-            : null;
-      await useWorkspaceStore.getState().saveWorkspace({
-        ...toRecord(ws, nextRoot),
-        activePaneId,
+      await closeSession(sessionId, ptyApi, registry);
+      useSessionMemory.getState().forget(sessionId);
+      await changeLayout(async () => {
+        // It may have been moved while its shell was ending.
+        const workspace = findTerminal(store().workspaces, sessionId)?.workspace;
+        const root = parseRoot(workspace?.rootJson);
+        if (!workspace || !root) return;
+        if (useUiStore.getState().focusedPanes[workspace.id] === sessionId) {
+          useUiStore.getState().setFocusedPane(workspace.id, null);
+        }
+        const removed = removePane(root, sessionId);
+        if (!removed.ok) throw new Error(removed.error);
+        await store().saveWorkspace(
+          toRecord(
+            workspace,
+            removed.value,
+            activePaneOf({
+              rootJson: removed.value ? JSON.stringify(removed.value) : null,
+              activePaneId: workspace.activePaneId,
+            }),
+          ),
+        );
       });
       break;
     }
@@ -114,6 +98,7 @@ export async function executeClose(
       const ids = collectTerminalIds(parseRoot(ws.rootJson));
       for (const id of ids) {
         await closeSession(id, ptyApi, registry);
+        useSessionMemory.getState().forget(id);
       }
       await useWorkspaceStore.getState().removeWorkspace(request.workspaceId);
       useUiStore.getState().clearFocusedPanes([request.workspaceId]);
@@ -127,6 +112,7 @@ export async function executeClose(
         const ids = collectTerminalIds(parseRoot(ws.rootJson));
         for (const id of ids) {
           await closeSession(id, ptyApi, registry);
+          useSessionMemory.getState().forget(id);
         }
       }
       await useProjectStore.getState().removeProject(request.projectId);
@@ -137,8 +123,15 @@ export async function executeClose(
     }
     case "application": {
       const sessions = Object.keys(useTerminalStore.getState().sessions);
-      for (const id of sessions) {
-        await closeSession(id, ptyApi, registry);
+      // Ending the programs must not look like the user ended them.
+      await useSessionMemory.getState().freeze();
+      try {
+        for (const id of sessions) {
+          await closeSession(id, ptyApi, registry);
+        }
+      } catch (error) {
+        useSessionMemory.getState().thaw();
+        throw error;
       }
       registry.disposeAll?.();
       useCloseRequestStore.getState().setAllowExit(true);

@@ -25,6 +25,16 @@ export interface UiStoreState {
   setFocusedPane: (workspaceId: string, paneId: string | null) => void;
   toggleFocusedPane: (workspaceId: string, paneId: string) => void;
   clearFocusedPanes: (workspaceIds: string[]) => void;
+  /** The list beside the project icons: one project, or who waits for you. */
+  sidebarView: "project" | "waiting";
+  setSidebarView: (view: UiStoreState["sidebarView"]) => void;
+  toggleWaiting: () => void;
+  /**
+   * Workspaces whose last terminal was moved away. An empty workspace normally
+   * starts a shell by itself, which nobody asked for here.
+   */
+  keptEmpty: Record<string, true>;
+  keepWorkspaceEmpty: (workspaceId: string) => void;
 }
 
 export const useUiStore = create<UiStoreState>((set, get) => ({
@@ -80,4 +90,15 @@ export const useUiStore = create<UiStoreState>((set, get) => ({
       for (const id of workspaceIds) delete next[id];
       return { focusedPanes: next };
     }),
+  sidebarView: "project",
+  setSidebarView: (view) => set({ sidebarView: view }),
+  toggleWaiting: () =>
+    set((s) =>
+      s.sidebarView === "waiting" && !s.sidebarCollapsed
+        ? { sidebarView: "project" }
+        : { sidebarView: "waiting", sidebarCollapsed: false },
+    ),
+  keptEmpty: {},
+  keepWorkspaceEmpty: (workspaceId) =>
+    set((s) => ({ keptEmpty: { ...s.keptEmpty, [workspaceId]: true } })),
 }));

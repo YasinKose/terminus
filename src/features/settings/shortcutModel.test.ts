@@ -283,3 +283,15 @@ describe("shortcutModel", () => {
     });
   });
 });
+
+describe("commands added by an update", () => {
+  it("do not take a key the user already gave to another command", () => {
+    const { nextWaiting, hidePane, ...before } = DEFAULT_SHORTCUTS;
+    const map = parseShortcutMap({ ...before, newTerminal: nextWaiting });
+    if (!map) throw new Error("the shortcuts were not read");
+    expect(map.newTerminal).toEqual(nextWaiting);
+    expect(map.nextWaiting.key).toBe("");
+    expect(map.hidePane).toEqual(hidePane);
+    expect(findConflicts(map)).toEqual([]);
+  });
+});

@@ -11,6 +11,12 @@ import {
 import { useAppearanceStore } from "@/features/appearance/appearanceStore";
 import { useProfileStore } from "@/features/profiles/profileStore";
 import { useSettingsStore } from "@/features/settings/settingsStore";
+import { parseRoot } from "@/features/panes/parseRoot";
+import { collectTerminalIds } from "@/features/panes/tree";
+import {
+  SESSION_MEMORY_KEY,
+  useSessionMemory,
+} from "@/features/sessions/sessionMemory";
 import { useRecoveryStore } from "@/features/settings/recoveryStore";
 import type { BootstrapState } from "@/lib/tauri/contracts";
 import { chooseRestoredProjectId } from "@/features/projects/selection";
@@ -61,6 +67,16 @@ const applyBootstrapState = async (
   useProfileStore.getState().hydrate(state.profiles);
   useSettingsStore.getState().hydrateFromBootstrap(state.settings);
   useAppearanceStore.getState().hydrateFromBootstrap(state.settings);
+  useSessionMemory
+    .getState()
+    .hydrate(
+      state.settings[SESSION_MEMORY_KEY],
+      new Set(
+        state.workspaces.flatMap(({ rootJson }) =>
+          collectTerminalIds(parseRoot(rootJson)),
+        ),
+      ),
+    );
 
   const activeProjectId = chooseRestoredProjectId(state);
   setState({

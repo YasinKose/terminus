@@ -57,6 +57,8 @@ pub struct PtySession {
     writer: Mutex<Option<Sender<Vec<u8>>>>,
     write_failed: AtomicBool,
     typed: AtomicBool,
+    /// Input that waits until a command has been typed for the user.
+    held_input: Mutex<Option<String>>,
     flow: FlowGate,
     child_killer: Mutex<Option<Box<dyn ChildKiller + Send + Sync>>>,
     child_process_id: Option<u32>,
@@ -79,7 +81,8 @@ fn is_terminal_reply(data: &str) -> bool {
     let Some(rest) = data.strip_prefix('\x1b') else {
         return data.is_empty();
     };
-    if rest.starts_with(['P', ']']) || rest == "[I" || rest == "[O" {
+    // Alone, these are Alt with a key.
+    if (rest.len() > 1 && rest.starts_with(['P', ']'])) || rest == "[I" || rest == "[O" {
         return true;
     }
     let Some(report) = rest.strip_prefix('[') else {
@@ -113,6 +116,7 @@ impl PtySession {
             writer: Mutex::new(Some(write_tx)),
             write_failed: AtomicBool::new(false),
             typed: AtomicBool::new(false),
+            held_input: Mutex::new(None),
             flow: FlowGate::default(),
             child_killer: Mutex::new(Some(child_killer)),
             child_process_id,
@@ -224,7 +228,27 @@ impl PtySession {
         if !is_terminal_reply(data) {
             self.typed.store(true, Ordering::SeqCst);
         }
+        let mut held = self.held_input.lock().expect("held input");
+        if let Some(held) = held.as_mut() {
+            held.push_str(data);
+            return Ok(());
+        }
         self.write_data(data)
+    }
+
+    /// Keeps input of the user back while `task` types something for them.
+    pub(super) fn hold_input<T>(
+        &self,
+        task: impl FnOnce() -> Result<T, AppError>,
+    ) -> Result<T, AppError> {
+        *self.held_input.lock().expect("held input") = Some(String::new());
+        let result = task();
+        let mut held = self.held_input.lock().expect("held input");
+        let data = held.take().unwrap_or_default();
+        if !data.is_empty() {
+            self.write_data(&data)?;
+        }
+        result
     }
 
     pub(super) fn was_typed_in(&self) -> bool {
@@ -568,7 +592,14 @@ mod tests {
         ] {
             assert!(is_terminal_reply(reply), "{reply:?}");
         }
-        for input in ["l", "\r", "\x1b[A", "\x1b[200~rm\x1b[201~", "\x1bb"] {
+        for input in [
+            "l",
+            "\r",
+            "\x1b[A",
+            "\x1b[200~rm\x1b[201~",
+            "\x1bb",
+            "\x1bP",
+        ] {
             assert!(!is_terminal_reply(input), "{input:?}");
         }
     }

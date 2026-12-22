@@ -455,7 +455,13 @@ fn a_command_never_joins_unfinished_input() {
             std::thread::sleep(Duration::from_millis(500));
             manager.write(&id, unfinished).expect("write");
             std::thread::sleep(Duration::from_millis(200));
-            assert!(manager.run_at_prompt(&id, "echo x > ran").expect("run"));
+            std::thread::scope(|scope| {
+                scope.spawn(|| {
+                    std::thread::sleep(Duration::from_millis(100));
+                    manager.write(&id, "touch late ").expect("late input");
+                });
+                assert!(manager.run_at_prompt(&id, "echo x > ran").expect("run"));
+            });
 
             let deadline = Instant::now() + Duration::from_secs(5);
             while !ran.exists() && Instant::now() < deadline {

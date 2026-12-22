@@ -20,8 +20,7 @@
         "minHeight": 520,
         "resizable": true,
         "fullscreen": false,
-        "decorations": true,
-        "backgroundThrottling": "disabled"
+        "decorations": true
       }
     ],
     "security": {

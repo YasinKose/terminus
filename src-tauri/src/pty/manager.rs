@@ -117,15 +117,17 @@ impl SessionManager {
         if !session.shell_in_front() {
             return Ok(false);
         }
-        if session.was_typed_in() {
-            session.write_data("\x03")?;
-            thread::sleep(PROMPT_RESET);
-            if !session.shell_in_front() {
-                return Ok(false);
+        session.hold_input(|| {
+            if session.was_typed_in() {
+                session.write_data("\x03")?;
+                thread::sleep(PROMPT_RESET);
+                if !session.shell_in_front() {
+                    return Ok(false);
+                }
             }
-        }
-        session.write_data(&format!("{command}\r"))?;
-        Ok(true)
+            session.write_data(&format!("{command}\r"))?;
+            Ok(true)
+        })
     }
 
     /// Reports that the UI has parsed all output up to `seq`.

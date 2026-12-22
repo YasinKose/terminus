@@ -11,6 +11,7 @@
         "minHeight": 520,
         "resizable": true,
         "fullscreen": false,
+        "backgroundThrottling": "disabled",
         "decorations": true,
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,

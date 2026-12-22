@@ -74,7 +74,8 @@ describe("desktop platform configuration", () => {
   it("keeps working while other windows cover it", () => {
     // Otherwise macOS stops the page after minutes, and no agent that waits
     // for the user could say so.
-    const config = json("src-tauri/tauri.conf.json");
+    // Its windows replace those of the shared file as a whole.
+    const config = json("src-tauri/tauri.macos.conf.json");
     expect(config.app.windows[0].backgroundThrottling).toBe("disabled");
   });
 

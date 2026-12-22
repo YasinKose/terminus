@@ -1,0 +1,143 @@
+import { create } from "zustand";
+import { tauriSettingsApi, type SettingsApi } from "@/lib/tauri/settings";
+
+const MEMORY_KEY = "sessionMemory";
+export const SAVE_AFTER_MS = 2000;
+const MAX_TITLE_LENGTH = 200;
+const CLAUDE_ID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function isClaudeSessionId(value: unknown): value is string {
+  return typeof value === "string" && CLAUDE_ID.test(value);
+}
+
+/** What is known about a terminal before its shell runs again. */
+export type SessionMemory = {
+  title?: string;
+  /** The Claude session that ran in it. */
+  claude?: string;
+  /** Imported: continue that session as soon as the terminal is first shown. */
+  autoResume?: boolean;
+};
+
+type SessionMemoryState = {
+  entries: Record<string, SessionMemory>;
+  hydrate: (raw: unknown, knownIds: ReadonlySet<string>) => void;
+  /** Merges `patch`; a key set to undefined is removed. */
+  remember: (sessionId: string, patch: SessionMemory) => void;
+  forget: (sessionId: string) => void;
+  /** Writes pending changes now. */
+  flush: () => Promise<void>;
+  /** The app closes its terminals, which says nothing about them. */
+  freeze: () => Promise<void>;
+  thaw: () => void;
+};
+
+let api: Pick<SettingsApi, "saveSetting"> = tauriSettingsApi;
+let timer: ReturnType<typeof setTimeout> | null = null;
+let dirty = false;
+let frozen = false;
+
+export function setSessionMemoryApi(
+  next: Pick<SettingsApi, "saveSetting">,
+): void {
+  api = next;
+}
+
+function parseEntry(raw: unknown): SessionMemory | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const { title, claude, autoResume } = raw as Record<string, unknown>;
+  const entry: SessionMemory = {
+    ...(typeof title === "string" && title
+      ? { title: title.slice(0, MAX_TITLE_LENGTH) }
+      : {}),
+    ...(isClaudeSessionId(claude) ? { claude } : {}),
+    ...(autoResume === true && isClaudeSessionId(claude)
+      ? { autoResume: true }
+      : {}),
+  };
+  return Object.keys(entry).length > 0 ? entry : null;
+}
+
+function clean(entry: SessionMemory): SessionMemory {
+  return Object.fromEntries(
+    Object.entries(entry).filter(([, value]) => value !== undefined),
+  );
+}
+
+export const useSessionMemory = create<SessionMemoryState>((set, get) => {
+  const schedule = () => {
+    dirty = true;
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => void get().flush(), SAVE_AFTER_MS);
+  };
+
+  return {
+    entries: {},
+
+    hydrate: (raw, knownIds) => {
+      const entries: Record<string, SessionMemory> = {};
+      if (typeof raw === "object" && raw !== null) {
+        for (const [id, value] of Object.entries(raw)) {
+          const entry = knownIds.has(id) ? parseEntry(value) : null;
+          if (entry) entries[id] = entry;
+        }
+      }
+      set({ entries });
+    },
+
+    remember: (sessionId, patch) => {
+      if (frozen) return;
+      const current = get().entries[sessionId] ?? {};
+      const changed = (Object.keys(patch) as (keyof SessionMemory)[]).some(
+        (key) => patch[key] !== current[key],
+      );
+      if (!changed) return;
+      set((s) => ({
+        entries: { ...s.entries, [sessionId]: clean({ ...current, ...patch }) },
+      }));
+      schedule();
+    },
+
+    forget: (sessionId) => {
+      if (frozen || !(sessionId in get().entries)) return;
+      set((s) => {
+        const { [sessionId]: _removed, ...entries } = s.entries;
+        return { entries };
+      });
+      schedule();
+    },
+
+    flush: async () => {
+      if (timer) clearTimeout(timer);
+      timer = null;
+      if (!dirty) return;
+      dirty = false;
+      try {
+        await api.saveSetting(MEMORY_KEY, get().entries);
+      } catch (error) {
+        // Only names and resume offers are at stake; the next change retries.
+        dirty = true;
+        console.warn("could not save session memory", error);
+      }
+    },
+
+    freeze: async () => {
+      frozen = true;
+      await get().flush();
+    },
+
+    thaw: () => {
+      frozen = false;
+    },
+  };
+});
+
+export function resetSessionMemoryForTests(): void {
+  if (timer) clearTimeout(timer);
+  timer = null;
+  dirty = false;
+  frozen = false;
+  api = tauriSettingsApi;
+  useSessionMemory.setState({ entries: {} });
+}

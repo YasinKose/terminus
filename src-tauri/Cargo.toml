@@ -24,6 +24,8 @@ uuid = { version = "1", features = ["v4", "serde"] }
 parking_lot = "0.12"
 tauri-plugin-dialog = "2"
 git2 = "0.21"
+fontdb = "0.23"
+ttf-parser = "0.25"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

@@ -5,8 +5,6 @@ import {
   APP_TOKEN_KEYS,
   PRESETS,
   PRESET_ORDER,
-  TERMINAL_FONT_FAMILY_IDS,
-  TERMINAL_FONT_STACKS,
   XTERM_THEME_KEYS,
   applyAppearanceToDocument,
   contrastRatio,
@@ -110,7 +108,7 @@ describe("appearance presets", () => {
       terminal: {
         fontFamily: "jetbrains-mono",
         fontSize: 14,
-        lineHeight: 1.25,
+        lineHeight: 1.1,
         cursorStyle: "block",
         cursorBlink: true,
       },
@@ -143,7 +141,7 @@ describe("appearance presets", () => {
       terminal: {
         fontFamily: "jetbrains-mono",
         fontSize: 14,
-        lineHeight: 1.25,
+        lineHeight: 1.1,
         cursorStyle: "block",
         cursorBlink: true,
       },
@@ -155,7 +153,7 @@ describe("appearance presets", () => {
       parseAppearanceSettings({
         presetId: "forest",
         terminal: {
-          fontFamily: "menlo",
+          fontFamily: "Menlo",
           fontSize: 99,
           lineHeight: 0.25,
           cursorStyle: "bar",
@@ -163,7 +161,7 @@ describe("appearance presets", () => {
         },
       })?.terminal,
     ).toEqual({
-      fontFamily: "menlo",
+      fontFamily: "Menlo",
       fontSize: 20,
       lineHeight: 1,
       cursorStyle: "bar",
@@ -174,14 +172,14 @@ describe("appearance presets", () => {
       parseAppearanceSettings({
         presetId: "forest",
         terminal: {
-          fontFamily: "unknown",
+          fontFamily: 42,
           cursorStyle: "beam",
         },
       })?.terminal,
     ).toEqual({
       fontFamily: "jetbrains-mono",
       fontSize: 14,
-      lineHeight: 1.25,
+      lineHeight: 1.1,
       cursorStyle: "block",
       cursorBlink: true,
     });
@@ -195,7 +193,7 @@ describe("appearance presets", () => {
         paneRadius: 8,
         activePaneHighlight: true,
         terminal: {
-          fontFamily: "menlo",
+          fontFamily: "Menlo",
           fontSize: 16,
           lineHeight: 1.4,
           cursorStyle: "underline",
@@ -243,7 +241,7 @@ describe("appearance presets", () => {
     const appearance = parseAppearanceSettings({
       presetId: "orchid",
       terminal: {
-        fontFamily: "sf-mono",
+        fontFamily: "MesloLGS NF",
         fontSize: 17,
         lineHeight: 1.35,
         cursorStyle: "underline",
@@ -264,18 +262,7 @@ describe("appearance presets", () => {
       customGlyphs: true,
       cursorInactiveStyle: "outline",
     });
-    expect(presentation?.fontFamily).toContain("SF Mono");
-  });
-
-  it("falls back to installed Nerd Fonts for prompt and file icons in every font stack", () => {
-    for (const id of TERMINAL_FONT_FAMILY_IDS) {
-      const stack = TERMINAL_FONT_STACKS[id];
-      expect(stack, id).toContain('"Symbols Nerd Font Mono"');
-      expect(stack, id).toContain('"MesloLGS NF"');
-      expect(stack.indexOf('"MesloLGS NF"'), id).toBeLessThan(
-        stack.lastIndexOf("monospace"),
-      );
-    }
+    expect(presentation?.fontFamily).toMatch(/^"MesloLGS NF"/);
   });
 });
 

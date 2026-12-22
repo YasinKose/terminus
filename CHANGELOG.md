@@ -4,6 +4,9 @@
 
 ### Added
 
+- Terminal font setting lists the monospaced fonts installed on the computer,
+  including user-installed ones (e.g. MesloLGS NF) that the macOS web view
+  cannot see by name. A saved font that is no longer installed shows a warning.
 - Per-pane Focus mode: maximize one terminal pane via CSS hide of sibling
   branches (no remount / no PTY impact); ephemeral `focusedPanes` map in
   `uiStore` (never persisted). Header Focus button (Maximize2/Minimize2),
@@ -17,6 +20,9 @@
 
 ### Changed
 
+- Default terminal line height is 1.1 (was 1.25); saved values are kept.
+- The saved "SF Mono" font option becomes "System mono", which is the same font
+  on macOS; "Menlo" is now picked from the installed fonts.
 - Renamed settings/store APIs: `focusMode` → `zenMode`,
   `toggleFocusMode` → `toggleZenMode`. `toggleFocus` now means per-pane Focus.
 - Context menu label "Focus mode" → "Focus" (en/tr i18n).
@@ -26,6 +32,9 @@
 
 ### Fixed
 
+- Turkish letters (ş, ı, ğ, ü, ç) looked thinner than the letters around them.
+- Emoji overlapped the next character; they now take two cells.
+- Terminal pane header icon touched the title.
 - Clear stale Focus state when closing the focused pane, closing a
   workspace/project, splitting while focused (header **and** command-palette /
   shortcut splits), or completing a cross-workspace pane drag (source +

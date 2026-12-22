@@ -1,5 +1,6 @@
 mod app_error;
 mod commands;
+mod fonts;
 pub mod git;
 pub mod persistence;
 pub mod platform;
@@ -35,6 +36,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(managed_state())
+        .manage(commands::SharedFontCatalog::default())
         .invoke_handler(tauri::generate_handler![
             health_check,
             commands::load_bootstrap_state,
@@ -63,6 +65,9 @@ pub fn run() {
             commands::save_profile,
             commands::delete_profile,
             commands::save_setting,
+            commands::list_terminal_fonts,
+            commands::resolve_terminal_font,
+            commands::read_terminal_font_face,
             commands::git_status,
             commands::git_diff_file,
             commands::git_read_file,

@@ -1,5 +1,6 @@
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
+import { Unicode11Addon } from "@xterm/addon-unicode11";
 import type { TerminalAdapter } from "@/features/terminal/runtime";
 import { isSupportedOscNotification, parseOsc7Cwd } from "./osc";
 import { resolveClipboardKeyAction } from "./clipboardKeys";
@@ -75,6 +76,10 @@ export function createLiveXtermAdapter(
       });
       fitAddon = new FitAddon();
       term.loadAddon(fitAddon);
+      // xterm defaults to Unicode 6, where emoji are one cell wide and overlap
+      // the next character. Must be set before the first write.
+      term.loadAddon(new Unicode11Addon());
+      term.unicode.activeVersion = "11";
 
       const t = term;
       t.attachCustomKeyEventHandler((event) => {

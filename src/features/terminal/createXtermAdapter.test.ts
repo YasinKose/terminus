@@ -13,6 +13,7 @@ const xtermHarness = vi.hoisted(() => ({
     keyHandler: ((event: KeyboardEvent) => boolean) | null;
     selection: string;
     clearSelection: () => void;
+    unicode: { activeVersion: string };
   }>,
   fitCalls: 0,
 }));
@@ -27,6 +28,7 @@ vi.mock("@xterm/xterm", () => ({
     clearSelection = vi.fn(() => {
       this.selection = "";
     });
+    unicode = { activeVersion: "6" };
     parser = {
       registerOscHandler: vi.fn(() => ({ dispose: vi.fn() })),
     };
@@ -69,6 +71,8 @@ vi.mock("@xterm/addon-fit", () => ({
     }
   },
 }));
+
+vi.mock("@xterm/addon-unicode11", () => ({ Unicode11Addon: class {} }));
 
 describe("createLiveXtermAdapter appearance", () => {
   beforeEach(() => {
@@ -113,6 +117,14 @@ describe("createLiveXtermAdapter appearance", () => {
       cursorBlink: false,
       minimumContrastRatio: 4.5,
     });
+  });
+
+  it("counts emoji as two cells", () => {
+    const adapter = createLiveXtermAdapter("terminal-1", {
+      enableWebgl: false,
+    });
+    adapter.open(document.createElement("div"));
+    expect(xtermHarness.terminals[0]?.unicode.activeVersion).toBe("11");
   });
 
   it("applies live presentation changes, refits, and requests PTY resize", () => {

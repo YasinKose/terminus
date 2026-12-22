@@ -1,0 +1,198 @@
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createTerminalLeaf } from "@/features/panes/model";
+import { parseRoot } from "@/features/panes/parseRoot";
+import { collectTerminals, collectVisibleIds } from "@/features/panes/tree";
+import { openProjectFolder } from "@/features/projects/openProjectFolder";
+import { useProjectStore } from "@/features/projects/projectStore";
+import {
+  resetSessionMemoryForTests,
+  setSessionMemoryApi,
+  useSessionMemory,
+} from "@/features/sessions/sessionMemory";
+import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
+import type { ClaudeApi, ClaudeSession } from "@/lib/tauri/claude";
+import type { WorkspaceApi } from "@/lib/tauri/workspaces";
+import {
+  openClaudeImport,
+  resetClaudeImportForTests,
+  useClaudeImport,
+} from "./claudeImport";
+import { ImportClaudeButton } from "./ImportClaudeButton";
+import { ImportClaudeDialog } from "./ImportClaudeDialog";
+import { resetClaudeResumeForTests, setClaudeApi } from "./resume";
+
+const DAY = 86_400_000;
+const id = (n: number) => `0b9d6a52-6c1e-4a53-9d0a-0f0c6f4f1a0${n}`;
+const session = (
+  n: number,
+  title: string | null,
+  patch: Partial<ClaudeSession> = {},
+): ClaudeSession => ({
+  id: id(n),
+  title,
+  cwd: "/shop",
+  branch: "main",
+  updatedAt: Date.now() - DAY,
+  running: false,
+  ...patch,
+});
+const listSessions = vi.fn<ClaudeApi["listSessions"]>();
+const saveWorkspace = vi.fn<WorkspaceApi["saveWorkspace"]>();
+const project = {
+  id: "shop",
+  canonicalPath: "/shop",
+  displayName: "Shop",
+  color: "#fff",
+  lastActiveWorkspaceId: "w1",
+  createdAt: 0,
+  updatedAt: 0,
+};
+const root = () =>
+  parseRoot(useWorkspaceStore.getState().getWorkspace("w1")?.rootJson);
+const box = (name: RegExp) => screen.getByRole("checkbox", { name });
+
+beforeEach(() => {
+  resetClaudeImportForTests();
+  resetClaudeResumeForTests();
+  resetSessionMemoryForTests();
+  setSessionMemoryApi({ saveSetting: async () => undefined });
+  setClaudeApi({
+    listSessions,
+    resume: async () => "started",
+    sessionOf: async () => null,
+  });
+  listSessions.mockReset().mockResolvedValue({
+    available: true,
+    sessions: [
+      session(1, "Refund flow", { cwd: "/shop/api" }),
+      session(2, "Old work", { updatedAt: Date.now() - 20 * DAY }),
+      session(3, "Busy", { running: true }),
+      session(4, "Already here"),
+      session(5, null),
+    ],
+  });
+  saveWorkspace.mockReset().mockImplementation(async (record) => record);
+  const api = {
+    addProject: async () => project,
+    saveWorkspace,
+    setLastActiveWorkspace: async () => project,
+  } as Partial<WorkspaceApi> as WorkspaceApi;
+  useProjectStore.getState().setApi(api);
+  useWorkspaceStore.getState().setApi(api);
+  useProjectStore.setState({ projects: [project], activeProjectId: "shop" });
+  const leaf = createTerminalLeaf("a");
+  useWorkspaceStore.setState({
+    activeWorkspaceId: "w1",
+    workspaces: [
+      {
+        id: "w1",
+        projectId: "shop",
+        name: "Main",
+        rootJson: JSON.stringify(leaf),
+        activePaneId: "a",
+        position: 0,
+        createdAt: 0,
+        updatedAt: 0,
+        initialized: true,
+      },
+    ],
+  });
+  useSessionMemory.getState().remember("a", { claude: id(4) });
+});
+afterEach(cleanup);
+
+describe("choosing sessions", () => {
+  it("preselects recent ones and leaves out those already here", async () => {
+    render(<ImportClaudeDialog />);
+    await act(() => openClaudeImport("shop"));
+    expect(box(/Refund flow/)).toBeChecked();
+    expect(box(/Refund flow/)).toHaveAccessibleName(/api · main/);
+    expect(box(/Untitled session/)).toBeChecked();
+    expect(box(/Old work/)).not.toBeChecked();
+    expect(box(/Busy.*Open in a terminal now/)).toBeDisabled();
+    expect(screen.queryByText("Already here")).toBeNull();
+  });
+
+  it("adds them hidden, in their folder, in one save", async () => {
+    render(<ImportClaudeDialog />);
+    await act(() => openClaudeImport("shop"));
+    await userEvent.click(box(/Untitled/));
+    await userEvent.click(box(/Old work/));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Bring in 2 sessions" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(saveWorkspace).toHaveBeenCalledOnce();
+    expect(collectVisibleIds(root())).toEqual(["a"]);
+    const [, refund, old] = collectTerminals(root());
+    expect(refund).toMatchObject({ hidden: true, initialCwd: "/shop/api" });
+    const { entries } = useSessionMemory.getState();
+    expect(entries[refund!.id]).toEqual({
+      title: "Claude · Refund flow",
+      claude: id(1),
+      claudeTitle: "Refund flow",
+      autoResume: true,
+    });
+    expect(entries[old!.id]?.claude).toBe(id(2));
+  });
+
+  it("remembers nothing when the save fails", async () => {
+    saveWorkspace.mockRejectedValue(new Error("disk full"));
+    render(<ImportClaudeDialog />);
+    await act(() => openClaudeImport("shop"));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Bring in 2 sessions" }),
+    );
+    await waitFor(() =>
+      expect(Object.keys(useSessionMemory.getState().entries)).toEqual(["a"]),
+    );
+    expect(screen.getByRole("dialog")).toBeVisible();
+  });
+});
+
+describe("when it is offered", () => {
+  const folder = { openDirectory: async () => "/shop" };
+
+  it("asks once, for a project that is new", async () => {
+    useProjectStore.setState({ projects: [] });
+    await openProjectFolder(folder);
+    await waitFor(() =>
+      expect(useClaudeImport.getState().projectId).toBe("shop"),
+    );
+    resetClaudeImportForTests();
+    listSessions.mockClear();
+    await openProjectFolder(folder);
+    expect(listSessions).not.toHaveBeenCalled();
+  });
+
+  it("does not ask when nothing can be brought in", async () => {
+    useProjectStore.setState({ projects: [] });
+    listSessions.mockResolvedValue({
+      available: true,
+      sessions: [session(3, "Busy", { running: true })],
+    });
+    await openProjectFolder(folder);
+    await waitFor(() =>
+      expect(useClaudeImport.getState().available).toBe(true),
+    );
+    expect(useClaudeImport.getState().projectId).toBeNull();
+  });
+
+  it("has a button only where Claude was used", async () => {
+    listSessions.mockResolvedValue({ available: false, sessions: [] });
+    const { unmount } = render(<ImportClaudeButton projectId="shop" />);
+    await waitFor(() =>
+      expect(useClaudeImport.getState().available).toBe(false),
+    );
+    expect(screen.queryByRole("button")).toBeNull();
+    unmount();
+    resetClaudeImportForTests();
+    listSessions.mockResolvedValue({ available: true, sessions: [] });
+    render(<ImportClaudeButton projectId="shop" />);
+    expect(
+      await screen.findByRole("button", { name: "Bring in Claude sessions" }),
+    ).toBeVisible();
+  });
+});

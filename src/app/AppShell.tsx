@@ -6,10 +6,8 @@ import { useCommandActions } from "@/features/command-palette/useCommandActions"
 import { ProjectSidebar } from "@/features/projects/ProjectSidebar";
 import { WorkspaceNavigatorHost } from "@/features/navigation/WorkspaceNavigatorHost";
 import type { NavigatorSelection } from "@/features/navigation/workspaceNavigatorModel";
-import {
-  DEFAULT_PROJECT_COLOR,
-  useProjectStore,
-} from "@/features/projects/projectStore";
+import { openProjectFolder } from "@/features/projects/openProjectFolder";
+import { useProjectStore } from "@/features/projects/projectStore";
 import { SettingsSheet } from "@/features/settings/SettingsSheet";
 import { ShortcutHost } from "@/features/settings/ShortcutHost";
 import { useSettingsStore } from "@/features/settings/settingsStore";
@@ -18,6 +16,7 @@ import { useUiStore } from "@/features/ui/uiStore";
 import { parseRoot } from "@/features/panes/parseRoot";
 import { collectTerminalIds } from "@/features/panes/tree";
 import { WorkspaceArea } from "@/features/workspaces/WorkspaceArea";
+import { changeLayout, toRecord } from "@/features/workspaces/layout";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import { reportError } from "@/lib/errors";
 import type { WorkspaceRecord } from "@/lib/tauri/contracts";
@@ -71,7 +70,6 @@ export function AppShell({
   const { t } = useTranslation();
   const projects = useProjectStore((s) => s.projects);
   const activeProjectId = useProjectStore((s) => s.activeProjectId);
-  const addProject = useProjectStore((s) => s.addProject);
   const renameProject = useProjectStore((s) => s.renameProject);
   const selectProject = useProjectStore((s) => s.selectProject);
   const selectWorkspace = useProjectStore((s) => s.selectWorkspace);
@@ -120,14 +118,10 @@ export function AppShell({
     [],
   );
 
-  const handleOpenProject = useCallback(async () => {
-    const path = await dialogApi.openDirectory({
-      title: t("app.openProjectDialog"),
-    });
-    if (!path) return;
-    const name = path.split(/[/\\]/).filter(Boolean).pop() ?? path;
-    await addProject({ path, displayName: name, color: DEFAULT_PROJECT_COLOR });
-  }, [addProject, dialogApi, t]);
+  const handleOpenProject = useCallback(
+    () => openProjectFolder(dialogApi),
+    [dialogApi],
+  );
 
   const handleSelectWorkspace = useCallback(
     async (projectId: string, workspaceId: string) => {
@@ -150,22 +144,15 @@ export function AppShell({
   );
 
   const handleRenameWorkspace = useCallback(
-    async (workspaceId: string, name: string) => {
-      const ws = workspaces.find((w) => w.id === workspaceId);
-      if (!ws) return;
-      const next: WorkspaceRecord = {
-        id: ws.id,
-        projectId: ws.projectId,
-        name,
-        rootJson: ws.rootJson,
-        activePaneId: ws.activePaneId,
-        position: ws.position,
-        createdAt: ws.createdAt,
-        updatedAt: Date.now(),
-      };
-      await saveWorkspace(next);
-    },
-    [saveWorkspace, workspaces],
+    (workspaceId: string, name: string) =>
+      changeLayout(async () => {
+        const store = useWorkspaceStore.getState();
+        const ws = store.getWorkspace(workspaceId);
+        if (!ws) return;
+        const record = toRecord(ws, parseRoot(ws.rootJson));
+        await store.saveWorkspace({ ...record, name });
+      }),
+    [],
   );
 
   const handleCreateWorkspace = useCallback(async (projectId: string) => {
@@ -312,7 +299,7 @@ export function AppShell({
               }}
               onMoveWorkspace={(workspaceId, direction) => {
                 runAction(t("errors.reorderWorkspace"), () =>
-                  reorderWorkspace(workspaceId, direction),
+                  changeLayout(() => reorderWorkspace(workspaceId, direction)),
                 );
               }}
             />

@@ -531,3 +531,9 @@ html[data-active-pane-highlight="on"]
     transition-duration: 0.01ms !important;
   }
 }
+
+/* A row of the session list is being dragged. */
+[data-session-drag] * {
+  cursor: grabbing !important;
+  user-select: none;
+}

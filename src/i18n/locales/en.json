@@ -304,12 +304,7 @@
   "projects": {
     "title": "Projects",
     "open": "Open project",
-    "openShort": "Open",
-    "expandWorkspaces": "Expand {{name}} workspaces",
-    "collapseWorkspaces": "Collapse {{name}} workspaces",
     "resizeSidebar": "Resize project sidebar",
-    "empty": "Open a folder to create your first project.",
-    "closeNamed": "Close {{name}}",
     "renameTitle": "Rename project",
     "renameDescription": "Update the display name for this project.",
     "name": "Name",
@@ -713,8 +708,38 @@
     }
   },
   "sessions": {
+    "listLabel": "Terminals",
     "waiting": {
+      "title": "Waiting for you",
       "empty": "No terminal is waiting for you."
+    },
+    "onScreen": "On screen: {{name}}",
+    "hideHint": "Hide; the program keeps running",
+    "showHint": "Show on screen",
+    "newIn": "New terminal in {{name}}",
+    "states": {
+      "blocked": "Waiting for your answer",
+      "failed": "Error",
+      "notice": "Wants your attention",
+      "finished": "Finished",
+      "working": "Working",
+      "active": "Producing output",
+      "unread": "New output",
+      "quiet": "Quiet",
+      "exited": "Exited",
+      "notStarted": "Not started yet"
+    },
+    "menu": {
+      "show": "Show",
+      "hide": "Hide",
+      "move": "Move…",
+      "rename": "Rename…",
+      "close": "Close…"
+    },
+    "move": {
+      "title": "Move terminal",
+      "description": "Choose the workspace for “{{name}}”. Its program keeps running.",
+      "here": "It is here"
     }
   },
   "claude": {
@@ -727,6 +752,22 @@
       "busy": "End the program that runs here first.",
       "missing": "Claude no longer has this session.",
       "failed": "Could not continue the Claude session"
+    },
+    "import": {
+      "button": "Bring in Claude sessions",
+      "title": "Bring in Claude sessions",
+      "description": "Earlier sessions from “{{name}}”. They are added to the list hidden. Each one continues where it left off when you first show it.",
+      "loading": "Looking for sessions…",
+      "empty": "This project has no other Claude sessions from the last 30 days.",
+      "selectAll": "Select all",
+      "running": "Open in a terminal now",
+      "skip": "Not now",
+      "submit_zero": "Bring in",
+      "submit_one": "Bring in {{count}} session",
+      "submit_other": "Bring in {{count}} sessions",
+      "done_one": "{{count}} session is in the list. Select its eye to open it.",
+      "done_other": "{{count}} sessions are in the list. Select an eye to open one.",
+      "failed": "Could not bring in the Claude sessions"
     }
   }
 }

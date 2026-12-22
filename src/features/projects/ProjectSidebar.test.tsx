@@ -1,67 +1,75 @@
 import {
+  act,
+  cleanup,
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
-import type {
-  ProjectRecord,
-  WorkspaceView,
-} from "@/lib/tauri/contracts";
-import { useAttentionStore } from "@/features/notifications/attention";
-import { ProjectSidebar } from "./ProjectSidebar";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import {
+  resetAttentionForTests,
+  useAttentionStore,
+} from "@/features/notifications/attention";
+import { createTerminalLeaf, type PaneNode } from "@/features/panes/model";
+import { usePaneDragStore } from "@/features/panes/paneDragStore";
+import { parseRoot } from "@/features/panes/parseRoot";
+import { collectTerminalIds, collectVisibleIds } from "@/features/panes/tree";
+import {
+  resetSessionMemoryForTests,
+  useSessionMemory,
+} from "@/features/sessions/sessionMemory";
+import { useSettingsStore } from "@/features/settings/settingsStore";
+import {
+  resetTerminalStoreForTests,
+  useTerminalStore,
+} from "@/features/terminal/terminalStore";
+import { useUiStore } from "@/features/ui/uiStore";
+import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
+import type { ProjectRecord, WorkspaceView } from "@/lib/tauri/contracts";
+import type { WorkspaceApi } from "@/lib/tauri/workspaces";
+import {
+  resetCloseRequestStoreForTests,
+  useCloseRequestStore,
+} from "@/stores/closeRequestStore";
+import { ProjectSidebar, type ProjectSidebarProps } from "./ProjectSidebar";
+import { useProjectStore } from "./projectStore";
 
-function project(
-  id: string,
-  displayName: string,
-  lastActiveWorkspaceId: string | null,
-): ProjectRecord {
-  return {
-    id,
-    canonicalPath: `/projects/${displayName}`,
-    displayName,
-    color: "#2dd4bf",
-    lastActiveWorkspaceId,
-    createdAt: 1,
-    updatedAt: 1,
-  };
-}
+const project = (id: string, displayName: string): ProjectRecord => ({
+  id,
+  canonicalPath: `/projects/${displayName}`,
+  displayName,
+  color: "#2dd4bf",
+  lastActiveWorkspaceId: null,
+  createdAt: 1,
+  updatedAt: 1,
+});
 
 function workspace(
   id: string,
   projectId: string,
-  name: string,
   position: number,
-  terminalCount = 0,
+  leaves: PaneNode[],
 ): WorkspaceView {
-  const children = Array.from({ length: terminalCount }, (_, index) => ({
-    type: "terminal" as const,
-    id: `${id}-terminal-${index}`,
-    profileId: null,
-    titleOverride: null,
-    initialCwd: "",
-  }));
-  const rootJson =
-    children.length === 0
-      ? null
-      : children.length === 1
-        ? JSON.stringify(children[0])
-        : JSON.stringify({
-            type: "split",
-            id: `${id}-split`,
-            direction: "horizontal",
-            children,
-            sizes: children.map(() => 100 / children.length),
-          });
-
+  const root: PaneNode | null =
+    leaves.length > 1
+      ? {
+          type: "split",
+          id: `${id}-split`,
+          direction: "row",
+          children: leaves,
+          sizes: leaves.map(() => 100 / leaves.length),
+        }
+      : (leaves[0] ?? null);
   return {
     id,
     projectId,
-    name,
-    rootJson,
-    activePaneId: children[0]?.id ?? null,
+    name: `Name ${id}`,
+    rootJson: root && JSON.stringify(root),
+    activePaneId: leaves[0]?.id ?? null,
     position,
     createdAt: 1,
     updatedAt: 1,
@@ -69,169 +77,337 @@ function workspace(
   };
 }
 
-describe("ProjectSidebar workspace tree", () => {
-  it("nests ordered workspaces below their project and marks the active item", () => {
-    const projects = [
-      project("p1", "Terminus", "w2"),
-      project("p2", "Website", "w3"),
-    ];
-    const workspaces = [
-      workspace("w2", "p1", "Tests", 1),
-      workspace("w1", "p1", "Development", 0, 2),
-      workspace("w3", "p2", "Deploy", 0),
-    ];
+const actions = {
+  onWidthChange: vi.fn(),
+  onOpenProject: vi.fn(),
+  onSelectProject: vi.fn(),
+  onCloseProject: vi.fn(),
+  onRenameProject: vi.fn(),
+  onSelectWorkspace: vi.fn(),
+  onCreateWorkspace: vi.fn(),
+  onCloseWorkspace: vi.fn(),
+  onRenameWorkspace: vi.fn(),
+  onMoveWorkspace: vi.fn(),
+};
 
-    render(
+function Sidebar(props: Partial<ProjectSidebarProps>) {
+  return (
+    <TooltipProvider>
       <ProjectSidebar
-        projects={projects}
-        workspaces={workspaces}
-        activeProjectId="p1"
-        activeWorkspaceId="w1"
-        collapsed={false}
-        onOpenProject={vi.fn()}
-        onSelectProject={vi.fn()}
-        onSelectWorkspace={vi.fn()}
-        onCreateWorkspace={vi.fn()}
-      />,
-    );
-
-    const tree = screen.getByRole("tree", { name: "Projects" });
-    const terminus = within(tree).getByTestId("project-tree-item-p1");
-    const items = within(terminus).getAllByRole("treeitem");
-
-    expect(items.map((item) => item.textContent)).toEqual([
-      expect.stringContaining("Development"),
-      expect.stringContaining("Tests"),
-    ]);
-    expect(
-      within(terminus).getByRole("treeitem", { name: /Development/ }),
-    ).toHaveAttribute("aria-current", "page");
-    expect(
-      within(terminus).getByRole("treeitem", { name: /Development/ }),
-    ).toHaveAttribute("data-workspace-drop-id", "w1");
-    expect(within(terminus).getByText("2")).toBeVisible();
-    expect(
-      within(tree).queryByRole("treeitem", { name: /Deploy/ }),
-    ).not.toBeInTheDocument();
-  });
-
-  it("expands a project independently and selects one of its workspaces", async () => {
-    const onSelectProject = vi.fn();
-    const onSelectWorkspace = vi.fn();
-    const user = userEvent.setup();
-
-    render(
-      <ProjectSidebar
-        projects={[
-          project("p1", "Terminus", "w1"),
-          project("p2", "Website", "w2"),
-        ]}
-        workspaces={[
-          workspace("w1", "p1", "Development", 0),
-          workspace("w2", "p2", "Deploy", 0),
-        ]}
-        activeProjectId="p1"
-        activeWorkspaceId="w1"
-        collapsed={false}
-        onOpenProject={vi.fn()}
-        onSelectProject={onSelectProject}
-        onSelectWorkspace={onSelectWorkspace}
-        onCreateWorkspace={vi.fn()}
-      />,
-    );
-
-    await user.click(
-      screen.getByRole("button", { name: "Expand Website workspaces" }),
-    );
-    expect(onSelectProject).not.toHaveBeenCalled();
-
-    await user.click(screen.getByRole("treeitem", { name: /Deploy/ }));
-    expect(onSelectWorkspace).toHaveBeenCalledWith("p2", "w2");
-  });
-
-  it("creates a workspace inside the requested project", async () => {
-    const onCreateWorkspace = vi.fn();
-    const user = userEvent.setup();
-
-    render(
-      <ProjectSidebar
-        projects={[project("p1", "Terminus", "w1")]}
-        workspaces={[workspace("w1", "p1", "Development", 0)]}
-        activeProjectId="p1"
-        activeWorkspaceId="w1"
-        collapsed={false}
-        onOpenProject={vi.fn()}
-        onSelectProject={vi.fn()}
-        onSelectWorkspace={vi.fn()}
-        onCreateWorkspace={onCreateWorkspace}
-      />,
-    );
-
-    await user.click(
-      screen.getByRole("button", {
-        name: "New workspace in Terminus",
-      }),
-    );
-
-    expect(onCreateWorkspace).toHaveBeenCalledWith("p1");
-  });
-
-  it("resizes the project navigator within its supported width", () => {
-    const onWidthChange = vi.fn();
-
-    render(
-      <ProjectSidebar
-        projects={[project("p1", "Terminus", "w1")]}
-        workspaces={[workspace("w1", "p1", "Development", 0)]}
-        activeProjectId="p1"
-        activeWorkspaceId="w1"
-        collapsed={false}
+        projects={useProjectStore((s) => s.projects)}
+        workspaces={useWorkspaceStore((s) => s.workspaces)}
+        activeProjectId={useProjectStore((s) => s.activeProjectId)}
+        activeWorkspaceId={useWorkspaceStore((s) => s.activeWorkspaceId)}
+        collapsed={useUiStore((s) => s.sidebarCollapsed)}
         width={256}
-        onWidthChange={onWidthChange}
-        onOpenProject={vi.fn()}
-        onSelectProject={vi.fn()}
-      />,
+        {...actions}
+        {...props}
+      />
+    </TooltipProvider>
+  );
+}
+const show = (props: Partial<ProjectSidebarProps> = {}) =>
+  render(<Sidebar {...props} />);
+const root = (id: string) =>
+  parseRoot(useWorkspaceStore.getState().getWorkspace(id)?.rootJson);
+const eye = (id: string) => screen.getByTestId(`session-eye-${id}`);
+const row = (id: string) => screen.getByTestId(`session-row-${id}`);
+
+beforeEach(() => {
+  // Tooltips measure themselves.
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  vi.clearAllMocks();
+  resetAttentionForTests();
+  resetTerminalStoreForTests();
+  resetSessionMemoryForTests();
+  resetCloseRequestStoreForTests();
+  useSettingsStore.setState({ settingsOpen: false });
+  usePaneDragStore.getState().endDrag();
+  useUiStore.setState({
+    sidebarView: "project",
+    sidebarCollapsed: false,
+    focusedPanes: {},
+    keptEmpty: {},
+  });
+  const projects = [project("shop", "Shop"), project("blog", "My blog")];
+  const api = {
+    saveWorkspace: async (record) => record,
+    saveTwoWorkspaces: async (a, b) => [a, b],
+    setLastActiveWorkspace: async (id: string) =>
+      projects.find((item) => item.id === id),
+  } as Partial<WorkspaceApi> as WorkspaceApi;
+  useProjectStore.getState().setApi(api);
+  useWorkspaceStore.getState().setApi(api);
+  useProjectStore.setState({ projects, activeProjectId: "shop" });
+  useWorkspaceStore.setState({
+    activeWorkspaceId: "w1",
+    workspaces: [
+      workspace("w2", "shop", 1, [createTerminalLeaf("c")]),
+      workspace("w1", "shop", 0, [
+        createTerminalLeaf("a"),
+        createTerminalLeaf("b", { hidden: true }),
+      ]),
+      workspace("w3", "blog", 0, [createTerminalLeaf("d")]),
+    ],
+  });
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe("the project icons", () => {
+  it("start with the bell and name every project", async () => {
+    useAttentionStore.setState({ waiting: { c: "blocked", d: "finished" } });
+    show();
+    const rail = screen.getByRole("navigation", { name: "Projects" });
+    expect(
+      within(rail)
+        .getAllByRole("button")
+        .map((item) => item.getAttribute("aria-label")),
+    ).toEqual(["Waiting for you", "Shop", "My blog", "Open project"]);
+    expect(within(rail).getByTestId("rail-waiting-count")).toHaveTextContent(
+      "2",
     );
+    expect(
+      within(rail).getByTestId("project-waiting-shop"),
+    ).toHaveTextContent("1");
+    expect(within(rail).getByTestId("project-row-blog")).toHaveTextContent(
+      /^MB/,
+    );
+    await userEvent.click(within(rail).getByTestId("project-row-blog"));
+    expect(actions.onSelectProject).toHaveBeenCalledWith("blog");
+  });
 
-    const resizeHandle = screen.getByRole("separator", {
-      name: "Resize project sidebar",
-    });
-    fireEvent.pointerDown(resizeHandle, { clientX: 256, pointerId: 1 });
-    fireEvent.pointerMove(window, { clientX: 420, pointerId: 1 });
-    fireEvent.pointerUp(window, { pointerId: 1 });
-
-    expect(onWidthChange).toHaveBeenLastCalledWith(360);
+  it("stay when the list is hidden, and the bell brings it back", async () => {
+    useUiStore.setState({ sidebarCollapsed: true });
+    show();
+    expect(screen.queryByRole("complementary")).toBeNull();
+    await userEvent.click(screen.getByTestId("rail-waiting"));
+    expect(
+      screen.getByRole("heading", { name: "Waiting for you" }),
+    ).toBeVisible();
+    expect(screen.getByText("No terminal is waiting for you.")).toBeVisible();
   });
 });
 
-describe("ProjectSidebar waiting terminals", () => {
-  it("counts them per workspace, or per project while it is collapsed", async () => {
-    const user = userEvent.setup();
-    useAttentionStore.setState({
-      waiting: { "w1-terminal-0": "blocked", "w2-terminal-1": "finished" },
-    });
-    render(
-      <ProjectSidebar
-        projects={[project("p1", "Shop", "w1")]}
-        workspaces={[
-          workspace("w1", "p1", "Main", 0, 1),
-          workspace("w2", "p1", "Second", 1, 2),
-          workspace("w3", "p1", "Third", 2, 1),
-        ]}
-        activeProjectId="p1"
-        activeWorkspaceId="w3"
-        collapsed={false}
-        onOpenProject={() => undefined}
-        onSelectProject={() => undefined}
-      />,
-    );
-    expect(screen.getByTestId("workspace-waiting-w1").textContent).toBe("1");
-    expect(screen.getByTestId("workspace-waiting-w2").textContent).toBe("1");
-    expect(screen.queryByTestId("workspace-waiting-w3")).toBeNull();
-    expect(screen.queryByTestId("project-waiting-p1")).toBeNull();
-
-    await user.click(screen.getByRole("button", { name: /collapse|daralt/i }));
-    expect(screen.getByTestId("project-waiting-p1").textContent).toBe("2");
-    useAttentionStore.setState({ waiting: {} });
+describe("the list of a project", () => {
+  it("shows its workspaces in order with hidden terminals included", () => {
+    show();
+    const list = screen.getByRole("complementary");
+    const sections = within(list).getAllByTestId(/^workspace-section-/);
+    expect(sections.map((item) => item.dataset.testid)).toEqual([
+      "workspace-section-w1",
+      "workspace-section-w2",
+    ]);
+    expect(within(sections[0]!).getByText("2 terminals")).toBeInTheDocument();
+    expect(eye("a")).toHaveAttribute("aria-pressed", "true");
+    expect(eye("b")).toHaveAttribute("aria-pressed", "false");
+    expect(row("a")).toHaveAttribute("aria-current", "true");
+    expect(screen.queryByTestId("session-row-d")).toBeNull();
   });
+
+  it("hides and shows a terminal with its eye", async () => {
+    show();
+    await userEvent.click(eye("a"));
+    await waitFor(() => expect(collectVisibleIds(root("w1"))).toEqual([]));
+    await userEvent.click(eye("b"));
+    await waitFor(() => expect(collectVisibleIds(root("w1"))).toEqual(["b"]));
+    expect(eye("b")).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("goes to a terminal in another workspace", async () => {
+    show();
+    await userEvent.click(row("c"));
+    await waitFor(() =>
+      expect(useWorkspaceStore.getState().activeWorkspaceId).toBe("w2"),
+    );
+  });
+
+  it("opens a terminal in the workspace of the plus button", async () => {
+    show();
+    await userEvent.click(screen.getByTestId("add-terminal-w2"));
+    await waitFor(() =>
+      expect(collectVisibleIds(root("w2"))).toHaveLength(2),
+    );
+    expect(useWorkspaceStore.getState().activeWorkspaceId).toBe("w2");
+  });
+
+  it("names a terminal that did not start, and what others do", () => {
+    useSessionMemory.setState({ entries: { b: { title: "Claude · Refunds" } } });
+    useTerminalStore.getState().ensureSession("a", "shop");
+    useTerminalStore.getState().markRunning("a");
+    useAttentionStore.setState({
+      waiting: { a: "blocked" },
+      programs: { a: { state: "blocked", message: "Run the tests?" } },
+    });
+    show();
+    expect(row("b")).toHaveTextContent("Claude · Refunds");
+    expect(row("b")).toHaveAttribute("data-state", "notStarted");
+    expect(row("a")).toHaveTextContent("Run the tests?");
+    act(() => {
+      useAttentionStore.setState({
+        waiting: {},
+        programs: { a: { state: "working", message: null } },
+      });
+    });
+    expect(row("a")).toHaveAttribute("data-state", "working");
+  });
+
+  it("moves with the arrow keys from row to row", async () => {
+    show();
+    screen.getByTestId("workspace-tree-item-w1").focus();
+    await userEvent.keyboard("{ArrowDown}{ArrowDown}");
+    expect(row("b")).toHaveFocus();
+    await userEvent.keyboard("{ArrowUp}");
+    expect(row("a")).toHaveFocus();
+  });
+});
+
+describe("the menu of a terminal", () => {
+  const choose = async (id: string, item: string) => {
+    fireEvent.contextMenu(row(id));
+    await userEvent.click(await screen.findByRole("menuitem", { name: item }));
+  };
+
+  it("asks before it closes", async () => {
+    show();
+    await choose("a", "Close…");
+    expect(useCloseRequestStore.getState().request).toMatchObject({
+      kind: "terminal",
+      sessionId: "a",
+    });
+  });
+
+  it("renames", async () => {
+    show();
+    await choose("a", "Rename…");
+    const input = await screen.findByRole("textbox", { name: "Terminal name" });
+    await userEvent.clear(input);
+    await userEvent.type(input, "Server{Enter}");
+    await waitFor(() => expect(row("a")).toHaveTextContent("Server"));
+  });
+
+  it("moves without a drag", async () => {
+    show();
+    await choose("b", "Move…");
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByRole("button", { name: /Name w1/ }),
+    ).toBeDisabled();
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Name w3" }),
+    );
+    await waitFor(() =>
+      expect(collectTerminalIds(root("w3"))).toEqual(["d", "b"]),
+    );
+    expect(collectVisibleIds(root("w3"))).toEqual(["d"]);
+  });
+});
+
+describe("the bell", () => {
+  it("lists who waits in every project, most urgent first", async () => {
+    useAttentionStore.setState({
+      waiting: { a: "finished", c: "blocked", d: "failed" },
+    });
+    useUiStore.setState({ sidebarView: "waiting" });
+    show();
+    const list = screen.getByRole("complementary");
+    expect(
+      within(list)
+        .getAllByRole("region")
+        .map((group) => [
+          group.getAttribute("aria-label"),
+          within(group)
+            .getAllByTestId(/^session-row-/)
+            .map((item) => item.dataset.testid),
+        ]),
+    ).toEqual([
+      ["Shop", ["session-row-c", "session-row-a"]],
+      ["My blog", ["session-row-d"]],
+    ]);
+    // Open only for what is on screen now.
+    expect(eye("a")).toHaveAttribute("aria-pressed", "true");
+    expect(eye("c")).toHaveAttribute("aria-pressed", "false");
+    await userEvent.click(row("d"));
+    await waitFor(() =>
+      expect(useProjectStore.getState().activeProjectId).toBe("blog"),
+    );
+    expect(useUiStore.getState().sidebarView).toBe("waiting");
+  });
+});
+
+describe("dragging a row", () => {
+  const drag = (id: string, over: Element | null) => {
+    document.elementFromPoint = () => over;
+    fireEvent.pointerDown(row(id), {
+      button: 0,
+      pointerId: 1,
+      clientX: 10,
+      clientY: 10,
+    });
+    fireEvent.pointerMove(window, { pointerId: 1, clientX: 40, clientY: 40 });
+  };
+  const drop = (id: string) => {
+    fireEvent.pointerUp(window, { pointerId: 1, clientX: 40, clientY: 40 });
+    fireEvent.click(row(id));
+  };
+
+  it("moves it to a workspace and does not open it", async () => {
+    show();
+    drag("a", screen.getByTestId("workspace-section-w2"));
+    drop("a");
+    await waitFor(() =>
+      expect(collectTerminalIds(root("w2"))).toEqual(["c", "a"]),
+    );
+    expect(useWorkspaceStore.getState().activeWorkspaceId).toBe("w1");
+    expect(usePaneDragStore.getState().drag.status).toBe("idle");
+  });
+
+  it("moves it to the last workspace of a project", async () => {
+    show();
+    drag("a", screen.getByTestId("project-row-blog"));
+    drop("a");
+    await waitFor(() =>
+      expect(collectTerminalIds(root("w3"))).toEqual(["d", "a"]),
+    );
+  });
+
+  it("is given up with Escape", async () => {
+    show();
+    drag("c", screen.getByTestId("workspace-section-w1"));
+    fireEvent.keyDown(window, { key: "Escape" });
+    drop("c");
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(collectTerminalIds(root("w2"))).toEqual(["c"]);
+    expect(useWorkspaceStore.getState().activeWorkspaceId).toBe("w1");
+  });
+
+  it("stays a click without movement", async () => {
+    show();
+    fireEvent.pointerDown(row("c"), { button: 0, pointerId: 1 });
+    fireEvent.pointerUp(window, { pointerId: 1 });
+    fireEvent.click(row("c"));
+    await waitFor(() =>
+      expect(useWorkspaceStore.getState().activeWorkspaceId).toBe("w2"),
+    );
+  });
+});
+
+it("resizes the list within its limits", () => {
+  show();
+  const handle = screen.getByRole("separator", {
+    name: "Resize project sidebar",
+  });
+  fireEvent.pointerDown(handle, { clientX: 256, pointerId: 1 });
+  fireEvent.pointerMove(window, { clientX: 420, pointerId: 1 });
+  fireEvent.pointerUp(window, { pointerId: 1 });
+  expect(actions.onWidthChange).toHaveBeenLastCalledWith(360);
 });

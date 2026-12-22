@@ -2,12 +2,11 @@ import { useEffect } from "react";
 import { AppShell } from "@/app/AppShell";
 import { CloseHost } from "@/app/CloseHost";
 import { ClaudeSessionHost } from "@/features/claude/ClaudeSessionHost";
+import { ImportClaudeDialog } from "@/features/claude/ImportClaudeDialog";
 import { parseRoot } from "@/features/panes/parseRoot";
 import { collectTerminalIds } from "@/features/panes/tree";
-import {
-  DEFAULT_PROJECT_COLOR,
-  useProjectStore,
-} from "@/features/projects/projectStore";
+import { openProjectFolder } from "@/features/projects/openProjectFolder";
+import { useProjectStore } from "@/features/projects/projectStore";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import { FileDropHost } from "@/features/terminal/FileDropHost";
 import { NotificationHost } from "@/features/notifications/NotificationHost";
@@ -39,7 +38,6 @@ export function App({
   const activeProjectId = useProjectStore((s) => s.activeProjectId);
   const bootstrap = useProjectStore((s) => s.bootstrap);
   const applyReadyState = useProjectStore((s) => s.applyReadyState);
-  const addProject = useProjectStore((s) => s.addProject);
   const recoveryStatus = useRecoveryStore((s) => s.status);
 
   useEffect(() => {
@@ -89,15 +87,6 @@ export function App({
       unlisten?.();
     };
   }, [interceptWindowClose, t]);
-
-  const handleOpenProject = async () => {
-    const path = await dialogApi.openDirectory({
-      title: t("app.openProjectDialog"),
-    });
-    if (!path) return;
-    const name = path.split(/[/\\]/).filter(Boolean).pop() ?? path;
-    await addProject({ path, displayName: name, color: DEFAULT_PROJECT_COLOR });
-  };
 
   const handleRecoveryReady = async (
     state: import("@/lib/tauri/contracts").BootstrapState,
@@ -167,7 +156,9 @@ export function App({
                 size="lg"
                 className="mt-6"
                 onClick={() => {
-                  void handleOpenProject();
+                  openProjectFolder(dialogApi).catch((error) =>
+                    reportError(t("errors.openProject"), error),
+                  );
                 }}
               >
                 <FolderOpen aria-hidden className="size-4" />
@@ -198,6 +189,7 @@ export function App({
       <FileDropHost />
       <NotificationHost />
       <ClaudeSessionHost />
+      <ImportClaudeDialog />
       <CloseHost
         destroyWindow={async () => {
           const { getCurrentWindow } = await import("@tauri-apps/api/window");

@@ -1,0 +1,130 @@
+import { create } from "zustand";
+import i18n from "@/i18n";
+import { createTerminalLeaf } from "@/features/panes/model";
+import { lastWorkspaceOf } from "@/features/projects/projectIcon";
+import { useProjectStore } from "@/features/projects/projectStore";
+import { addHiddenTerminals } from "@/features/sessions/sessionActions";
+import { useSessionMemory } from "@/features/sessions/sessionMemory";
+import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
+import type { ClaudeSession } from "@/lib/tauri/claude";
+import { getClaudeApi } from "./resume";
+
+const PRESELECTED_MS = 7 * 24 * 60 * 60 * 1000;
+
+type ClaudeImportState = {
+  /** Claude Code was used on this computer; null until it is known. */
+  available: boolean | null;
+  /** The project whose sessions the user is choosing from. */
+  projectId: string | null;
+  sessions: ClaudeSession[] | null;
+};
+
+const INITIAL: ClaudeImportState = {
+  available: null,
+  projectId: null,
+  sessions: null,
+};
+
+export const useClaudeImport = create<ClaudeImportState>(() => INITIAL);
+
+/** Sessions that no terminal here has yet. */
+async function load(projectId: string): Promise<ClaudeSession[]> {
+  const { available, sessions } = await getClaudeApi().listSessions(projectId);
+  useClaudeImport.setState({ available });
+  const present = new Set(
+    Object.values(useSessionMemory.getState().entries).map(
+      ({ claude }) => claude,
+    ),
+  );
+  return sessions.filter(({ id }) => !present.has(id));
+}
+
+/** Learns whether there is anything to import from at all. */
+export async function checkClaude(projectId: string): Promise<void> {
+  if (useClaudeImport.getState().available === null) await load(projectId);
+}
+
+export async function openClaudeImport(projectId: string): Promise<void> {
+  useClaudeImport.setState({ projectId, sessions: null });
+  try {
+    const sessions = await load(projectId);
+    if (useClaudeImport.getState().projectId === projectId) {
+      useClaudeImport.setState({ sessions });
+    }
+  } catch (error) {
+    closeClaudeImport();
+    throw error;
+  }
+}
+
+/** Asks about a project that was just added, unless there is nothing to ask. */
+export async function offerClaudeImport(projectId: string): Promise<void> {
+  const sessions = await load(projectId);
+  const stillHere = useProjectStore.getState().activeProjectId === projectId;
+  if (stillHere && sessions.some(({ running }) => !running)) {
+    useClaudeImport.setState({ projectId, sessions });
+  }
+}
+
+export function closeClaudeImport(): void {
+  useClaudeImport.setState({ projectId: null, sessions: null });
+}
+
+export function preselected(sessions: ClaudeSession[], now: number): string[] {
+  return sessions
+    .filter(
+      ({ running, updatedAt }) =>
+        !running && now - updatedAt <= PRESELECTED_MS,
+    )
+    .map(({ id }) => id);
+}
+
+export function importTarget(projectId: string): string | null {
+  const { activeWorkspaceId, getWorkspace, workspaces } =
+    useWorkspaceStore.getState();
+  if (
+    activeWorkspaceId &&
+    getWorkspace(activeWorkspaceId)?.projectId === projectId
+  ) {
+    return activeWorkspaceId;
+  }
+  const project = useProjectStore
+    .getState()
+    .projects.find(({ id }) => id === projectId);
+  return project ? lastWorkspaceOf(project, workspaces) : null;
+}
+
+/** Adds terminals that go on with these sessions once they are shown. */
+export async function importClaudeSessions(
+  projectId: string,
+  sessions: ClaudeSession[],
+): Promise<void> {
+  const workspaceId = importTarget(projectId);
+  if (!workspaceId || sessions.length === 0) return;
+  const memory = useSessionMemory.getState();
+  const leaves = sessions.map((session) => {
+    const leaf = createTerminalLeaf(crypto.randomUUID(), {
+      initialCwd: session.cwd,
+      hidden: true,
+    });
+    const title = session.title ?? i18n.t("claude.untitled");
+    memory.remember(leaf.id, {
+      title: `Claude · ${title}`,
+      claude: session.id,
+      claudeTitle: title,
+      autoResume: true,
+    });
+    return leaf;
+  });
+  try {
+    await addHiddenTerminals(workspaceId, leaves);
+  } catch (error) {
+    for (const { id } of leaves) memory.forget(id);
+    throw error;
+  }
+  await memory.flush();
+}
+
+export function resetClaudeImportForTests(): void {
+  useClaudeImport.setState(INITIAL);
+}

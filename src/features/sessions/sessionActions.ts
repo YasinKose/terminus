@@ -107,6 +107,26 @@ export async function addTerminal(
   });
 }
 
+/** Adds terminals to the list of a workspace; none starts before it is shown. */
+export function addHiddenTerminals(
+  workspaceId: string,
+  leaves: TerminalLeaf[],
+): Promise<void> {
+  return changeLayout(async () => {
+    const store = useWorkspaceStore.getState();
+    const workspace = store.getWorkspace(workspaceId);
+    if (!workspace) throw new Error(`workspace not found: ${workspaceId}`);
+    const root = leaves.reduce<PaneNode | null>(
+      (current, leaf) =>
+        unwrap(
+          appendPane(current, { ...leaf, hidden: true }, crypto.randomUUID()),
+        ),
+      parseRoot(workspace.rootJson),
+    );
+    await store.saveWorkspace(toRecord(workspace, root));
+  });
+}
+
 /** Takes a terminal off the screen; its program goes on. */
 export function hideSession(sessionId: string): Promise<void> {
   return changeLayout(async () => {

@@ -251,10 +251,10 @@ describe("App shell", () => {
     await waitFor(() => {
       expect(
         within(container).getByTestId("project-row-p-1"),
-      ).toHaveTextContent("demo");
+      ).toHaveAccessibleName("demo");
     });
     expect(
-      within(container).getByRole("treeitem", { name: /workspace 1/i }),
+      within(container).getByRole("button", { name: /^workspace 1/i }),
     ).toHaveAttribute("aria-current", "page");
     expect(dialog.openDirectory).toHaveBeenCalled();
   });
@@ -307,17 +307,17 @@ describe("App shell", () => {
     );
 
     expect(
-      within(container).getByRole("treeitem", { name: "Alpha" }),
+      within(container).getByRole("button", { name: /^Alpha/ }),
     ).toHaveAttribute("aria-current", "page");
 
-    await user.click(within(container).getByRole("button", { name: "b" }));
+    await user.click(within(container).getByTestId("project-row-p2"));
 
     await waitFor(() => {
       expect(useProjectStore.getState().activeProjectId).toBe("p2");
       expect(useWorkspaceStore.getState().activeWorkspaceId).toBe("w2");
     });
     expect(
-      within(container).getByRole("treeitem", { name: /^Beta/ }),
+      within(container).getByRole("button", { name: /^Beta/ }),
     ).toHaveAttribute("aria-current", "page");
   });
 
@@ -404,7 +404,7 @@ describe("App shell", () => {
     );
 
     await user.click(
-      within(container).getByRole("treeitem", { name: "Two" }),
+      within(container).getByRole("button", { name: /^Two/ }),
     );
 
     await waitFor(() => {
@@ -479,7 +479,7 @@ describe("App shell", () => {
       "export const app = true;",
     );
 
-    await user.click(screen.getByRole("treeitem", { name: /^Main/ }));
+    await user.click(screen.getByRole("button", { name: /^Main/ }));
 
     await waitFor(() =>
       expect(
@@ -548,19 +548,19 @@ describe("App shell", () => {
     );
 
     expect(
-      within(container).getByRole("complementary", { name: "Projects" }),
+      within(container).getByRole("complementary", { name: "Terminals" }),
     ).toBeVisible();
     await user.click(
       within(container).getByRole("button", { name: /hide sidebar/i }),
     );
     expect(
-      within(container).queryByRole("complementary", { name: "Projects" }),
+      within(container).queryByRole("complementary", { name: "Terminals" }),
     ).toBeNull();
     await user.click(
       within(container).getByRole("button", { name: /show sidebar/i }),
     );
     expect(
-      within(container).getByRole("complementary", { name: "Projects" }),
+      within(container).getByRole("complementary", { name: "Terminals" }),
     ).toBeVisible();
   });
 
@@ -581,7 +581,7 @@ describe("App shell", () => {
     );
 
     await user.dblClick(
-      within(container).getByRole("treeitem", { name: "Main" }),
+      within(container).getByRole("button", { name: /^Main/ }),
     );
 
     const dialog = screen.getByRole("dialog", { name: "Rename workspace" });
@@ -590,7 +590,7 @@ describe("App shell", () => {
     await user.clear(nameInput);
     await user.type(nameInput, "Renamed");
     await user.click(
-      within(dialog).getByRole("button", { name: "Rename workspace" }),
+      within(dialog).getByRole("button", { name: "Save" }),
     );
 
     await waitFor(() => {

@@ -34,12 +34,12 @@ import type { ProfileRecord } from "@/lib/tauri/contracts";
 import { useCloseRequestStore } from "@/stores/closeRequestStore";
 import { DropZoneOverlay } from "./DropZoneOverlay";
 import {
-  hitTestDropZone,
   type DropZone,
 } from "./PaneDragController";
 import { PaneContextMenu } from "./PaneContextMenu";
 import type { PaneNode, TerminalLeaf } from "./model";
 import { createTerminalLeaf } from "./model";
+import { dropTargetAt } from "./dropTarget";
 import { usePaneDragStore } from "./paneDragStore";
 import { SplitContainerView } from "./SplitContainer";
 import {
@@ -151,35 +151,7 @@ function TerminalLeafView({
   const onPointerMove = (e: React.PointerEvent) => {
     if (!isDragging || drag.status !== "dragging") return;
     if (drag.source.pointerId !== e.pointerId) return;
-    const el = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null;
-    const paneEl = el?.closest?.("[data-pane-id]") as HTMLElement | null;
-    const workspaceEl = el?.closest?.(
-      "[data-workspace-drop-id]",
-    ) as HTMLElement | null;
-
-    if (workspaceEl) {
-      const wsId = workspaceEl.getAttribute("data-workspace-drop-id");
-      if (wsId) {
-        setOver({ kind: "workspace", workspaceId: wsId });
-        return;
-      }
-    }
-
-    if (paneEl) {
-      const paneId = paneEl.getAttribute("data-pane-id");
-      if (!paneId) return;
-      const rect = paneEl.getBoundingClientRect();
-      const zone = hitTestDropZone(e.clientX, e.clientY, {
-        left: rect.left,
-        top: rect.top,
-        width: rect.width,
-        height: rect.height,
-      });
-      setOver({ kind: "pane", paneId, zone });
-      return;
-    }
-
-    setOver(null);
+    setOver(dropTargetAt(e.clientX, e.clientY));
   };
 
   const onPointerUp = (e: React.PointerEvent) => {

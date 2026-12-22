@@ -35,6 +35,7 @@ fn leaf_json(id: &str, cwd: &str) -> String {
         initial_cwd: cwd.into(),
         title_override: None,
         tmux_session: None,
+        hidden: false,
     })
     .expect("serialize leaf")
 }

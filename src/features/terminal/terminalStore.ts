@@ -100,7 +100,14 @@ export const useTerminalStore = create<TerminalStoreState>((set, get) => ({
   sessions: {},
 
   ensureSession: (sessionId, projectId, title) => {
-    if (get().sessions[sessionId]) return;
+    const current = get().sessions[sessionId];
+    if (current?.projectId === projectId) return;
+    if (current) {
+      set((s) => ({
+        sessions: { ...s.sessions, [sessionId]: { ...current, projectId } },
+      }));
+      return;
+    }
     set((s) => ({
       sessions: {
         ...s.sessions,

@@ -15,6 +15,12 @@ export type TerminalRuntimeOptions = {
   document?: Document;
 };
 
+/**
+ * How long a parked terminal keeps its graphics context. Browsers allow only a
+ * few, but moving a pane in the layout also parks it for a moment.
+ */
+export const WEBGL_RELEASE_MS = 1000;
+
 /** One open per session; React unmount parks via detach — never dispose (xterm is not reusable). */
 export class TerminalRuntime implements TerminalRuntimeHandle {
   readonly sessionId: string;
@@ -26,6 +32,8 @@ export class TerminalRuntime implements TerminalRuntimeHandle {
   private _openCount = 0;
   private _usingWebgl = false;
   private disposed = false;
+  private webglReleased = false;
+  private webglRelease: ReturnType<typeof setTimeout> | null = null;
 
   constructor(options: TerminalRuntimeOptions) {
     this.sessionId = options.sessionId;
@@ -59,7 +67,11 @@ export class TerminalRuntime implements TerminalRuntimeHandle {
       this.adapter.open(this.wrapper);
       this._openCount = 1;
       this.tryAttachWebgl();
+    } else if (this.webglReleased) {
+      this.tryAttachWebgl();
     }
+    this.cancelWebglRelease();
+    this.webglReleased = false;
 
     if (this.wrapper.parentElement !== host) {
       host.appendChild(this.wrapper);
@@ -76,6 +88,18 @@ export class TerminalRuntime implements TerminalRuntimeHandle {
       parking.appendChild(this.wrapper);
     }
     this._lifecycle = "parked";
+    this.cancelWebglRelease();
+    this.webglRelease = setTimeout(() => {
+      this.webglRelease = null;
+      this.webglReleased = true;
+      this._usingWebgl = false;
+      this.adapter.detachWebgl?.();
+    }, WEBGL_RELEASE_MS);
+  }
+
+  private cancelWebglRelease(): void {
+    if (this.webglRelease) clearTimeout(this.webglRelease);
+    this.webglRelease = null;
   }
 
   write(data: string, onParsed?: () => void): void {
@@ -214,6 +238,7 @@ export class TerminalRuntime implements TerminalRuntimeHandle {
       return;
     }
     this.disposed = true;
+    this.cancelWebglRelease();
     try {
       if (this._usingWebgl && this.adapter.detachWebgl) {
         this.adapter.detachWebgl();

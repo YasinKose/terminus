@@ -78,6 +78,7 @@ export function createLiveXtermAdapter(
   let onSearchResults: ((results: TerminalSearchResults) => void) | null =
     null;
   let webglAddon: { dispose: () => void } | null = null;
+  let webglWanted = false;
   let parentElement: HTMLElement | null = null;
   let disposed = false;
   let currentAppearance =
@@ -289,6 +290,24 @@ export function createLiveXtermAdapter(
       .catch(() => undefined);
   };
 
+  const loadWebgl = async (): Promise<void> => {
+    try {
+      const { WebglAddon } = await import("@xterm/addon-webgl");
+      // The terminal may have been closed or hidden in the meantime.
+      if (!webglWanted || webglAddon || disposed || !term) return;
+      const addon = new WebglAddon();
+      addon.onContextLoss(() => {
+        addon.dispose();
+        if (webglAddon === addon) webglAddon = null;
+      });
+      term.loadAddon(addon);
+      webglAddon = addon;
+    } catch {
+      // Without WebGL, xterm keeps drawing with the DOM.
+      webglAddon = null;
+    }
+  };
+
   return {
     open(parent: HTMLElement) {
       parentElement = parent;
@@ -297,30 +316,6 @@ export function createLiveXtermAdapter(
       fitAddon?.fit();
       refitAfterFontLoad();
       watchPixelRatio();
-      if (wantWebgl) {
-        void import("@xterm/addon-webgl")
-          .then(({ WebglAddon }) => {
-            if (disposed || !term) return;
-            try {
-              const addon = new WebglAddon();
-              addon.onContextLoss?.(() => {
-                try {
-                  addon.dispose();
-                } catch {
-                  // noop
-                }
-                webglAddon = null;
-              });
-              term.loadAddon(addon);
-              webglAddon = addon;
-            } catch {
-              webglAddon = null;
-            }
-          })
-          .catch(() => {
-            webglAddon = null;
-          });
-      }
     },
     write(data: string, onParsed?: () => void) {
       ensure().write(data, onParsed);
@@ -362,9 +357,12 @@ export function createLiveXtermAdapter(
       parentElement = null;
     },
     attachWebgl() {
-      return webglAddon !== null;
+      webglWanted = wantWebgl;
+      if (webglWanted) void loadWebgl();
+      return webglWanted;
     },
     detachWebgl() {
+      webglWanted = false;
       try {
         webglAddon?.dispose();
       } catch {

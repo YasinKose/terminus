@@ -535,8 +535,8 @@ mod tests {
         assert_eq!(
             command(A, Some(Path::new("/"))),
             Some(format!(
-                "cd '{}' && claude --resume {A}",
-                setup.root.display()
+                "cd {} && claude --resume {A}",
+                shell_quoted(&setup.root.to_string_lossy())
             ))
         );
         assert_eq!(command(B, None), None);
@@ -637,7 +637,8 @@ mod tests {
         let command = |dir: &Path| resume_command(&setup.config, A, Some(dir)).unwrap();
         assert_eq!(command(&setup.root), format!("claude --resume {A}"));
         assert_eq!(command(&api), format!("claude --resume {A}"));
-        assert!(command(Path::new("/")).starts_with(&format!("cd '{}' ", api.display())));
+        let folder = shell_quoted(&api.to_string_lossy());
+        assert!(command(Path::new("/")).starts_with(&format!("cd {folder} ")));
     }
 
     #[cfg(unix)]

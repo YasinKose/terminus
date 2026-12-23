@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { RowState } from "@/features/sessions/rowState";
+import type { ObservedState } from "@/features/notifications/programStatus";
+import type { WorkState } from "@/features/sessions/rowState";
 
 export type ClaudeSession = {
   id: string;
@@ -12,6 +13,15 @@ export type ClaudeSession = {
   running: boolean;
   /** It can be ended where it is open now, to go on with it here. */
   movable: boolean;
+};
+
+/** The session that a running Claude has open, and what it says it does. */
+export type ClaudeNow = {
+  id: string;
+  /** Older versions do not tell. */
+  state: ObservedState | null;
+  /** Milliseconds since 1970. */
+  since: number | null;
 };
 
 export type ClaudeSessions = {
@@ -36,8 +46,14 @@ export type ClaudeResume =
 export type ClaudeMatch = { id: string; why: string | null };
 
 export type ClaudeSearch =
-  /** `reply`: what Claude says about them, in the language of the question. */
-  | { state: "found"; matches: ClaudeMatch[]; reply: string | null }
+  | {
+      state: "found";
+      matches: ClaudeMatch[];
+      /** What Claude says about them, in the language of the question. */
+      reply: string | null;
+      /** The reply is what the user wants to know; there is nothing to open. */
+      isAnswer: boolean;
+    }
   | { state: "cancelled" }
   | { state: "timedOut" }
   /** There is no `claude` program to ask. */
@@ -54,7 +70,9 @@ export type OpenTerminal = {
   /** Inside the project; of one outside only the name. */
   folder: string | null;
   program: string | null;
-  state: RowState;
+  state: WorkState;
+  /** Since when, in milliseconds since 1970. */
+  since: number | null;
   /** What its program asks or says. */
   message: string | null;
   hidden: boolean;
@@ -65,11 +83,31 @@ export type OpenTerminal = {
   hits: number[];
 };
 
+/** What was asked before, and what Claude replied. */
+export type ClaudeRemark = { request: string; reply: string };
+
+export type ClaudeQuote = {
+  text: string;
+  fromUser: boolean;
+  /** Milliseconds since 1970. */
+  at: number | null;
+};
+
 /** What was said with a text in it; the newest messages first. */
 export type ClaudeQuotes = {
   /** How many messages have it. */
   count: number;
-  quotes: { text: string; fromUser: boolean }[];
+  quotes: ClaudeQuote[];
+};
+
+/** What a conversation says about a piece of work, such as "ABC-123". */
+export type ClaudeMentions = {
+  /** The newest message of the user that names it. */
+  asked: ClaudeQuote | null;
+  /** The newest message of Claude that names it. */
+  told: ClaudeQuote | null;
+  /** What Claude wrote last, about whatever it was. */
+  last: ClaudeQuote | null;
 };
 
 export type ClaudeApi = {
@@ -80,7 +118,7 @@ export type ClaudeApi = {
     claudeId: string,
     unasked: boolean,
   ) => Promise<ClaudeResume>;
-  sessionOf: (sessionId: string) => Promise<string | null>;
+  sessionOf: (sessionId: string) => Promise<ClaudeNow | null>;
   /** Ends it where it is open now; false when it goes on there. */
   endSession: (claudeId: string) => Promise<boolean>;
   /**
@@ -95,11 +133,13 @@ export type ClaudeApi = {
   ) => Promise<ClaudeSearch>;
   /**
    * Asks the user's own Claude which terminal is meant, as `searchSessions`
-   * does. The `hits` of the terminals count the `words`.
+   * does, or what the user wants to know about them. `before` is what was asked
+   * just before. The `hits` of the terminals count the `words`.
    */
   findTerminals: (
     number: number,
     request: string,
+    before: ClaudeRemark[],
     words: string[],
     terminals: OpenTerminal[],
   ) => Promise<ClaudeSearch>;
@@ -114,6 +154,12 @@ export type ClaudeApi = {
     ids: string[],
     text: string,
   ) => Promise<Record<string, ClaudeQuotes>>;
+  /** What these sessions say about `key`; ends a `findText`, as that does. */
+  findMentions: (
+    number: number,
+    ids: string[],
+    key: string,
+  ) => Promise<Record<string, ClaudeMentions>>;
 };
 
 export const tauriClaudeApi: ClaudeApi = {
@@ -122,7 +168,7 @@ export const tauriClaudeApi: ClaudeApi = {
   resume: (sessionId, claudeId, unasked) =>
     invoke<ClaudeResume>("claude_resume", { sessionId, claudeId, unasked }),
   sessionOf: (sessionId) =>
-    invoke<string | null>("claude_session_of", { sessionId }),
+    invoke<ClaudeNow | null>("claude_session_of", { sessionId }),
   endSession: (claudeId) =>
     invoke<boolean>("claude_end_session", { claudeId }),
   searchSessions: (number, projectId, request, among) =>
@@ -132,10 +178,11 @@ export const tauriClaudeApi: ClaudeApi = {
       request,
       among,
     }),
-  findTerminals: (number, request, words, terminals) =>
+  findTerminals: (number, request, before, words, terminals) =>
     invoke<ClaudeSearch>("claude_find_terminals", {
       number,
       request,
+      before,
       words,
       terminals,
     }),
@@ -145,5 +192,11 @@ export const tauriClaudeApi: ClaudeApi = {
       number,
       ids,
       text,
+    }),
+  findMentions: (number, ids, key) =>
+    invoke<Record<string, ClaudeMentions>>("claude_find_mentions", {
+      number,
+      ids,
+      key,
     }),
 };

@@ -5,19 +5,50 @@ import { getDefaultTerminalRuntimeRegistryIfInitialized } from "@/features/termi
 import { useUiStore } from "@/features/ui/uiStore";
 import { parseRoot } from "@/features/panes/parseRoot";
 import { setPaneHidden } from "@/features/panes/tree";
-import { changeLayout, isClosing, toRecord } from "@/features/workspaces/layout";
+import {
+  changeLayout,
+  currentPane,
+  isClosing,
+  toRecord,
+} from "@/features/workspaces/layout";
 import { lastSelection, noteSelection } from "@/features/workspaces/selection";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import { findTerminal, type FoundTerminal } from "./findTerminal";
 
 /** It can be moved again between two looks, but not forever. */
 const MAX_TRIES = 3;
+const MAX_VISITED = 50;
+
+/** Where the user was before each jump, the last one at the end. */
+let visited: string[] = [];
+
+function noteWhereFrom(to: string): void {
+  const { activeWorkspaceId } = useWorkspaceStore.getState();
+  const here = activeWorkspaceId ? currentPane(activeWorkspaceId) : null;
+  if (!here || here === to || visited.at(-1) === here) return;
+  visited = [...visited, here].slice(-MAX_VISITED);
+}
+
+/** The last one that is still open and not the current one. */
+export function previousTerminal(): string | null {
+  const { activeWorkspaceId, workspaces } = useWorkspaceStore.getState();
+  const here = activeWorkspaceId ? currentPane(activeWorkspaceId) : null;
+  while (visited.length > 0) {
+    const last = visited.pop()!;
+    if (last !== here && findTerminal(workspaces, last)) return last;
+  }
+  return null;
+}
 
 /**
  * Shows and selects a terminal wherever it is. Gives up when it was closed, or
  * when the user has gone somewhere else meanwhile.
  */
-export async function openTerminal(sessionId: string): Promise<void> {
+export async function openTerminal(
+  sessionId: string,
+  { goesBack = false } = {},
+): Promise<void> {
+  if (!goesBack) noteWhereFrom(sessionId);
   const locate = () => {
     const found = findTerminal(
       useWorkspaceStore.getState().workspaces,

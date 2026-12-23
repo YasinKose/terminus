@@ -8,10 +8,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use parking_lot::Mutex;
 use serde::Serialize;
 
-use super::digest::{each_message, fold, is_notice};
+use super::digest::{each_message, fold, from_match, is_notice};
 use super::{clean, records_of};
 
-const QUOTE_CHARS: usize = 200;
 const QUOTE_CHARS_BEFORE: usize = 40;
 /// Of one conversation; there is a count for the others.
 const MAX_QUOTES: usize = 5;
@@ -24,6 +23,8 @@ pub struct Quote {
     /// The words around it, in one line.
     pub text: String,
     pub from_user: bool,
+    /// Milliseconds since 1970.
+    pub at: Option<u64>,
 }
 
 #[derive(Debug, Default, Clone, Serialize, PartialEq, Eq)]
@@ -39,11 +40,18 @@ pub struct Quotes {
 fn quotes(path: &Path, wanted: &str, limit: usize, goes_on: impl Fn() -> bool) -> Quotes {
     let mut count = 0;
     let mut newest = VecDeque::new();
-    each_message(path, goes_on, |from_user, text| {
-        if !(from_user && is_notice(&text)) {
-            if let Some(text) = around(&text, wanted) {
+    each_message(path, goes_on, |message| {
+        let (from_user, at) = (message.from_user, message.at);
+        if !(from_user && is_notice(&message.text)) {
+            let found = around(&message.text, |line| line.find(wanted));
+            // As it was written: markup can be what somebody looks for.
+            if let Some(text) = found.and_then(|line| clean(&line)) {
                 count += 1;
-                newest.push_front(Quote { text, from_user });
+                newest.push_front(Quote {
+                    text,
+                    from_user,
+                    at,
+                });
                 newest.truncate(limit);
             }
         }
@@ -54,18 +62,11 @@ fn quotes(path: &Path, wanted: &str, limit: usize, goes_on: impl Fn() -> bool) -
     }
 }
 
-/// The line of `text` that has `wanted`, cut to what fits in a list.
-fn around(text: &str, wanted: &str) -> Option<String> {
-    let line = text.lines().find(|line| fold(line).contains(wanted))?;
-    let folded = fold(line);
-    // Folding hardly ever changes the number of letters.
-    let at = folded[..folded.find(wanted)?].chars().count();
-    let start = at.saturating_sub(QUOTE_CHARS_BEFORE);
-    let mut quote: String = line.chars().skip(start).take(QUOTE_CHARS).collect();
-    if start > 0 {
-        quote = format!("…{}", quote.trim_start());
-    }
-    clean(&quote)
+/// The first line of `text` in which `find` finds something once it is folded,
+/// from a little before that on.
+pub(super) fn around(text: &str, find: impl Fn(&str) -> Option<usize>) -> Option<String> {
+    let part = from_match(text, QUOTE_CHARS_BEFORE, find)?;
+    part.lines().next().map(str::to_owned)
 }
 
 /// Lets a search go on until there is a newer one, which has a higher number.
@@ -90,6 +91,19 @@ pub fn find_quotes(
     if wanted.is_empty() {
         return HashMap::new();
     }
+    in_sessions(config, ids, &goes_on, |path| {
+        let quotes = quotes(path, &wanted, MAX_QUOTES, &goes_on);
+        (quotes.count > 0).then_some(quotes)
+    })
+}
+
+/// What `read` finds in the records of the sessions `ids`, several at a time.
+pub(super) fn in_sessions<T: Send>(
+    config: &Path,
+    ids: &HashSet<String>,
+    goes_on: impl Fn() -> bool + Sync,
+    read: impl Fn(&Path) -> Option<T> + Sync,
+) -> HashMap<String, T> {
     let next = Mutex::new(ids.iter());
     let found = Mutex::new(HashMap::new());
     std::thread::scope(|scope| {
@@ -106,9 +120,8 @@ pub fn find_quotes(
                 let Some(record) = records.first() else {
                     continue;
                 };
-                let quotes = quotes(&record.path, &wanted, MAX_QUOTES, &goes_on);
-                if quotes.count > 0 {
-                    found.lock().insert(id.clone(), quotes);
+                if let Some(read) = read(&record.path) {
+                    found.lock().insert(id.clone(), read);
                 }
             });
         }
@@ -156,6 +169,17 @@ mod tests {
         assert_eq!(quotes(&path, "iade", 9, four_times).count, 1);
         assert_eq!(asked.get(), 5);
         assert_eq!(quotes(&path, "yok", 9, || true), Quotes::default());
+    }
+
+    #[test]
+    fn quotes_a_text_as_it_was_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("record.jsonl");
+        std::fs::write(&path, user(json!("### `a` ** 2"))).unwrap();
+        for wanted in ["###", "**", "`a`"] {
+            let found = quotes(&path, wanted, 9, || true);
+            assert_eq!(found.quotes[0].text, "### `a` ** 2");
+        }
     }
 
     #[test]

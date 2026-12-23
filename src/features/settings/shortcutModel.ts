@@ -11,6 +11,7 @@ export type ShortcutCommandId =
   | "hidePane"
   | "nextWaiting"
   | "toggleWaiting"
+  | "previousTerminal"
   | "toggleFocus"
   | "toggleZen"
   | "toggleSidebar"
@@ -66,7 +67,8 @@ export const SHORTCUT_COMMANDS: {
   { id: "closePane", label: "Close pane" },
   { id: "hidePane", label: "Hide terminal" },
   { id: "nextWaiting", label: "Go to the next waiting terminal" },
-  { id: "toggleWaiting", label: "Waiting for you" },
+  { id: "toggleWaiting", label: "My agents" },
+  { id: "previousTerminal", label: "Go back to the previous terminal" },
   { id: "toggleFocus", label: "Focus pane" },
   { id: "toggleZen", label: "Toggle zen mode" },
   { id: "toggleSidebar", label: "Toggle sidebar" },
@@ -75,7 +77,7 @@ export const SHORTCUT_COMMANDS: {
   { id: "openSettings", label: "Open settings" },
   { id: "findInTerminal", label: "Find in terminal" },
   { id: "findInTerminals", label: "Search in all terminals" },
-  { id: "askForTerminal", label: "Ask Claude for a terminal" },
+  { id: "askForTerminal", label: "Find a terminal or ask Claude" },
   { id: "prevCommand", label: "Go to the previous command" },
   { id: "nextCommand", label: "Go to the next command" },
   { id: "focusPaneLeft", label: "Focus pane on the left" },
@@ -94,6 +96,7 @@ export const DEFAULT_SHORTCUTS: ShortcutMap = {
   hidePane: { key: "h", meta: true, ctrl: false, alt: false, shift: true },
   nextWaiting: { key: "u", meta: true, ctrl: false, alt: false, shift: true },
   toggleWaiting: { key: "b", meta: true, ctrl: false, alt: false, shift: true },
+  previousTerminal: { key: "j", meta: true, ctrl: false, alt: false, shift: true },
   toggleFocus: { key: "f", meta: true, ctrl: false, alt: false, shift: true },
   toggleZen: { key: "z", meta: true, ctrl: false, alt: false, shift: true },
   toggleSidebar: { key: "b", meta: true, ctrl: false, alt: false, shift: false },
@@ -190,6 +193,7 @@ export function defaultShortcutsForPlatform(
     hidePane: { key: "h", meta: false, ctrl: true, alt: false, shift: true },
     nextWaiting: { key: "j", meta: false, ctrl: true, alt: false, shift: true },
     toggleWaiting: { key: "l", meta: false, ctrl: true, alt: false, shift: true },
+    previousTerminal: { key: "k", meta: false, ctrl: true, alt: false, shift: true },
     toggleFocus: {
       key: "f",
       meta: false,

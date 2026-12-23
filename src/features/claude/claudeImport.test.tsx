@@ -82,6 +82,7 @@ beforeEach(() => {
     findTerminals: async () => ({ state: "cancelled" }),
     cancelSearch,
     findText: async () => ({}),
+    findMentions: async () => ({}),
   });
   endSession.mockReset().mockResolvedValue(true);
   searchSessions.mockReset();
@@ -371,6 +372,7 @@ describe("looking for a session", () => {
         { id: id(1), why: null },
       ],
       reply: "Two sessions are about the printer.",
+      isAnswer: false,
     });
     await userEvent.type(field(), "the printer one{Enter}");
     await screen.findByText("Two sessions are about the printer.");
@@ -410,6 +412,7 @@ describe("looking for a session", () => {
       state: "found",
       matches: [],
       reply: null,
+      isAnswer: false,
     });
     await ask();
     await screen.findByText("Claude found no session that fits.");
@@ -443,7 +446,7 @@ describe("looking for a session", () => {
     expect(submit()).toHaveTextContent("Bring in 1 session");
     await userEvent.click(submit());
     expect(cancelSearch).toHaveBeenCalledOnce();
-    await act(async () => late({ state: "found", matches: [], reply: null }));
+    await act(async () => late({ state: "found", matches: [], reply: null, isAnswer: false }));
     await userEvent.click(
       screen.getByRole("button", { name: "Close there and bring in" }),
     );
@@ -471,7 +474,7 @@ describe("looking for a session", () => {
     await ask();
     expect(number(1)).toBeGreaterThan(number(0));
     // The answer to the question before comes late.
-    await act(async () => answers[0]!({ state: "found", matches: [], reply: null }));
+    await act(async () => answers[0]!({ state: "found", matches: [], reply: null, isAnswer: false }));
     expect(cancel()).toBeVisible();
     await userEvent.keyboard("{Escape}");
     await waitFor(() =>

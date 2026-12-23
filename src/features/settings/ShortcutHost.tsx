@@ -56,6 +56,9 @@ function runCommand(id: ShortcutCommandId, ctx: CommandContext): void {
     case "nextWaiting":
       void ctx.nextWaiting();
       break;
+    case "previousTerminal":
+      void ctx.previousTerminal();
+      break;
     case "toggleFocus":
       ctx.toggleFocus();
       break;

@@ -5,13 +5,19 @@ import {
   setSessionMemoryApi,
   useSessionMemory,
 } from "@/features/sessions/sessionMemory";
+import {
+  resetAttentionForTests,
+  useAttentionStore,
+} from "@/features/notifications/attention";
+import { createTerminalLeaf } from "@/features/panes/model";
 import * as actions from "@/features/sessions/sessionActions";
 import * as live from "@/features/terminal/liveSession";
 import {
   resetTerminalStoreForTests,
   useTerminalStore,
 } from "@/features/terminal/terminalStore";
-import type { ClaudeApi, ClaudeResume } from "@/lib/tauri/claude";
+import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
+import type { ClaudeApi, ClaudeNow, ClaudeResume } from "@/lib/tauri/claude";
 import { ClaudeSessionHost, TRACK_INTERVAL_MS } from "./ClaudeSessionHost";
 import {
   forgetResume,
@@ -29,6 +35,12 @@ const A = "0b9d6a52-6c1e-4a53-9d0a-0f0c6f4f1a01";
 const B = "0b9d6a52-6c1e-4a53-9d0a-0f0c6f4f1a02";
 const resume = vi.fn<ClaudeApi["resume"]>();
 const sessionOf = vi.fn<ClaudeApi["sessionOf"]>();
+const now = (id: string, more: Partial<ClaudeNow> = {}): ClaudeNow => ({
+  id,
+  state: null,
+  since: null,
+  ...more,
+});
 let launches = 1;
 const memory = () => useSessionMemory.getState().entries.t1;
 const terminal = () => useTerminalStore.getState();
@@ -53,6 +65,7 @@ beforeEach(() => {
   resetTerminalStoreForTests();
   resetSessionMemoryForTests();
   resetClaudeResumeForTests();
+  resetAttentionForTests();
   setSessionMemoryApi({ saveSetting: async () => undefined });
   setClaudeApi({
     resume,
@@ -63,9 +76,10 @@ beforeEach(() => {
     findTerminals: async () => ({ state: "cancelled" }),
     cancelSearch: async () => undefined,
     findText: async () => ({}),
+    findMentions: async () => ({}),
   });
   resume.mockReset().mockResolvedValue("started");
-  sessionOf.mockReset().mockResolvedValue(A);
+  sessionOf.mockReset().mockResolvedValue(now(A));
   launches = 1;
   vi.spyOn(live, "findLiveSession").mockReturnValue({
     launches: () => launches,
@@ -77,6 +91,23 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.useRealTimers();
 });
+
+const openTerminals = (id: string) =>
+  useWorkspaceStore.setState({
+    workspaces: [
+      {
+        id: "w1",
+        projectId: "p1",
+        name: "Main",
+        rootJson: JSON.stringify(createTerminalLeaf(id)),
+        activePaneId: null,
+        position: 0,
+        createdAt: 0,
+        updatedAt: 0,
+        initialized: true,
+      },
+    ],
+  });
 
 describe("after a restart", () => {
   it("offers the session and types only when asked", async () => {
@@ -239,7 +270,7 @@ describe("while Claude runs", () => {
     await settle();
     expect(memory()).toMatchObject({ claude: A, claudeTitle: "Refund flow" });
 
-    sessionOf.mockResolvedValue(B);
+    sessionOf.mockResolvedValue(now(B));
     await settle(TRACK_INTERVAL_MS);
     expect(memory()?.claude).toBe(B);
 
@@ -247,6 +278,61 @@ describe("while Claude runs", () => {
     expect(memory()?.claude).toBeUndefined();
     expect(memory()?.title).toBeUndefined();
     expect(terminal().sessions.t1?.title).toBe("Terminal");
+  });
+
+  it("shows what it does when it does not report to the terminal", async () => {
+    const program = () => useAttentionStore.getState().programs.t1;
+    openTerminals("t1");
+    sessionOf.mockResolvedValue(now(A, { state: "working", since: 5 }));
+    show({});
+    act(() => {
+      terminal().markRunning("t1");
+      terminal().setForegroundProcessTitle("t1", "Claude Code");
+    });
+    await settle();
+    expect(program()).toEqual({ state: "working", message: null, since: 5 });
+    act(() => terminal().setForegroundProcessTitle("t1", null));
+    expect(program()).toBeUndefined();
+  });
+
+  it("does not take another session for the end of a turn", async () => {
+    const waiting = () => useAttentionStore.getState().waiting.t1;
+    openTerminals("t1");
+    sessionOf.mockResolvedValue(now(A, { state: "idle", since: 100 }));
+    show({});
+    act(() => {
+      terminal().markRunning("t1");
+      terminal().setForegroundProcessTitle("t1", "Claude Code");
+    });
+    await settle();
+    // The user goes to it with /resume.
+    sessionOf.mockResolvedValue(now(B, { state: "idle", since: 50 }));
+    await settle(TRACK_INTERVAL_MS);
+    expect(memory()?.claude).toBe(B);
+    expect(waiting()).toBeUndefined();
+    sessionOf.mockResolvedValue(now(B, { state: "idle", since: 200 }));
+    await settle(TRACK_INTERVAL_MS);
+    expect(waiting()).toBe("finished");
+  });
+
+  it("no longer tells what it did once nothing is known of it", async () => {
+    const program = () => useAttentionStore.getState().programs.t1;
+    openTerminals("t1");
+    sessionOf.mockResolvedValue(now(A, { state: "blocked", since: 5 }));
+    show({});
+    act(() => {
+      terminal().markRunning("t1");
+      terminal().setForegroundProcessTitle("t1", "Claude Code");
+    });
+    await settle();
+    expect(program()?.state).toBe("blocked");
+    // Its file can be missing for a moment while it is written.
+    sessionOf.mockResolvedValue(null);
+    await settle(TRACK_INTERVAL_MS);
+    expect(program()?.state).toBe("blocked");
+    await settle(TRACK_INTERVAL_MS);
+    expect(program()).toBeUndefined();
+    expect(memory()?.claude).toBe(A);
   });
 
   it("keeps the session when the app closes", async () => {
@@ -268,7 +354,7 @@ describe("while Claude runs", () => {
       terminal().setForegroundProcessTitle("t1", "Claude Code");
     });
     await settle();
-    sessionOf.mockResolvedValue(B);
+    sessionOf.mockResolvedValue(now(B));
     await freezeSessions();
     expect(memory()?.claude).toBe(B);
 
@@ -287,33 +373,33 @@ describe("while Claude runs", () => {
       terminal().setForegroundProcessTitle("t1", "Claude Code");
     });
     await settle();
-    let answer: (id: string) => void = () => undefined;
+    let answer: (claude: ClaudeNow) => void = () => undefined;
     sessionOf.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
     sessionOf.mockReturnValue(new Promise(() => undefined));
     const frozen = freezeSessions();
     void trackClaude();
-    answer(B);
+    answer(now(B));
     await frozen;
     expect(memory()?.claude).toBe(B);
   });
 
   it("ignores an older answer that comes last", async () => {
-    let answer: (id: string) => void = () => undefined;
+    let answer: (claude: ClaudeNow) => void = () => undefined;
     sessionOf.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
     show({});
     act(() => {
       terminal().markRunning("t1");
       terminal().setForegroundProcessTitle("t1", "Claude Code");
     });
-    sessionOf.mockResolvedValue(B);
+    sessionOf.mockResolvedValue(now(B));
     await settle(TRACK_INTERVAL_MS);
-    answer(A);
+    answer(now(A));
     await settle();
     expect(memory()?.claude).toBe(B);
   });
 
   it("ignores an answer that comes after it ended", async () => {
-    let answer: (id: string) => void = () => undefined;
+    let answer: (claude: ClaudeNow) => void = () => undefined;
     sessionOf.mockReturnValue(new Promise((resolve) => (answer = resolve)));
     show({});
     act(() => {
@@ -321,7 +407,7 @@ describe("while Claude runs", () => {
       terminal().setForegroundProcessTitle("t1", "Claude Code");
       terminal().setForegroundProcessTitle("t1", null);
     });
-    answer(A);
+    answer(now(A));
     await settle();
     expect(memory()?.claude).toBeUndefined();
   });

@@ -10,13 +10,13 @@ import {
 import { useTranslation } from "react-i18next";
 import { RenameDialog } from "@/components/RenameDialog";
 import { ImportClaudeButton } from "@/features/claude/ImportClaudeButton";
+import { AgentList } from "@/features/sessions/AgentList";
 import { MoveSessionDialog } from "@/features/sessions/MoveSessionDialog";
 import {
   addTerminal,
   renameSession,
   showSession,
 } from "@/features/sessions/sessionActions";
-import { WaitingList } from "@/features/sessions/WaitingList";
 import { WorkspaceSection } from "@/features/sessions/WorkspaceSection";
 import { useUiStore } from "@/features/ui/uiStore";
 import { reportError } from "@/lib/errors";
@@ -155,8 +155,7 @@ export function ProjectSidebar({
             onKeyDown={moveFocus}
           >
             {view === "waiting" ? (
-              <WaitingList
-                projects={projects}
+              <AgentList
                 workspaces={workspaces}
                 onMove={setMoving}
                 onRename={startRename}

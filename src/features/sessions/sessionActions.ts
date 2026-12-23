@@ -1,6 +1,9 @@
 import { getPaneInFront, useAttentionStore } from "@/features/notifications/attention";
 import { findTerminal } from "@/features/notifications/findTerminal";
-import { openTerminal } from "@/features/notifications/openTerminal";
+import {
+  openTerminal,
+  previousTerminal,
+} from "@/features/notifications/openTerminal";
 import {
   createTerminalLeaf,
   type PaneNode,
@@ -151,7 +154,14 @@ export function hideSession(sessionId: string): Promise<void> {
   });
 }
 
-export const showSession = openTerminal;
+export const showSession = (sessionId: string) => openTerminal(sessionId);
+
+/** Back through the terminals the user came from. False: there is none. */
+export async function goBack(): Promise<boolean> {
+  const sessionId = previousTerminal();
+  if (sessionId) await openTerminal(sessionId, { goesBack: true });
+  return sessionId !== null;
+}
 
 /** A folder of its own, once "the project folder" means another project. */
 async function folderAfterMove(
@@ -300,9 +310,11 @@ let visited: string[] = [];
 export function nextWaitingSession(): string | null {
   // The command palette may still be open over it.
   const here = getPaneInFront();
+  const attention = useAttentionStore.getState();
   const waiting = listWaiting(
     useWorkspaceStore.getState().workspaces,
-    useAttentionStore.getState().waiting,
+    attention.waiting,
+    attention.since,
   ).map(({ leaf }) => leaf.id);
   const elsewhere = waiting.filter((id) => id !== here);
   visited = waiting.filter((id) => id === here || visited.includes(id));

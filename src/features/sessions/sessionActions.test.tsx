@@ -10,6 +10,7 @@ import {
   type PaneNode,
   type SplitContainer,
 } from "@/features/panes/model";
+import { previousTerminal } from "@/features/notifications/openTerminal";
 import { parseRoot } from "@/features/panes/parseRoot";
 import { collectTerminalIds, collectVisibleIds } from "@/features/panes/tree";
 import { useProjectStore } from "@/features/projects/projectStore";
@@ -25,6 +26,7 @@ import type { WorkspaceRecord } from "@/lib/tauri/contracts";
 import type { WorkspaceApi } from "@/lib/tauri/workspaces";
 import {
   dropSession,
+  goBack,
   hideSession,
   moveSession,
   nextWaitingSession,
@@ -249,6 +251,45 @@ it("renames a terminal wherever it is", async () => {
   expect(root("w2")).toMatchObject({ titleOverride: "Logs" });
 });
 
+describe("going back", () => {
+  const here = () => {
+    const { activeWorkspaceId } = useWorkspaceStore.getState();
+    return activeWorkspaceId && workspace(activeWorkspaceId).activePaneId;
+  };
+  beforeEach(() => {
+    while (previousTerminal()) {
+      // What other tests have left.
+    }
+  });
+
+  it("leads through every terminal to where the user began", async () => {
+    await showSession("b");
+    await showSession("c");
+    await showSession("c");
+    expect(here()).toBe("c");
+    expect(await goBack()).toBe(true);
+    expect(here()).toBe("b");
+    expect(await goBack()).toBe(true);
+    expect(here()).toBe("a");
+    expect(await goBack()).toBe(false);
+    expect(here()).toBe("a");
+  });
+
+  it("passes over what was closed meanwhile", async () => {
+    await showSession("b");
+    await showSession("c");
+    useWorkspaceStore.setState((state) => ({
+      workspaces: state.workspaces.map((item) =>
+        item.id === "w1"
+          ? { ...item, rootJson: JSON.stringify(row("a", "d")) }
+          : item,
+      ),
+    }));
+    expect(await goBack()).toBe(true);
+    expect(here()).toBe("a");
+  });
+});
+
 describe("going to the next waiting terminal", () => {
   const look = (id: string) =>
     useWorkspaceStore.setState((state) => ({
@@ -267,6 +308,17 @@ describe("going to the next waiting terminal", () => {
     expect(nextWaitingSession()).toBeNull();
     useAttentionStore.setState({ windowActive: false, waiting: { a: "blocked" } });
     expect(nextWaitingSession()).toBe("a");
+  });
+
+  it("begins with the question that waits longest", () => {
+    // Ends the round of the test before.
+    nextWaitingSession();
+    useAttentionStore.setState({
+      windowActive: false,
+      waiting: { a: "blocked", b: "failed", c: "blocked" },
+      since: { a: 30, b: 10, c: 20 },
+    });
+    expect([1, 2, 3].map(nextWaitingSession)).toEqual(["c", "a", "b"]);
   });
 
   it("is not the current one when the command palette asks", () => {

@@ -1,18 +1,20 @@
 //! Reads which Claude Code sessions exist, so that they can be continued in a
 //! terminal. Only the id, name, folder and branch are taken from the records,
 //! and nothing is written. What was said is read only by [`search`],
-//! [`find_terminals`] and [`find_quotes`].
+//! [`find_terminals`], [`find_quotes`] and [`find_mentions`].
 
 mod ask;
 mod digest;
+mod mentions;
 mod quotes;
 mod search;
 mod terminals;
 
 pub use ask::{SearchAnswer, SearchError, SearchMatch, SearchRuns};
+pub use mentions::{find_mentions, Mentions};
 pub use quotes::{find_quotes, LatestSearch, Quotes};
 pub use search::search;
-pub use terminals::{find_terminals, OpenTerminal};
+pub use terminals::{find_terminals, OpenTerminal, Remark};
 
 use std::collections::HashSet;
 use std::fs::{self, File};
@@ -282,11 +284,35 @@ fn shell_quoted(text: &str) -> String {
     quoted
 }
 
-/// The session that the Claude process `process_id` has open.
-pub fn session_of_process(config: &Path, process_id: i32) -> Option<String> {
+/// The session that a running Claude has open, and what it says it does.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ClaudeNow {
+    pub id: String,
+    /// Older versions do not tell.
+    pub state: Option<ClaudeState>,
+    /// Since when it does that, in milliseconds since 1970.
+    pub since: Option<u64>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum ClaudeState {
+    Working,
+    /// It waits for an answer of the user.
+    Blocked,
+    Idle,
+}
+
+/// What the Claude process `process_id` has open.
+pub fn session_of_process(config: &Path, process_id: i32) -> Option<ClaudeNow> {
     let path = config.join("sessions").join(format!("{process_id}.json"));
     let entry = read_running_file(&path)?;
-    is_claude_process(process_id, &path).then_some(entry.session_id)
+    is_claude_process(process_id, &path).then_some(ClaudeNow {
+        id: entry.session_id,
+        state: entry.state,
+        since: entry.since,
+    })
 }
 
 struct Record {
@@ -421,11 +447,15 @@ fn folder_name(path: &str) -> String {
 }
 
 fn clean(text: &str) -> Option<String> {
+    clean_up_to(text, MAX_TEXT_CHARS)
+}
+
+fn clean_up_to(text: &str, limit: usize) -> Option<String> {
     let line: String = text
         .chars()
         .map(|letter| if letter.is_whitespace() { ' ' } else { letter })
         .filter(|letter| !letter.is_control() && !is_text_direction(*letter))
-        .take(MAX_TEXT_CHARS)
+        .take(limit)
         .collect();
     let line = line.trim();
     (!line.is_empty()).then(|| line.to_owned())
@@ -517,6 +547,8 @@ struct RunningFile {
     in_terminal: bool,
     /// When its process began.
     started: Option<String>,
+    state: Option<ClaudeState>,
+    since: Option<u64>,
 }
 
 fn read_running_file(path: &Path) -> Option<RunningFile> {
@@ -539,6 +571,13 @@ fn read_running_file(path: &Path) -> Option<RunningFile> {
         session_id: canonical_id(text("sessionId")?)?,
         in_terminal: text("kind") == Some("interactive"),
         started: text("procStart").map(str::to_owned),
+        state: match text("status") {
+            Some("busy") => Some(ClaudeState::Working),
+            Some("waiting") => Some(ClaudeState::Blocked),
+            Some("idle") => Some(ClaudeState::Idle),
+            _ => None,
+        },
+        since: entry.get("statusUpdatedAt").and_then(Value::as_u64),
     })
 }
 
@@ -968,6 +1007,24 @@ mod tests {
         assert_eq!((entry.session_id.as_str(), entry.in_terminal), (A, false));
     }
 
+    #[test]
+    fn reads_what_a_running_claude_does() {
+        let setup = setup();
+        let file = setup.config.join("sessions/7.json");
+        let read = |status: &str| {
+            let entry =
+                json!({"sessionId": A, "status": status, "statusUpdatedAt": 1_798_022_709_918_u64});
+            fs::write(&file, entry.to_string()).unwrap();
+            let entry = read_running_file(&file).unwrap();
+            (entry.state, entry.since)
+        };
+        let since = Some(1_798_022_709_918);
+        assert_eq!(read("busy"), (Some(ClaudeState::Working), since));
+        assert_eq!(read("waiting"), (Some(ClaudeState::Blocked), since));
+        assert_eq!(read("idle"), (Some(ClaudeState::Idle), since));
+        assert_eq!(read("something new"), (None, since));
+    }
+
     #[cfg(unix)]
     #[test]
     fn finds_the_session_of_a_running_claude() {
@@ -984,7 +1041,13 @@ mod tests {
         let reused = is_running(&setup.config, A);
         child.kill().unwrap();
         child.wait().unwrap();
-        assert_eq!(found.as_deref(), Some(A));
+        // Older versions do not say what they do.
+        let unknown = ClaudeNow {
+            id: A.into(),
+            state: None,
+            since: None,
+        };
+        assert_eq!(found, Some(unknown));
         assert!(running);
         assert!(!reused, "a later program with the same number");
         assert!(!is_running(&setup.config, A));

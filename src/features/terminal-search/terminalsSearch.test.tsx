@@ -139,8 +139,8 @@ it("searches conversations, which a whole screen does not keep", async () => {
     [CLAUDE]: {
       count: 9,
       quotes: [
-        { text: "the refund works", fromUser: false },
-        { text: "fix the refund", fromUser: true },
+        { text: "the refund works", fromUser: false, at: 2 },
+        { text: "fix the refund", fromUser: true, at: 1 },
       ],
     },
   });
@@ -163,7 +163,10 @@ it("prefers output that can be scrolled to over the conversation", async () => {
   outputs.a = output(["refund in the output"]);
   useSessionMemory.setState({ entries: { a: { claude: CLAUDE } } });
   findText.mockResolvedValue({
-    [CLAUDE]: { count: 1, quotes: [{ text: "said refund", fromUser: true }] },
+    [CLAUDE]: {
+      count: 1,
+      quotes: [{ text: "said refund", fromUser: true, at: null }],
+    },
   });
   search("refund");
   await waitFor(() => expect(texts()).toEqual(["refund in the output"]));

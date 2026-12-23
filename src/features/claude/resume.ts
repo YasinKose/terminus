@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { observeProgram } from "@/features/notifications/attention";
 import {
   isClaudeSessionId,
   useSessionMemory,
@@ -119,6 +120,9 @@ const CLAUDE = "Claude Code";
 export const LAST_LOOK_MS = 1000;
 let looks = 0;
 const latestLook = new Map<string, number>();
+/** Looks in a row that found nothing, though a Claude runs there. */
+const misses = new Map<string, number>();
+const MAX_MISSES = 2;
 /** The last look is on its way; another one would take its place. */
 let lastLook = false;
 
@@ -135,9 +139,23 @@ async function track(sessionId: string): Promise<void> {
   latestLook.delete(sessionId);
   const session = useTerminalStore.getState().sessions[sessionId];
   // Claude may have ended while the answer was on its way.
-  if (!claude || !runsClaude(session)) return;
-  useSessionMemory.getState().remember(sessionId, {
-    claude,
+  if (!runsClaude(session)) return void misses.delete(sessionId);
+  if (!claude) {
+    const count = (misses.get(sessionId) ?? 0) + 1;
+    misses.set(sessionId, count);
+    // What it did before says nothing about now.
+    if (count >= MAX_MISSES) observeProgram(sessionId, null);
+    return;
+  }
+  misses.delete(sessionId);
+  const memory = useSessionMemory.getState();
+  // Nothing ended there when the user goes on with another conversation.
+  if (memory.entries[sessionId]?.claude !== claude.id) {
+    observeProgram(sessionId, null);
+  }
+  observeProgram(sessionId, claude.state, claude.since);
+  memory.remember(sessionId, {
+    claude: claude.id,
     claudeTitle: agentTopic(CLAUDE, session?.oscTitle ?? null) ?? undefined,
   });
 }
@@ -176,5 +194,6 @@ export async function freezeSessions(): Promise<void> {
 export function resetClaudeResumeForTests(): void {
   api = tauriClaudeApi;
   latestLook.clear();
+  misses.clear();
   useClaudeResume.setState({ tries: {} });
 }

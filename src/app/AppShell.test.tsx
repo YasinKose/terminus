@@ -416,6 +416,7 @@ describe("App shell", () => {
       state: "found",
       matches: ["vpn", "late"].map((id) => ({ id, why: null })),
       reply: null,
+      isAnswer: false,
     });
     setClaudeApi({
       findTerminals,
@@ -429,7 +430,7 @@ describe("App shell", () => {
     const find = async () => {
       fireEvent.keyDown(window, keys);
       const field = await screen.findByRole("combobox", {
-        name: "Find a terminal",
+        name: "Find a terminal or ask",
       });
       fireEvent.change(field, { target: { value: "vpn" } });
       fireEvent.keyDown(field, { key: "Enter" });

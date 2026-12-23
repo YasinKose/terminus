@@ -84,8 +84,12 @@ Linux `.deb` installations are told about new versions but are updated by hand.
   terminal takes it off the screen while it keeps running, so a workspace holds
   as many terminals as you need. Drag a row to another workspace, project, or
   pane edge, or use its menu.
-- **What waits for you, first** — the bell above the projects lists the
-  terminals of all projects that want an answer or have finished.
+- **All your agents in one list** — the bell above the projects shows who waits
+  for you in any project, the longest wait first, with the question and since
+  when. Those that work or are idle are only counted until you open their line.
+  Put one off for 30 minutes, and go back to where you were with **⌘⇧J**
+  (elsewhere Ctrl+Shift+K). On Windows only those that report themselves to the
+  terminal are listed so far.
 - **Claude Code sessions continue** — bring earlier sessions of a project into
   the list, also ones that are open in another terminal, and go on with the ones
   that ran before a restart. Find a session by name, or describe it and let your
@@ -95,6 +99,9 @@ Linux `.deb` installations are told about new versions but are updated by hand.
   Claude finds it and Terminus goes there. When several fit, look through them
   with the arrow keys or the mouse before you choose. Not available on Windows
   yet.
+- **Ask how some work goes** — write “how is ABC-123 going?” in the same field.
+  Terminus shows at once which terminals have to do with it, what they do, and
+  what was said last; Enter lets your own Claude sum it up.
 - **Search in all terminals** — find a text in the output of every terminal and
   in their Claude Code conversations, and go to it. Jump from command to command
   with **⌘⇧↑** and **⌘⇧↓**.
@@ -241,9 +248,13 @@ in [AGENTS.md](AGENTS.md) and [CLAUDE.md](CLAUDE.md).
 - **Find a terminal with Claude** sends the names of your terminals (also those
   that a shell or program gives them), their projects, workspaces, folders
   (inside the project; of another one only its name), programs and state, what a
-  program asks you, when their Claude Code conversations were last used, pieces
-  of what you wrote in them, and how often the words of your request occur there
-  and in the output. The output itself is not sent.
+  program asks you and since when, when their Claude Code conversations were last
+  used, pieces of what you wrote in them, the last thing Claude wrote in each and
+  pieces that name the work you ask about, how often the words of your request
+  occur there and in the output, and, while the field stays open, your last two
+  questions with their answers. The output itself is not sent.
+- Terminus reads what a Claude Code session does from the file that Claude Code
+  keeps about it. It never writes to a running session.
 - Searching in all terminals also reads what was said in the Claude Code
   sessions of these terminals. It stays on this computer.
 - A file in terminal output opens only when you click it, in an editor that

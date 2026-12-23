@@ -7,16 +7,24 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { toast } from "sonner";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   resetClaudeResumeForTests,
   setClaudeApi,
 } from "@/features/claude/resume";
+import {
+  resetAttentionForTests,
+  useAttentionStore,
+} from "@/features/notifications/attention";
 import { createTerminalLeaf } from "@/features/panes/model";
 import { useProjectStore } from "@/features/projects/projectStore";
+import {
+  resetSessionMemoryForTests,
+  useSessionMemory,
+} from "@/features/sessions/sessionMemory";
 import { useUiStore } from "@/features/ui/uiStore";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
-import type { ClaudeApi, ClaudeSearch } from "@/lib/tauri/claude";
+import type { ClaudeApi, ClaudeQuote, ClaudeSearch } from "@/lib/tauri/claude";
 import { TerminalFinder } from "./TerminalFinder";
 
 const openTerminal = vi.hoisted(() => vi.fn(async (_id: string) => undefined));
@@ -24,13 +32,17 @@ vi.mock("@/features/notifications/openTerminal", () => ({ openTerminal }));
 
 const findTerminals = vi.fn<ClaudeApi["findTerminals"]>();
 const cancelSearch = vi.fn<ClaudeApi["cancelSearch"]>();
+const findMentions = vi.fn<ClaudeApi["findMentions"]>();
+const findText = vi.fn<ClaudeApi["findText"]>();
 const found = (
   matches: [id: string, why: string | null][],
   reply: string | null = null,
+  isAnswer = false,
 ): ClaudeSearch => ({
   state: "found",
   matches: matches.map(([id, why]) => ({ id, why })),
   reply,
+  isAnswer,
 });
 const ui = () => useUiStore.getState();
 
@@ -38,7 +50,17 @@ beforeEach(() => {
   openTerminal.mockClear().mockResolvedValue(undefined);
   findTerminals.mockReset();
   cancelSearch.mockReset().mockResolvedValue(undefined);
-  setClaudeApi({ findTerminals, cancelSearch } as Partial<ClaudeApi> as ClaudeApi);
+  findMentions.mockReset().mockResolvedValue({});
+  findText.mockReset().mockResolvedValue({});
+  resetAttentionForTests();
+  resetSessionMemoryForTests();
+  const api: Partial<ClaudeApi> = {
+    findTerminals,
+    cancelSearch,
+    findMentions,
+    findText,
+  };
+  setClaudeApi(api as ClaudeApi);
   useProjectStore.setState({
     activeProjectId: "shop",
     projects: [
@@ -105,6 +127,7 @@ it("goes to the one terminal that Claude finds", async () => {
   expect(findTerminals).toHaveBeenCalledExactlyOnceWith(
     expect.any(Number),
     "the vpn work",
+    [],
     ["work", "the", "vpn"],
     [
       expect.objectContaining({ id: "a", current: true }),
@@ -382,4 +405,167 @@ it("asks once, and only when something is written", async () => {
     ),
   );
   expect(ui().finderOpen).toBe(false);
+});
+
+describe("the name of some work", () => {
+  const ago = (minutes: number) => Date.now() - minutes * 60_000 - 1;
+  const quote = (text: string, minutes: number, fromUser = false): ClaudeQuote => ({
+    text,
+    fromUser,
+    at: ago(minutes),
+  });
+  const claudeIn = (...ids: string[]) =>
+    useSessionMemory.setState({
+      entries: Object.fromEntries(ids.map((id) => [id, { claude: `s-${id}` }])),
+    });
+
+  it("shows where it is and how it goes, and asks nobody", async () => {
+    claudeIn("a", "b", "c");
+    findMentions.mockResolvedValue({
+      "s-a": { asked: quote("fix ABC-123", 90, true), told: null, last: quote("Tests pass", 50) },
+      "s-c": { asked: quote("merge ABC-123", 20, true), told: quote("ABC-123 is merged", 5), last: null },
+    });
+    useAttentionStore.setState({
+      waiting: { c: "blocked" },
+      since: { c: ago(4) },
+      programs: { c: { state: "blocked", message: "Deploy it?", since: ago(4) } },
+    });
+    render(<TerminalFinder />);
+    type("abc-123 ne durumda?");
+    await waitFor(() => expect(names()).toHaveLength(2));
+    expect(findMentions).toHaveBeenCalledExactlyOnceWith(
+      expect.any(Number),
+      ["s-a", "s-b", "s-c"],
+      "abc-123",
+    );
+    expect(names()[0]).toContain("Waiting for your answer· 4 min· Deploy it?");
+    expect(names()[0]).toContain("Claude, 5 min. ago:ABC-123 is merged");
+    expect(names()[1]).toContain("Claude, 50 min. ago:Tests pass");
+    expect(findTerminals).not.toHaveBeenCalled();
+    // Nothing is chosen yet, so nothing changes on screen either.
+    expect(screen.queryByRole("option", { selected: true })).toBeNull();
+    expect(ui().previewed).toBeNull();
+
+    press("ArrowDown");
+    await waitFor(() => expect(ui().previewed).toBe("c"));
+    press("ArrowUp");
+    await waitFor(() => expect(ui().previewed).toBeNull());
+    press("ArrowDown");
+    press("Enter");
+    expect(openTerminal).toHaveBeenCalledExactlyOnceWith("c");
+    expect(findTerminals).not.toHaveBeenCalled();
+  });
+
+  it("asks Claude with Enter and shows the answer without going away", async () => {
+    claudeIn("b");
+    findMentions.mockResolvedValue({
+      "s-b": { asked: null, told: quote("ABC-123 is merged", 5), last: null },
+    });
+    findTerminals.mockResolvedValueOnce(
+      found([["b", "merged it"]], "It is merged.", true),
+    );
+    render(<TerminalFinder />);
+    type("how is ABC-123 going?");
+    await waitFor(() => expect(names()).toHaveLength(1));
+    press("Enter");
+    expect(await screen.findByTestId("finder-answer")).toHaveTextContent(
+      "It is merged.",
+    );
+    expect(openTerminal).not.toHaveBeenCalled();
+    expect(names()).toEqual([expect.stringContaining("merged it")]);
+    await waitFor(() => expect(ui().previewed).toBe("b"));
+
+    // The answer stays in sight, and Claude knows what "it" is.
+    type("who reviewed it?");
+    expect(screen.getByTestId("finder-answer")).toBeVisible();
+    findTerminals.mockResolvedValueOnce(found([], "Nobody yet.", true));
+    press("Enter");
+    expect(await screen.findByText("Nobody yet.")).toBeVisible();
+    expect(findTerminals.mock.calls.map(([, , before]) => before)).toEqual([
+      [],
+      [{ request: "how is ABC-123 going?", reply: "It is merged." }],
+    ]);
+    expect(openTerminal).not.toHaveBeenCalled();
+
+    press("Escape");
+    act(() => useUiStore.setState({ finderOpen: true }));
+    findTerminals.mockResolvedValueOnce(found([]));
+    type("and now?");
+    press("Enter");
+    await waitFor(() => expect(findTerminals).toHaveBeenCalledTimes(3));
+    expect(findTerminals.mock.calls[2]![2]).toEqual([]);
+  });
+
+  it("lets the user choose while Claude still thinks", async () => {
+    claudeIn("b", "c");
+    findMentions.mockResolvedValue({
+      "s-b": { asked: quote("ABC-123", 9, true), told: null, last: null },
+      "s-c": { asked: quote("ABC-123", 20, true), told: null, last: null },
+    });
+    let answer: (found: ClaudeSearch) => void = () => undefined;
+    findTerminals.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    render(<TerminalFinder />);
+    type("ABC-123?");
+    await waitFor(() => expect(names()).toHaveLength(2));
+    expect(screen.getByText(/nothing was sent/)).toBeVisible();
+    press("Enter");
+    await waitFor(() => expect(findTerminals).toHaveBeenCalled());
+    // A mouse that is only in the way ends nothing.
+    pointAt(screen.getAllByRole("option")[0]!, 4);
+    expect(cancelSearch).not.toHaveBeenCalled();
+    expect(screen.queryByRole("option", { selected: true })).toBeNull();
+
+    press("ArrowDown");
+    press("ArrowDown");
+    expect(cancelSearch).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/nothing was sent/)).toBeNull();
+    expect(screen.getByText(/You stopped the question/)).toBeVisible();
+    await waitFor(() => expect(ui().previewed).toBe("c"));
+    await act(async () => answer(found([["a", null]])));
+    expect(openTerminal).not.toHaveBeenCalled();
+    press("Enter");
+    expect(openTerminal).toHaveBeenCalledExactlyOnceWith("c");
+  });
+
+  it("chooses nothing for a mouse that only passed over the list", async () => {
+    claudeIn("b");
+    findMentions.mockResolvedValue({
+      "s-b": { asked: quote("ABC-123", 9, true), told: null, last: null },
+    });
+    findTerminals.mockResolvedValue(found([], "I do not know.", true));
+    render(<TerminalFinder />);
+    type("how is ABC-123 going?");
+    await waitFor(() => expect(names()).toHaveLength(1));
+    pointAt(screen.getByRole("option"), 4);
+    expect(screen.getByRole("option", { selected: true })).toBeVisible();
+    fireEvent.mouseLeave(screen.getByRole("listbox"));
+    expect(screen.queryByRole("option", { selected: true })).toBeNull();
+    press("Enter");
+    expect(await screen.findByText("I do not know.")).toBeVisible();
+    expect(openTerminal).not.toHaveBeenCalled();
+
+    // What was found without Claude still stands.
+    expect(names()).toHaveLength(1);
+    press("ArrowDown");
+    press("Enter");
+    expect(openTerminal).toHaveBeenCalledExactlyOnceWith("b");
+  });
+
+  it("goes to the terminal that an answer is about", async () => {
+    findTerminals.mockResolvedValue(found([["b", null]], "It is merged.", true));
+    ask("how does it go?");
+    await screen.findByTestId("finder-answer");
+    press("Enter");
+    expect(openTerminal).toHaveBeenCalledExactlyOnceWith("b");
+    expect(findTerminals).toHaveBeenCalledTimes(1);
+  });
+
+  it("says when no terminal knows it", async () => {
+    render(<TerminalFinder />);
+    type("ABC-999");
+    expect(
+      await screen.findByText("No open terminal mentions “ABC-999”. Enter asks Claude."),
+    ).toBeVisible();
+    expect(names()).toEqual([]);
+  });
 });

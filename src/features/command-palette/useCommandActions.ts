@@ -9,6 +9,7 @@ import { useSettingsStore } from "@/features/settings/settingsStore";
 import {
   addTerminal,
   hideSession,
+  goBack,
   nextWaitingSession,
   requestCloseSession,
   showSession,
@@ -113,6 +114,10 @@ export function useCommandActions(options: {
     }
   }, [t]);
 
+  const previousTerminal = useCallback(async () => {
+    if (!(await goBack())) toast.info(t("sessions.noPrevious"));
+  }, [t]);
+
   const findInTerminal = useCallback(() => {
     const paneId = findCurrent();
     if (paneId) useUiStore.getState().openTerminalSearch(paneId);
@@ -206,6 +211,7 @@ export function useCommandActions(options: {
       hidePane,
       toggleWaiting,
       nextWaiting,
+      previousTerminal,
       findInTerminal,
       findInTerminals: openTerminalsSearch,
       askForTerminal: () => {
@@ -252,6 +258,7 @@ export function useCommandActions(options: {
       nextWaiting,
       nextWorkspace,
       prevWorkspace,
+      previousTerminal,
       projects,
       selectProject,
       selectWorkspace,

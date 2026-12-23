@@ -22,6 +22,19 @@
   programs and state of your terminals, what a program asks you, pieces of what
   you wrote to Claude Code in them, and how often your words occur in the
   output, but not the output itself. Not available on Windows yet.
+- The same field answers questions such as “how is ABC-123 going?”. As soon as
+  you write the name of some work, it shows the terminals in which it is done or
+  was discussed, what happens there, since when, and what was said last; nothing
+  is sent for that. With Enter your own Claude sums it up, and you can ask on or
+  go to the terminal. For this it now also gets the last thing that Claude wrote
+  in each conversation, and pieces with the name of the work.
+- **My agents** (the bell, ⌘⇧B): the terminals of all projects that wait for you,
+  the one that waits longest first, with the question and how long it has
+  waited. Those that work, are idle, or do not say what they do are folded into
+  one line each. Put one off for 30 minutes with the clock beside it; a new
+  question brings it back at once. On Windows only those that report themselves
+  to the terminal are listed.
+- ⌘⇧J (elsewhere Ctrl+Shift+K) goes back to the terminal you came from.
 - **Search in all terminals** (⌘⇧S, elsewhere Ctrl+Shift+S) looks through the
   output of every terminal and through their conversations with Claude Code, and
   goes to the place you choose.
@@ -39,6 +52,9 @@
 - The import dialog lists only the sessions of the open project. Those of
   another project inside its folder are left out, and a project for the home
   folder lists only what was started right there.
+
+- Claude Code sessions that do not report to the terminal show their state too.
+  Terminus reads it from the file that Claude Code keeps about each session.
 
 ### Fixed
 

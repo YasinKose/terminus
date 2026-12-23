@@ -109,6 +109,7 @@ pub fn run() {
             commands::tmux_list_sessions,
             commands::claude_list_sessions,
             commands::claude_resume,
+            commands::claude_find_mentions,
             commands::claude_session_of,
             commands::claude_find_text,
             commands::claude_end_session,

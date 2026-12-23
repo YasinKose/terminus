@@ -1,17 +1,8 @@
 import {
-  Activity,
-  BellDot,
-  CircleAlert,
-  CircleCheck,
-  CircleDashed,
-  CircleDot,
-  CircleHelp,
+  AlarmClock,
+  BellRing,
   Eye,
   EyeOff,
-  LoaderCircle,
-  LogOut,
-  SquareTerminal,
-  type LucideIcon,
 } from "lucide-react";
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
@@ -22,41 +13,46 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
-import { useAttentionStore } from "@/features/notifications/attention";
+import {
+  snoozeTerminal,
+  useAttentionStore,
+  wakeTerminal,
+} from "@/features/notifications/attention";
 import type { TerminalLeaf } from "@/features/panes/model";
 import { usePaneDragStore } from "@/features/panes/paneDragStore";
+import { useProjectStore } from "@/features/projects/projectStore";
 import { useTerminalStore } from "@/features/terminal/terminalStore";
 import { useUiStore } from "@/features/ui/uiStore";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import { reportError } from "@/lib/errors";
 import type { WorkspaceView } from "@/lib/tauri/contracts";
 import { cn } from "@/lib/utils/cn";
-import { rowState, type RowState } from "./rowState";
+import { rowState, workState } from "./rowState";
 import { hideSession, requestCloseSession, showSession } from "./sessionActions";
 import { useSessionMemory } from "./sessionMemory";
 import { sessionTitle } from "./sessionTitle";
+import { Since } from "./Since";
+import { STATE_ICONS } from "./stateIcons";
 import { useSessionDrag } from "./useSessionDrag";
 
-const ICONS: Record<RowState, { Icon: LucideIcon; className: string }> = {
-  blocked: { Icon: CircleHelp, className: "text-status-warning" },
-  failed: { Icon: CircleAlert, className: "text-status-danger" },
-  notice: { Icon: BellDot, className: "text-status-warning" },
-  finished: { Icon: CircleCheck, className: "text-status-success" },
-  working: {
-    Icon: LoaderCircle,
-    className: "text-primary animate-spin motion-reduce:animate-none",
-  },
-  active: { Icon: Activity, className: "text-status-success" },
-  unread: { Icon: CircleDot, className: "text-status-info" },
-  quiet: { Icon: SquareTerminal, className: "text-muted-foreground" },
-  exited: { Icon: LogOut, className: "text-muted-foreground" },
-  notStarted: { Icon: CircleDashed, className: "text-muted-foreground" },
-};
+const SIDE_BUTTON =
+  "my-0.5 inline-flex size-6 shrink-0 items-center justify-center rounded-md outline-none transition-colors duration-150 hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset";
+
+/** A row that goes to another group must not take the keyboard with it. */
+function focusNeighbour(button: HTMLElement): void {
+  if (document.activeElement !== button) return;
+  const list = button.closest("section")?.parentElement;
+  const rows = [
+    ...(list?.querySelectorAll<HTMLElement>("[data-list-row]") ?? []),
+  ];
+  const own = rows.findIndex((row) => row.parentElement?.contains(button));
+  (rows[own + 1] ?? rows[own - 1])?.focus();
+}
 
 export type SessionRowProps = {
   leaf: TerminalLeaf;
   workspace: WorkspaceView;
-  /** In the bell's list every row says why it is there. */
+  /** In the bell's list every row says why it is there and since when. */
   view: "project" | "waiting";
   onMove: (sessionId: string) => void;
   onRename: (sessionId: string, title: string) => void;
@@ -75,6 +71,13 @@ export const SessionRow = memo(function SessionRow({
   const memory = useSessionMemory((s) => s.entries[id]);
   const waiting = useAttentionStore((s) => s.waiting[id]);
   const program = useAttentionStore((s) => s.programs[id]);
+  const waitsSince = useAttentionStore((s) => s.since[id]);
+  const snooze = useAttentionStore((s) => s.snoozed[id]);
+  const project = useProjectStore((s) =>
+    view === "waiting"
+      ? s.projects.find((item) => item.id === workspace.projectId)?.displayName
+      : undefined,
+  );
   const workspaceActive = useWorkspaceStore(
     (s) => s.activeWorkspaceId === workspace.id,
   );
@@ -90,12 +93,19 @@ export const SessionRow = memo(function SessionRow({
   });
 
   const name = sessionTitle(leaf, session, memory);
-  const state = rowState(session, waiting, program);
+  const state =
+    view === "waiting"
+      ? workState(session, waiting ?? snooze?.reason, program)
+      : rowState(session, waiting, program);
   const stateLabel = t(`sessions.states.${state}`);
-  const { Icon, className: iconClass } = ICONS[state];
-  const message = state === "blocked" ? program?.message : null;
+  const { Icon, className: iconClass } = STATE_ICONS[state];
+  const isNews = Boolean(waiting || snooze);
+  const message =
+    state === "blocked" || view === "waiting" ? program?.message : null;
   const detail =
-    message || (state === "blocked" || view === "waiting" ? stateLabel : null);
+    message ||
+    (state === "blocked" || (view === "waiting" && isNews) ? stateLabel : null);
+  const since = snooze?.since ?? waitsSince ?? program?.since;
 
   const onScreenNow =
     workspaceActive && !leaf.hidden && (!maximised || maximised === id);
@@ -108,6 +118,7 @@ export const SessionRow = memo(function SessionRow({
     action.catch((error) => reportError(t("errors.changeLayout"), error));
   };
   const toggle = () => run(eyeOpen ? hideSession(id) : showSession(id));
+  const putOff = () => (snooze ? wakeTerminal(id) : snoozeTerminal(id));
 
   return (
     <ContextMenu>
@@ -125,7 +136,7 @@ export const SessionRow = memo(function SessionRow({
             data-testid={`session-row-${id}`}
             data-state={state}
             aria-current={current ? "true" : undefined}
-            title={`${name} · ${stateLabel}`}
+            title={[name, stateLabel, message].filter(Boolean).join(" · ")}
             className={cn(
               "flex min-w-0 flex-1 touch-none items-start gap-2 rounded-md py-1.5 pl-2 text-left text-xs outline-none select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
               eyeOpen || current ? "text-foreground" : "text-muted-foreground",
@@ -144,7 +155,11 @@ export const SessionRow = memo(function SessionRow({
               {detail ? (
                 <span
                   className={cn(
-                    "mt-0.5 block truncate text-[11px]",
+                    "mt-0.5 text-[11px]",
+                    // What it asks tells one row from the others.
+                    view === "waiting"
+                      ? "line-clamp-2 break-words"
+                      : "block truncate",
                     state === "blocked"
                       ? "text-status-warning"
                       : "text-muted-foreground",
@@ -153,11 +168,53 @@ export const SessionRow = memo(function SessionRow({
                   {detail}
                 </span>
               ) : null}
+              {view === "waiting" ? (
+                <span className="mt-0.5 flex min-w-0 gap-1 text-[11px] text-muted-foreground">
+                  {since === undefined ? null : (
+                    <>
+                      <span
+                        className={cn(
+                          "shrink-0 tabular-nums",
+                          isNews && "text-foreground/80",
+                        )}
+                      >
+                        <Since at={since} />
+                      </span>
+                      <span aria-hidden>·</span>
+                    </>
+                  )}
+                  <span className="truncate" translate="no">
+                    {project}
+                  </span>
+                </span>
+              ) : null}
             </span>
             {detail === stateLabel ? null : (
               <span className="sr-only">{stateLabel}</span>
             )}
           </button>
+          {view === "waiting" && isNews ? (
+            <button
+              type="button"
+              data-testid={`session-snooze-${id}`}
+              aria-label={t(
+                snooze ? "sessions.wakeNamed" : "sessions.snoozeNamed",
+                { name },
+              )}
+              title={t(snooze ? "sessions.wakeHint" : "sessions.snoozeHint")}
+              className={cn(SIDE_BUTTON, "text-muted-foreground/70")}
+              onClick={(event) => {
+                focusNeighbour(event.currentTarget);
+                putOff();
+              }}
+            >
+              {snooze ? (
+                <BellRing aria-hidden className="size-3.5" />
+              ) : (
+                <AlarmClock aria-hidden className="size-3.5" />
+              )}
+            </button>
+          ) : null}
           <button
             type="button"
             data-testid={`session-eye-${id}`}
@@ -165,7 +222,8 @@ export const SessionRow = memo(function SessionRow({
             aria-label={t("sessions.onScreen", { name })}
             title={t(eyeOpen ? "sessions.hideHint" : "sessions.showHint")}
             className={cn(
-              "m-0.5 inline-flex size-6 shrink-0 items-center justify-center rounded-md outline-none transition-colors duration-150 hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+              SIDE_BUTTON,
+              "mx-0.5",
               eyeOpen ? "text-foreground/80" : "text-muted-foreground/70",
             )}
             onClick={toggle}
@@ -182,6 +240,11 @@ export const SessionRow = memo(function SessionRow({
         <ContextMenuItem onSelect={toggle}>
           {t(eyeOpen ? "sessions.menu.hide" : "sessions.menu.show")}
         </ContextMenuItem>
+        {isNews ? (
+          <ContextMenuItem onSelect={putOff}>
+            {t(snooze ? "sessions.menu.wake" : "sessions.menu.snooze")}
+          </ContextMenuItem>
+        ) : null}
         <ContextMenuItem onSelect={() => onMove(id)}>
           {t("sessions.menu.move")}
         </ContextMenuItem>

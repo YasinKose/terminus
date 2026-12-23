@@ -296,11 +296,12 @@
     "goToWorkspace": "Go to workspace: {{name}}",
     "hidePane": "Hide terminal",
     "nextWaiting": "Go to the next waiting terminal",
-    "toggleWaiting": "Waiting for you",
+    "toggleWaiting": "My agents",
+    "previousTerminal": "Go back to the previous terminal",
     "findInTerminals": "Search in all terminals",
     "prevCommand": "Go to the previous command",
     "nextCommand": "Go to the next command",
-    "askForTerminal": "Ask Claude for a terminal"
+    "askForTerminal": "Find a terminal or ask Claude"
   },
   "commandPalette": {
     "title": "Command palette",
@@ -764,10 +765,26 @@
   "sessions": {
     "listLabel": "Terminals",
     "waiting": {
-      "title": "Waiting for you",
-      "empty": "No terminal is waiting for you.",
+      "title": "My agents",
+      "empty": "Nothing is waiting for you.",
+      "noAgents": "No agent is running. Claude Code, Codex and OpenCode show up here once you start them.",
       "onlyThis": "Only this terminal is waiting for you."
     },
+    "groups": {
+      "waiting": "Waiting for you",
+      "finished": "Finished, not looked at yet",
+      "working": "{{count}} working",
+      "idle": "{{count}} idle",
+      "unknown_one": "{{count}} does not say what it does",
+      "unknown_other": "{{count}} do not say what they do",
+      "snoozed": "{{count}} put off"
+    },
+    "justNow": "just now",
+    "noPrevious": "There is no terminal to go back to.",
+    "snoozeNamed": "Put off for 30 minutes: {{name}}",
+    "snoozeHint": "Put off for 30 minutes; a new question brings it back at once",
+    "wakeNamed": "Stop putting off: {{name}}",
+    "wakeHint": "Stop putting off",
     "onScreen": "On screen: {{name}}",
     "hideHint": "Hide; the program keeps running",
     "showHint": "Show on screen",
@@ -781,12 +798,16 @@
       "active": "Producing output",
       "unread": "New output",
       "quiet": "Quiet",
+      "idle": "Idle",
+      "unknown": "State unknown",
       "exited": "Exited",
       "notStarted": "Not started yet"
     },
     "menu": {
       "show": "Show",
       "hide": "Hide",
+      "snooze": "Put off for 30 minutes",
+      "wake": "Stop putting off",
       "move": "Move…",
       "rename": "Rename…",
       "close": "Close…"
@@ -879,10 +900,10 @@
     }
   },
   "terminalFinder": {
-    "title": "Find a terminal",
-    "description": "Write which terminal you want; Claude finds it and Terminus goes there.",
-    "placeholder": "Which terminal do you want? For example: the one with the VPN work",
-    "note": "Sent with your own account: names, folders, programs and state of the terminals, what a program asks you, pieces of what you wrote to Claude, and how often your words occur. The output itself is not sent.",
+    "title": "Find a terminal or ask",
+    "description": "Write which terminal you want; Claude finds it and Terminus goes there. When you ask how some work goes, the answer appears here.",
+    "placeholder": "Look for a terminal or ask. For example: how is ABC-123 going?",
+    "note": "Sent with your own account when you press Enter: names, folders, programs and state of the terminals, what a program asks you, pieces of what you and Claude wrote, and how often your words occur. The terminal output itself is not sent.",
     "notOnWindows": "Finding a terminal with Claude is not available on Windows yet.",
     "asking_one": "Claude looks through {{count}} terminal…",
     "asking_other": "Claude looks through {{count}} terminals…",
@@ -893,6 +914,17 @@
     "open": "Go to terminal",
     "alreadyHere": "You are already in this terminal: {{name}}",
     "notStartedTitle": "This terminal has not started yet",
-    "notStartedDescription": "Enter opens it and starts its shell."
+    "notStartedDescription": "Enter opens it and starts its shell.",
+    "followUp": "You can ask on. Claude goes by what the agents wrote and does not check it.",
+    "work": {
+      "named": "in its name",
+      "discussed": "in its conversation",
+      "printed": "in its output",
+      "you": "You",
+      "claude": "Claude",
+      "found": "“{{work}}” was found in records on this computer; nothing was sent. Enter lets Claude sum it up.",
+      "nowhere": "No open terminal mentions “{{work}}”. Enter asks Claude.",
+      "stopped": "You stopped the question. Without a choice, Enter asks Claude again."
+    }
   }
 }

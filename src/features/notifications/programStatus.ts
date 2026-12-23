@@ -41,10 +41,18 @@ type ProgramReport = {
 
 /** What the program does now, whether or not the user has seen it. */
 export type ProgramActivity = {
-  state: "working" | "blocked";
-  /** What a blocked program asks, in its own words. */
+  state: "working" | "blocked" | "finished" | "failed" | "idle";
+  /** What it asks, or how it ended, in its own words. */
   message: string | null;
+  /** Milliseconds since 1970. */
+  since: number;
 };
+
+/** What somebody else knows about a program, such as Claude Code's own files. */
+export type ObservedState = "working" | "blocked" | "idle";
+
+/** Why the user should look, and since when. */
+export type Wait = { reason: AttentionReason; since: number };
 
 const STATES: ReadonlySet<string> = new Set([
   "idle",
@@ -54,6 +62,17 @@ const STATES: ReadonlySet<string> = new Set([
   "error",
   "clear",
 ]);
+
+const ACTIVITIES: Partial<Record<ProgramState, ProgramActivity["state"]>> = {
+  idle: "idle",
+  working: "working",
+  done: "finished",
+  blocked: "blocked",
+  error: "failed",
+};
+
+/** No program can report under this name. */
+const OBSERVED = "?";
 
 const REASONS: Partial<Record<ProgramState, AttentionReason>> = {
   blocked: "blocked",
@@ -136,12 +155,21 @@ export function parseProgramStatus(payload: string): ProgramReport | null {
 
 export type ProgramStatus = {
   report: (payload: string) => AttentionSignal | null;
+  /**
+   * For programs that do not report themselves; their own reports always count
+   * more. `null`: nothing is known any more.
+   */
+  observe: (
+    state: ObservedState | null,
+    since?: number | null,
+  ) => AttentionSignal | null;
   /** The program exited or the shell shows its next prompt. */
   programEnded: () => AttentionSignal | null;
   reset: () => AttentionSignal | null;
   /** The user looked at the terminal: what waited so far is no longer news. */
   markSeen: () => void;
-  unseen: () => AttentionReason | null;
+  /** A question stays open until it is answered, also when it was seen. */
+  wait: () => Wait | null;
   activity: () => ProgramActivity | null;
   size: () => number;
 };
@@ -150,8 +178,15 @@ export type ProgramStatus = {
 export function createProgramStatus(): ProgramStatus {
   const records = new Map<
     string,
-    Omit<ProgramReport, "id"> & { seen: boolean }
+    Omit<ProgramReport, "id"> & {
+      seen: boolean;
+      since: number;
+      /** What is left of a program that no longer runs. */
+      ended?: boolean;
+    }
   >();
+  /** The program that runs now has reported something itself. */
+  let reports = false;
   let current: AttentionReason | null = null;
 
   const unseen = (): AttentionReason | null => {
@@ -170,11 +205,44 @@ export function createProgramStatus(): ProgramStatus {
     return { waiting, news };
   };
 
+  const record = (
+    { id, state, detail, message }: ProgramReport,
+    since: number,
+  ): AttentionSignal | null => {
+    const previous = records.get(id);
+    // Re-inserting keeps the least recently updated record first.
+    records.delete(id);
+    if (records.size >= MAX_RECORDS) {
+      const oldest = records.keys().next().value;
+      if (oldest !== undefined) records.delete(oldest);
+    }
+    const repeated =
+      previous?.state === state && previous.detail === detail && !previous.ended;
+    // What a program works on changes all the time.
+    const goesOn = repeated || (state === "working" && previous?.state === state);
+    records.set(id, {
+      state,
+      detail,
+      message,
+      seen: repeated && previous.seen,
+      since: goesOn ? previous.since : since,
+    });
+    return settle(repeated ? null : (REASONS[state] ?? null));
+  };
+
+  /** The latest one is what the program shows. */
+  const latest = (states: ProgramState[]) =>
+    [...records.values()]
+      .reverse()
+      .find(({ state }) => states.includes(state));
+
   return {
     report(payload) {
       const report = parseProgramStatus(payload);
       if (!report) return null;
-      const { id, state, detail, message } = report;
+      reports = true;
+      records.delete(OBSERVED);
+      const { id, state } = report;
       if (state === "clear") {
         for (const key of [...records.keys()]) {
           if (id === "" || key === id || key.startsWith(`${id}/`)) {
@@ -183,46 +251,76 @@ export function createProgramStatus(): ProgramStatus {
         }
         return settle(null);
       }
-      const previous = records.get(id);
-      // Re-inserting keeps the least recently updated record first.
-      records.delete(id);
-      if (records.size >= MAX_RECORDS) {
-        const oldest = records.keys().next().value;
-        if (oldest !== undefined) records.delete(oldest);
+      return record(report, Date.now());
+    },
+    observe(state, since) {
+      if (reports || state === null) {
+        return records.delete(OBSERVED) ? settle(null) : null;
       }
-      const repeated =
-        previous?.state === state && previous.detail === detail;
-      records.set(id, {
-        state,
-        detail,
-        message,
-        seen: repeated && previous.seen,
-      });
-      return settle(repeated ? null : (REASONS[state] ?? null));
+      // One question can follow another between two looks.
+      const detail = state === "working" ? "" : String(since ?? "");
+      const before = records.get(OBSERVED);
+      // Work that ended is news, also when it was too short to be seen. Quiet
+      // from the start is not, and neither is a question that was turned down.
+      const ended =
+        before?.state === "working" ||
+        before?.state === "done" ||
+        (before?.state === "idle" && before.detail !== detail);
+      const now = Date.now();
+      return record(
+        {
+          id: OBSERVED,
+          state: state === "idle" && ended ? "done" : state,
+          detail,
+          message: null,
+        },
+        Math.min(since ?? now, now),
+      );
     },
     programEnded() {
-      for (const [id, { state }] of [...records]) {
-        if (state !== "done" && state !== "error") records.delete(id);
+      reports = false;
+      records.delete(OBSERVED);
+      for (const [id, record] of [...records]) {
+        const isResult = record.state === "done" || record.state === "error";
+        // The next program there has nothing to do with it.
+        if (isResult && !record.seen) record.ended = true;
+        else records.delete(id);
       }
       return settle(null);
     },
     reset() {
+      reports = false;
       records.clear();
       return settle(null);
     },
     markSeen() {
-      for (const record of records.values()) record.seen = true;
+      for (const [id, record] of [...records]) {
+        if (record.ended) records.delete(id);
+        else record.seen = true;
+      }
       current = null;
     },
-    unseen,
+    wait() {
+      const question = latest(["blocked"]);
+      if (question) return { reason: "blocked", since: question.since };
+      const reason = unseen();
+      // A part that is done can wait while the others go on.
+      if (reason === "finished" && latest(["working"])) return null;
+      const oldest = [...records.values()].find(
+        ({ seen, state }) => !seen && REASONS[state] === reason,
+      );
+      return reason && oldest ? { reason, since: oldest.since } : null;
+    },
     activity() {
-      // The latest question is the one the program shows.
-      const latest = [...records.values()].reverse();
-      const blocked = latest.find(({ state }) => state === "blocked");
-      if (blocked) return { state: "blocked", message: blocked.message };
-      return latest.some(({ state }) => state === "working")
-        ? { state: "working", message: null }
-        : null;
+      const shown =
+        latest(["blocked"]) ??
+        latest(["working"]) ??
+        latest(["done", "error", "idle"]);
+      const state = shown && ACTIVITIES[shown.state];
+      if (!state) return null;
+      const { message, since } = shown;
+      // "Reading a file" changes all the time and says little in a list.
+      return { state, message: state === "working" ? null : message, since };
     },
     size: () => records.size,
   };

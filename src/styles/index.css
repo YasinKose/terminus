@@ -348,6 +348,7 @@
 
 [data-theme="paper"] {
   --destructive-foreground: #ffffff;
+  --status-warning: #92400e;
   --surface-sunken: color-mix(in oklab, var(--background) 94%, #8f8678);
   --shadow-panel:
     0 1px 0 rgb(255 255 255 / 0.8) inset,

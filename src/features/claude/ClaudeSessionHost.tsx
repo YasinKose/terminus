@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
+import { observeProgram } from "@/features/notifications/attention";
 import { useSessionMemory } from "@/features/sessions/sessionMemory";
 import { useTerminalStore } from "@/features/terminal/terminalStore";
 import { reportError } from "@/lib/errors";
@@ -35,7 +36,10 @@ export function ClaudeSessionHost() {
         if (runsClaude(session) !== runsClaude(before)) {
           if (runsClaude(session)) void trackClaude();
           // Back at the prompt: the user is done with it.
-          else dismissResume(id);
+          else {
+            dismissResume(id);
+            observeProgram(id, null);
+          }
         }
         if (session.status !== "running" || before?.status === "running") {
           continue;

@@ -3,7 +3,7 @@ import {
   listTerminals,
   type KnownTerminal,
 } from "@/features/sessions/everyTerminal";
-import { rowState } from "@/features/sessions/rowState";
+import { workState } from "@/features/sessions/rowState";
 import { getDefaultTerminalRuntimeRegistryIfInitialized } from "@/features/terminal/runtime";
 import { useTerminalStore } from "@/features/terminal/terminalStore";
 import { currentPane } from "@/features/workspaces/layout";
@@ -45,7 +45,7 @@ function describe(
   current: string | null,
 ): Omit<OpenTerminal, "hits"> {
   const { sessionId: id, title, claude, leaf, workspace, project } = terminal;
-  const { waiting, programs } = useAttentionStore.getState();
+  const { waiting, since, programs } = useAttentionStore.getState();
   const session = useTerminalStore.getState().sessions[id];
   const cwd = session?.cwd ?? leaf.initialCwd;
   return {
@@ -55,8 +55,10 @@ function describe(
     workspace: workspace.name,
     folder: cwd ? folderInside(cwd, project?.canonicalPath) : null,
     program: session?.foregroundProcessTitle ?? null,
-    state: rowState(session, waiting[id], programs[id]),
-    message: programs[id]?.message ?? null,
+    state: workState(session, waiting[id], programs[id]),
+    since: since[id] ?? programs[id]?.since ?? null,
+    // The user was told that Claude gets the questions, not how programs end.
+    message: programs[id]?.state === "blocked" ? programs[id].message : null,
     hidden: Boolean(leaf.hidden),
     current: id === current,
     claudeId: claude ?? null,

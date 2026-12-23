@@ -173,7 +173,7 @@ describe("the project icons", () => {
         .getAllByRole("button")
         .map((item) => item.getAttribute("aria-label")),
     ).toEqual([
-      "Waiting for you, 2 terminals are waiting for you",
+      "My agents, 2 terminals are waiting for you",
       "Shop, 1 terminal is waiting for you",
       "My blog, 1 terminal is waiting for you",
       "Open project",
@@ -197,9 +197,9 @@ describe("the project icons", () => {
     expect(screen.queryByRole("complementary")).toBeNull();
     await userEvent.click(screen.getByTestId("rail-waiting"));
     expect(
-      screen.getByRole("heading", { name: "Waiting for you" }),
+      screen.getByRole("heading", { name: "My agents" }),
     ).toBeVisible();
-    expect(screen.getByText("No terminal is waiting for you.")).toBeVisible();
+    expect(screen.getByText(/^No agent is running/)).toBeVisible();
   });
 });
 
@@ -251,7 +251,7 @@ describe("the list of a project", () => {
     useTerminalStore.getState().markRunning("a");
     useAttentionStore.setState({
       waiting: { a: "blocked" },
-      programs: { a: { state: "blocked", message: "Run the tests?" } },
+      programs: { a: { state: "blocked", message: "Run the tests?", since: 0 } },
     });
     show();
     expect(row("b")).toHaveTextContent("Claude · Refunds");
@@ -260,7 +260,7 @@ describe("the list of a project", () => {
     act(() => {
       useAttentionStore.setState({
         waiting: {},
-        programs: { a: { state: "working", message: null } },
+        programs: { a: { state: "working", message: null, since: 0 } },
       });
     });
     expect(row("a")).toHaveAttribute("data-state", "working");
@@ -317,27 +317,39 @@ describe("the menu of a terminal", () => {
   });
 });
 
-describe("the bell", () => {
-  it("lists who waits in every project, most urgent first", async () => {
+describe("the agents behind the bell", () => {
+  const groups = () =>
+    screen.getAllByRole("region").map((group) => [
+      group.getAttribute("aria-label"),
+      within(group)
+        .queryAllByTestId(/^session-row-/)
+        .map((item) => item.dataset.testid?.replace("session-row-", "")),
+    ]);
+  const runs = (id: string, program: string) => {
+    useTerminalStore.getState().ensureSession(id, "shop");
+    useTerminalStore.getState().markRunning(id);
+    useTerminalStore.getState().setForegroundProcessTitle(id, program);
+  };
+
+  it("show who waits in every project, with the question and since when", async () => {
+    const minutes = (count: number) => Date.now() - count * 60_000 - 1;
     useAttentionStore.setState({
-      waiting: { a: "finished", c: "blocked", d: "failed" },
+      waiting: { a: "finished", c: "blocked", d: "blocked", b: "failed" },
+      since: { a: minutes(600), b: minutes(500), c: minutes(4), d: minutes(125) },
+      programs: {
+        a: { state: "finished", message: "All tests pass", since: minutes(600) },
+        c: { state: "blocked", message: "Restart it?", since: minutes(4) },
+      },
     });
     useUiStore.setState({ sidebarView: "waiting" });
     show();
-    const list = screen.getByRole("complementary");
-    expect(
-      within(list)
-        .getAllByRole("region")
-        .map((group) => [
-          group.getAttribute("aria-label"),
-          within(group)
-            .getAllByTestId(/^session-row-/)
-            .map((item) => item.dataset.testid),
-        ]),
-    ).toEqual([
-      ["Shop", ["session-row-c", "session-row-a"]],
-      ["My blog", ["session-row-d"]],
+    expect(groups()).toEqual([
+      ["Waiting for you", ["d", "c", "b"]],
+      ["Finished, not looked at yet", ["a"]],
     ]);
+    expect(row("c")).toHaveTextContent("Restart it?4 min·Shop");
+    expect(row("d")).toHaveTextContent("Waiting for your answer2 hr·My blog");
+    expect(row("a")).toHaveTextContent("All tests pass10 hr·Shop");
     // Open only for what is on screen now.
     expect(eye("a")).toHaveAttribute("aria-pressed", "true");
     expect(eye("c")).toHaveAttribute("aria-pressed", "false");
@@ -346,6 +358,83 @@ describe("the bell", () => {
       expect(useProjectStore.getState().activeProjectId).toBe("blog"),
     );
     expect(useUiStore.getState().sidebarView).toBe("waiting");
+  });
+
+  it("are only counted while they need nothing", async () => {
+    runs("a", "Claude Code");
+    runs("b", "Codex");
+    runs("c", "Claude Code");
+    useAttentionStore.setState({
+      programs: {
+        a: { state: "working", message: null, since: 2 },
+        c: { state: "finished", message: "Merged it", since: 3 },
+        d: { state: "working", message: null, since: 1 },
+      },
+    });
+    useUiStore.setState({ sidebarView: "waiting" });
+    show();
+    expect(screen.getByText("Nothing is waiting for you.")).toBeVisible();
+    expect(groups()).toEqual([
+      ["2 working", []],
+      ["1 idle", []],
+      ["1 does not say what it does", []],
+    ]);
+    const working = screen.getByRole("button", { name: "2 working" });
+    expect(working).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(working);
+    expect(groups()[0]).toEqual(["2 working", ["d", "a"]]);
+    await userEvent.keyboard("{ArrowDown}");
+    expect(row("d")).toHaveFocus();
+    await userEvent.keyboard("{ArrowDown}");
+    expect(row("a")).toHaveFocus();
+    await userEvent.keyboard("{ArrowDown}");
+    expect(screen.getByRole("button", { name: "1 idle" })).toHaveFocus();
+    await userEvent.keyboard("{ArrowUp}{ArrowUp}");
+    expect(row("d")).toHaveFocus();
+    await userEvent.click(screen.getByRole("button", { name: "1 idle" }));
+    expect(row("c")).toHaveTextContent("Merged it");
+    expect(row("c")).toHaveAttribute("data-state", "idle");
+    await userEvent.click(
+      screen.getByRole("button", { name: "1 does not say what it does" }),
+    );
+    expect(row("b")).toHaveAttribute("title", "Codex · State unknown");
+  });
+
+  it("are listed when only their reports tell that they run", () => {
+    useAttentionStore.setState({
+      programs: { a: { state: "idle", message: null, since: 1 } },
+    });
+    useUiStore.setState({ sidebarView: "waiting" });
+    show();
+    expect(groups()).toEqual([["1 idle", []]]);
+  });
+
+  it("keep the keyboard in the list when one is put off", async () => {
+    useAttentionStore.setState({
+      waiting: { a: "blocked", b: "failed" },
+      since: { a: 5, b: 6 },
+    });
+    useUiStore.setState({ sidebarView: "waiting" });
+    show();
+    screen.getByTestId("session-snooze-a").focus();
+    await userEvent.keyboard("{Enter}");
+    expect(row("b")).toHaveFocus();
+    // It still says why it was there.
+    await userEvent.click(screen.getByRole("button", { name: "1 put off" }));
+    expect(row("a")).toHaveAttribute("data-state", "blocked");
+  });
+
+  it("can be put off, and brought back", async () => {
+    useAttentionStore.setState({ waiting: { a: "blocked" }, since: { a: 5 } });
+    useUiStore.setState({ sidebarView: "waiting" });
+    show();
+    await userEvent.click(screen.getByTestId("session-snooze-a"));
+    expect(groups()).toEqual([["1 put off", []]]);
+    expect(screen.queryByTestId("rail-waiting-count")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "1 put off" }));
+    await userEvent.click(screen.getByTestId("session-snooze-a"));
+    expect(groups()).toEqual([["Waiting for you", ["a"]]]);
+    expect(useAttentionStore.getState().since).toEqual({ a: 5 });
   });
 });
 

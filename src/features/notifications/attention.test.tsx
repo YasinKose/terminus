@@ -4,6 +4,7 @@ import { OverlayMark } from "@/components/ui/overlay-mark";
 import { useProjectStore } from "@/features/projects/projectStore";
 import { useSettingsStore } from "@/features/settings/settingsStore";
 import { useSourcePreviewStore } from "@/features/source-preview/sourcePreviewStore";
+import { useTerminalStore } from "@/features/terminal/terminalStore";
 import { useUiStore } from "@/features/ui/uiStore";
 import { activatePane, changeLayout } from "@/features/workspaces/layout";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
@@ -11,13 +12,18 @@ import {
   forgetTerminal,
   markPaneSeen,
   reportProgramStatus,
+  observeProgram,
   resetAttentionForTests,
+  SEEN_AFTER_MS,
   setNotificationsApi,
   signalAttention,
   signalBell,
+  SNOOZE_MS,
+  snoozeTerminal,
   useAttentionStore,
+  wakeTerminal,
 } from "./attention";
-import { NotificationHost, SEEN_AFTER_MS } from "./NotificationHost";
+import { NotificationHost } from "./NotificationHost";
 import { openTerminal } from "./openTerminal";
 
 const notify = vi.fn(async () => undefined);
@@ -235,6 +241,206 @@ describe("what a pane waits for", () => {
   });
 });
 
+describe("putting a terminal off", () => {
+  const question = (text: string) => `state=blocked:msg=${btoa(text)}`;
+  const since = () => useAttentionStore.getState().since.b;
+
+  it("ends after a while, with a reminder", () => {
+    vi.setSystemTime(1000);
+    report("b", question("Restart?"));
+    vi.setSystemTime(5000);
+    snoozeTerminal("b");
+    expect(waiting()).toEqual({});
+    expect(useAttentionStore.getState().snoozed.b).toEqual({
+      reason: "blocked",
+      since: 1000,
+      until: 5000 + SNOOZE_MS,
+    });
+    // The same question again, and what agents send along with it.
+    report("b", question("Restart?"));
+    signalBell("b");
+    signalAttention("b", "notice");
+    expect(waiting()).toEqual({});
+    expect(notify).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(SNOOZE_MS);
+    expect(waiting()).toEqual({ b: "blocked" });
+    expect(since()).toBe(1000);
+    expect(useAttentionStore.getState().snoozed).toEqual({});
+    expect(notify).toHaveBeenCalledTimes(2);
+  });
+
+  it("ends with a new question, and with the answer", () => {
+    report("b", question("Restart?"));
+    snoozeTerminal("b");
+    report("b", question("Delete it?"));
+    expect(waiting()).toEqual({ b: "blocked" });
+    snoozeTerminal("b");
+    report("b", "state=working");
+    expect(waiting()).toEqual({});
+    expect(useAttentionStore.getState().snoozed).toEqual({});
+    vi.advanceTimersByTime(SNOOZE_MS);
+    expect(waiting()).toEqual({});
+  });
+
+  it("ends for a call when there is a new one", () => {
+    signalAttention("b", "notice");
+    snoozeTerminal("b");
+    signalAttention("b", "notice");
+    expect(waiting()).toEqual({ b: "notice" });
+  });
+
+  it("keeps a call, whatever the program does meanwhile", () => {
+    report("b", "state=working");
+    signalAttention("b", "notice");
+    snoozeTerminal("b");
+    report("b", "state=idle");
+    observeProgram("b", null);
+    expect(useAttentionStore.getState().snoozed.b?.reason).toBe("notice");
+    vi.advanceTimersByTime(SNOOZE_MS);
+    expect(waiting()).toEqual({ b: "notice" });
+  });
+
+  it("does not bring back a question that was answered", () => {
+    report("b", "state=done:id=one");
+    report("b", "state=blocked:id=two");
+    snoozeTerminal("b");
+    report("b", "state=clear:id=two");
+    expect(waiting()).toEqual({ b: "finished" });
+    snoozeTerminal("b");
+    vi.advanceTimersByTime(SNOOZE_MS);
+    expect(waiting()).toEqual({ b: "finished" });
+    expect(notify).not.toHaveBeenLastCalledWith(
+      expect.objectContaining({ reason: "blocked" }),
+    );
+  });
+
+  it("comes back with the question that is still open", () => {
+    vi.setSystemTime(1000);
+    report("b", "state=blocked:id=one");
+    vi.setSystemTime(2000);
+    report("b", "state=blocked:id=two");
+    snoozeTerminal("b");
+    report("b", "state=clear:id=two");
+    expect(waiting()).toEqual({});
+    vi.advanceTimersByTime(SNOOZE_MS);
+    expect(waiting()).toEqual({ b: "blocked" });
+    expect(since()).toBe(1000);
+  });
+
+  it("ends for the next question of a program that is only observed", () => {
+    observeProgram("b", "blocked", 1);
+    snoozeTerminal("b");
+    observeProgram("b", "blocked", 1);
+    expect(waiting()).toEqual({});
+    observeProgram("b", "blocked", 2);
+    expect(waiting()).toEqual({ b: "blocked" });
+    expect(since()).toBe(2);
+  });
+
+  it("ends on time after the computer slept", () => {
+    report("b", "state=blocked");
+    snoozeTerminal("b");
+    // Its timers stood still.
+    vi.setSystemTime(Date.now() + SNOOZE_MS);
+    vi.advanceTimersByTime(60_000);
+    expect(waiting()).toEqual({ b: "blocked" });
+    expect(notify).toHaveBeenCalledTimes(2);
+    vi.advanceTimersByTime(SNOOZE_MS);
+    expect(notify).toHaveBeenCalledTimes(2);
+  });
+
+  it("ends when the user looks at a result that was put off", () => {
+    useAttentionStore.setState({ windowActive: false });
+    render(<NotificationHost />);
+    act(() => report("a", "state=done"));
+    act(() => snoozeTerminal("a"));
+    act(() => useAttentionStore.setState({ windowActive: true }));
+    act(() => vi.advanceTimersByTime(SEEN_AFTER_MS));
+    expect(useAttentionStore.getState().snoozed).toEqual({});
+    act(() => vi.advanceTimersByTime(SNOOZE_MS));
+    expect(waiting()).toEqual({});
+  });
+
+  it("ends for a call from what runs after the agent", () => {
+    const run = (foregroundProcessTitle: string | null) =>
+      useTerminalStore.setState({
+        sessions: { b: { foregroundProcessTitle } as never },
+      });
+    run("Claude Code");
+    report("b", "state=done");
+    snoozeTerminal("b");
+    // The agent says once more that it is done.
+    signalAttention("b", "notice");
+    expect(waiting()).toEqual({});
+    run(null);
+    signalAttention("b", "notice");
+    expect(waiting()).toEqual({ b: "notice" });
+    useTerminalStore.setState({ sessions: {} });
+  });
+
+  it("can be taken back, and goes with the terminal", () => {
+    snoozeTerminal("b");
+    expect(useAttentionStore.getState().snoozed).toEqual({});
+    report("b", "state=error");
+    snoozeTerminal("b");
+    wakeTerminal("b");
+    expect(waiting()).toEqual({ b: "failed" });
+    snoozeTerminal("b");
+    forgetTerminal("b");
+    vi.advanceTimersByTime(SNOOZE_MS);
+    expect(waiting()).toEqual({});
+  });
+});
+
+describe("a program that is only observed", () => {
+  it("asks for the user like one that reports", () => {
+    observeProgram("b", "working", 0);
+    expect(waiting()).toEqual({});
+    observeProgram("b", "idle", 10);
+    expect(waiting()).toEqual({ b: "finished" });
+    expect(useAttentionStore.getState().since).toEqual({ b: 10 });
+    expect(notify).toHaveBeenCalledTimes(1);
+    observeProgram("b", null);
+    expect(waiting()).toEqual({});
+    expect(useAttentionStore.getState().programs).toEqual({});
+  });
+
+  it("is no news when the user saw it end and then went on", () => {
+    const go = (activePaneId: string) =>
+      act(() =>
+        useWorkspaceStore.setState(({ workspaces }) => ({
+          workspaces: workspaces.map((workspace) =>
+            workspace.id === "w1" ? { ...workspace, activePaneId } : workspace,
+          ),
+        })),
+      );
+    vi.setSystemTime(100_000);
+    render(<NotificationHost />);
+    act(() => observeProgram("a", "working", 90_000));
+    vi.setSystemTime(105_000);
+    go("b");
+    act(() => observeProgram("a", "idle", 102_000));
+    expect(waiting()).toEqual({});
+    expect(notify).not.toHaveBeenCalled();
+    expect(useAttentionStore.getState().programs.a?.state).toBe("finished");
+
+    act(() => observeProgram("a", "working", 106_000));
+    // The user only passes through, some time after it ended.
+    vi.setSystemTime(109_800);
+    go("a");
+    vi.setSystemTime(110_000);
+    go("b");
+    act(() => observeProgram("a", "idle", 107_000));
+    expect(waiting()).toEqual({ a: "finished" });
+    expect(notify).toHaveBeenCalledTimes(1);
+  });
+
+  it("is ignored when its terminal is gone", () => {
+    observeProgram("gone", "working");
+    expect(useAttentionStore.getState().programs).toEqual({});
+  });
+});
+
 describe("seeing a pane", () => {
   it("takes a moment, not just switching to the window", () => {
     useAttentionStore.setState({ windowActive: false });
@@ -267,6 +473,14 @@ describe("seeing a pane", () => {
     act(() => signalAttention("b", "finished"));
     act(() => vi.advanceTimersByTime(SEEN_AFTER_MS * 5));
     expect(waiting()).toEqual({ b: "finished" });
+  });
+
+  it("forgets the result of a program that has ended", () => {
+    report("b", "state=error");
+    reportProgramStatus("b", { type: "prompt" });
+    expect(useAttentionStore.getState().programs.b?.state).toBe("failed");
+    markPaneSeen("b");
+    expect(useAttentionStore.getState().programs).toEqual({});
   });
 
   it("does not answer a question", () => {

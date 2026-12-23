@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
-use super::clean;
+use super::{clean, clean_up_to};
 
 /// With little effort it is right as often as with more, and twice as fast as
 /// the smallest model.
@@ -23,7 +23,7 @@ const PATIENCE: Duration = Duration::from_secs(90);
 const LAST_WORDS: Duration = Duration::from_secs(2);
 const MAX_ANSWER_BYTES: u64 = 1024 * 1024;
 
-const SCHEMA: &str = r#"{"type":"object","properties":{"matches":{"type":"array","items":{"type":"object","properties":{"number":{"type":"integer","minimum":1},"why":{"type":"string"}},"required":["number","why"]}},"reply":{"type":"string"}},"required":["matches","reply"]}"#;
+const MAX_REPLY_CHARS: usize = 900;
 
 /// The user's hooks would notify them about a question that is not theirs, and
 /// their output style is for conversations.
@@ -40,6 +40,9 @@ pub struct SearchAnswer {
     pub matches: Vec<SearchMatch>,
     /// What Claude says about them, in the language of the request.
     pub reply: Option<String>,
+    /// The user asked something: the reply is what they want to know, and the
+    /// matches are what it is about.
+    pub is_answer: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -157,12 +160,18 @@ fn can_run(file: &Path) -> bool {
     metadata.is_file()
 }
 
-/// `instructions` say what the list is and what to choose from it.
+pub(super) struct Question {
+    /// What the list is and what to choose from it.
+    pub instructions: &'static str,
+    /// Of the answer, which [`read_answer`] reads.
+    pub schema: &'static str,
+    pub text: String,
+}
+
 pub(super) fn ask(
     run: &SearchRun,
     claude: &Path,
-    instructions: &str,
-    question: String,
+    question: Question,
     env: &HashMap<String, String>,
 ) -> Result<Vec<u8>, SearchError> {
     let failed = |error: std::io::Error| SearchError::Failed(error.to_string());
@@ -177,8 +186,9 @@ pub(super) fn ask(
         std::os::unix::process::CommandExt::process_group(&mut command, 0);
         let mut child = command
             .args(["-p", "--model", MODEL])
-            .args(["--output-format", "json", "--json-schema", SCHEMA])
-            .args(["--system-prompt", instructions])
+            .args(["--output-format", "json"])
+            .args(["--json-schema", question.schema])
+            .args(["--system-prompt", question.instructions])
             .args([
                 "--tools",
                 "",
@@ -210,7 +220,7 @@ pub(super) fn ask(
     // Both sides at once: a full pipe would make them wait for each other.
     std::thread::spawn(move || {
         // When Claude ends early, its answer says why.
-        let _ = stdin.write_all(question.as_bytes());
+        let _ = stdin.write_all(question.text.as_bytes());
     });
     let (sender, answer) = mpsc::channel();
     std::thread::spawn(move || {
@@ -265,6 +275,14 @@ struct Matches {
     matches: Vec<Match>,
     #[serde(default)]
     reply: String,
+    kind: Option<Kind>,
+}
+
+#[derive(Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+enum Kind {
+    Show,
+    Answer,
 }
 
 #[derive(Deserialize)]
@@ -297,10 +315,13 @@ pub(super) fn read_answer(answer: &[u8], ids: &[&str]) -> Result<SearchAnswer, S
             })
         })
         .collect();
+    let is_answer = found.kind == Some(Kind::Answer);
+    let reply = clean_up_to(&found.reply, MAX_REPLY_CHARS);
     Ok(SearchAnswer {
-        // It is about all that Claude returned.
-        reply: clean(&found.reply).filter(|_| matches.len() == returned),
+        // Otherwise it is about all that Claude returned.
+        reply: reply.filter(|_| is_answer || matches.len() == returned),
         matches,
+        is_answer,
     })
 }
 

@@ -296,11 +296,12 @@
     "goToWorkspace": "Çalışma alanına git: {{name}}",
     "hidePane": "Oturumu gizle",
     "nextWaiting": "Sonraki bekleyen oturuma git",
-    "toggleWaiting": "Sizi bekleyenler",
+    "toggleWaiting": "Ajanlarım",
+    "previousTerminal": "Önceki terminale dön",
     "findInTerminals": "Tüm terminallerde ara",
     "prevCommand": "Önceki komuta git",
     "nextCommand": "Sonraki komuta git",
-    "askForTerminal": "Claude'a terminal buldur"
+    "askForTerminal": "Claude'a terminal buldur veya sor"
   },
   "commandPalette": {
     "title": "Komut paleti",
@@ -763,10 +764,25 @@
   "sessions": {
     "listLabel": "Oturumlar",
     "waiting": {
-      "title": "Sizi bekleyenler",
-      "empty": "Sizi bekleyen oturum yok.",
+      "title": "Ajanlarım",
+      "empty": "Sizi bekleyen yok.",
+      "noAgents": "Şu an çalışan ajan yok. Claude Code, Codex veya OpenCode açtığınızda burada görünür.",
       "onlyThis": "Yalnızca bu terminal sizi bekliyor."
     },
+    "groups": {
+      "waiting": "Sizi bekliyor",
+      "finished": "Bitti, henüz bakmadınız",
+      "working": "{{count}} çalışıyor",
+      "idle": "{{count}} boşta",
+      "unknown": "{{count}} durumunu bildirmiyor",
+      "snoozed": "{{count}} ertelendi"
+    },
+    "justNow": "az önce",
+    "noPrevious": "Dönülecek bir terminal yok.",
+    "snoozeNamed": "30 dakika ertele: {{name}}",
+    "snoozeHint": "30 dakika ertele; yeni bir soru gelirse hemen geri döner",
+    "wakeNamed": "Ertelemeyi kaldır: {{name}}",
+    "wakeHint": "Ertelemeyi kaldır",
     "onScreen": "Ekranda: {{name}}",
     "hideHint": "Gizle; program çalışmaya devam eder",
     "showHint": "Ekranda göster",
@@ -780,12 +796,16 @@
       "active": "Çıktı veriyor",
       "unread": "Yeni çıktı var",
       "quiet": "Sessiz",
+      "idle": "Boşta",
+      "unknown": "Durumu bilinmiyor",
       "exited": "Kapandı",
       "notStarted": "Henüz başlamadı"
     },
     "menu": {
       "show": "Göster",
       "hide": "Gizle",
+      "snooze": "30 dakika ertele",
+      "wake": "Ertelemeyi kaldır",
       "move": "Taşı…",
       "rename": "Yeniden adlandır…",
       "close": "Kapat…"
@@ -878,10 +898,10 @@
     }
   },
   "terminalFinder": {
-    "title": "Terminal bul",
-    "description": "Hangi terminali istediğinizi yazın; Claude bulur ve o terminale geçilir.",
-    "placeholder": "Hangi terminali istiyorsunuz? Örneğin: VPN işinin yürütüldüğü terminal",
-    "note": "Kendi hesabınızla gönderilenler: terminallerin adı, klasörü, programı ve durumu, bir programın size sorduğu soru, Claude'a yazdıklarınızdan parçalar ve kelimelerinizin kaç kez geçtiği. Çıktının kendisi gönderilmez.",
+    "title": "Terminal bul veya sor",
+    "description": "Hangi terminali istediğinizi yazın, Claude bulur ve o terminale geçilir. Bir işin durumunu sorarsanız cevabı burada görünür.",
+    "placeholder": "Terminal arayın veya sorun. Örneğin: ABC-123 ne durumda?",
+    "note": "Enter'a basınca kendi hesabınızla gönderilenler: terminallerin adı, klasörü, programı ve durumu, bir programın size sorduğu soru, sizin ve Claude'un yazdıklarından parçalar ve kelimelerinizin kaç kez geçtiği. Terminal çıktısının kendisi gönderilmez.",
     "notOnWindows": "Claude ile terminal bulma Windows'ta henüz kullanılamıyor.",
     "asking_one": "Claude {{count}} terminale bakıyor…",
     "asking_other": "Claude {{count}} terminale bakıyor…",
@@ -892,6 +912,17 @@
     "open": "Terminale git",
     "alreadyHere": "Zaten bu terminaldesiniz: {{name}}",
     "notStartedTitle": "Bu terminal henüz başlamadı",
-    "notStartedDescription": "Enter'a basınca açılır ve kabuğu başlar."
+    "notStartedDescription": "Enter'a basınca açılır ve kabuğu başlar.",
+    "followUp": "Devamını sorabilirsiniz; Claude ajanların yazdıklarına bakar, doğruluğunu denetlemez.",
+    "work": {
+      "named": "adında geçiyor",
+      "discussed": "konuşmada geçiyor",
+      "printed": "çıktıda geçiyor",
+      "you": "Siz",
+      "claude": "Claude",
+      "found": "“{{work}}” bu bilgisayardaki kayıtlarda bulundu, hiçbir şey gönderilmedi. Enter'a basarsanız Claude özetler.",
+      "nowhere": "“{{work}}” açık terminallerin hiçbirinde geçmiyor. Enter'a basarsanız Claude'a sorulur.",
+      "stopped": "Soruyu durdurdunuz. Seçim yapmadan Enter'a basarsanız Claude'a yeniden sorulur."
+    }
   }
 }

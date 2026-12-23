@@ -1,4 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 import {
   createProgramStatus,
   isProgramStatusQuery,
@@ -141,18 +145,45 @@ describe("program activity", () => {
   it("prefers a question over other work and forgets it once answered", () => {
     const status = createProgramStatus();
     status.report("state=working:id=a");
-    expect(status.activity()).toEqual({ state: "working", message: null });
+    expect(status.activity()).toMatchObject({ state: "working", message: null });
     status.report(`state=blocked:id=b:msg=${encode("Dosya silinsin mi?")}`);
     status.markSeen();
-    expect(status.activity()).toEqual({
+    expect(status.activity()).toMatchObject({
       state: "blocked",
       message: "Dosya silinsin mi?",
     });
     status.report("state=working:id=b");
     expect(status.activity()?.state).toBe("working");
     status.report("state=done:id=a");
-    status.report("state=done:id=b");
-    expect(status.activity()).toBeNull();
+    status.report(`state=done:id=b:msg=${encode("Silindi")}`);
+    status.markSeen();
+    expect(status.activity()).toMatchObject({
+      state: "finished",
+      message: "Silindi",
+    });
+  });
+
+  it("tells since when, and a new question starts anew", () => {
+    vi.useFakeTimers({ now: 1000 });
+    const status = createProgramStatus();
+    const since = () => status.activity()?.since;
+    status.report("state=working");
+    vi.setSystemTime(2000);
+    status.report(`state=working:msg=${encode("Reading")}`);
+    expect(since()).toBe(1000);
+    status.report(`state=blocked:msg=${encode("A?")}`);
+    vi.setSystemTime(3000);
+    status.report(`state=blocked:msg=${encode("A?")}`);
+    status.markSeen();
+    expect(status.wait()).toEqual({ reason: "blocked", since: 2000 });
+    status.report(`state=blocked:msg=${encode("B?")}`);
+    expect(status.wait()).toEqual({ reason: "blocked", since: 3000 });
+    vi.setSystemTime(4000);
+    status.report("state=done");
+    expect(status.wait()).toEqual({ reason: "finished", since: 4000 });
+    status.markSeen();
+    expect(status.wait()).toBeNull();
+    expect(since()).toBe(4000);
   });
 
   it("shortens a message and drops marks that reorder text", () => {
@@ -168,5 +199,104 @@ describe("program activity", () => {
     status.report("state=working");
     status.programEnded();
     expect(status.activity()).toBeNull();
+  });
+
+  it("is not that of a program which ended before, once its result was seen", () => {
+    const status = createProgramStatus();
+    status.report(`state=error:msg=${encode("No space left")}`);
+    status.programEnded();
+    expect(status.activity()?.message).toBe("No space left");
+    expect(status.wait()?.reason).toBe("failed");
+    status.markSeen();
+    expect(status.activity()).toBeNull();
+    status.report("state=done");
+    status.markSeen();
+    expect(status.activity()?.state).toBe("finished");
+    status.programEnded();
+    expect(status.activity()).toBeNull();
+  });
+
+  it("tells the same result again when it is of the next program", () => {
+    vi.useFakeTimers({ now: 1000 });
+    const status = createProgramStatus();
+    status.report("state=done");
+    status.programEnded();
+    vi.setSystemTime(2000);
+    expect(status.report("state=done")).toEqual({
+      waiting: "finished",
+      news: "finished",
+    });
+    expect(status.wait()?.since).toBe(2000);
+    vi.useRealTimers();
+  });
+
+  it("does not wait for the user with one part done while another goes on", () => {
+    vi.useFakeTimers({ now: 1000 });
+    const status = createProgramStatus();
+    status.report("state=working:id=main");
+    status.report("state=done:id=main/helper");
+    expect(status.wait()).toBeNull();
+    vi.setSystemTime(2000);
+    status.report("state=error:id=main/other");
+    expect(status.wait()).toEqual({ reason: "failed", since: 2000 });
+    status.report("state=clear:id=main/other");
+    status.report("state=idle:id=main");
+    expect(status.wait()).toEqual({ reason: "finished", since: 1000 });
+  });
+});
+
+describe("a program that somebody else observes", () => {
+  it("has news when its work ends, but not when it is quiet from the start", () => {
+    const status = createProgramStatus();
+    expect(status.observe("idle", 5)).toBeNull();
+    expect(status.activity()).toEqual({ state: "idle", message: null, since: 5 });
+    status.observe("working", 10);
+    status.observe("working", 11);
+    expect(status.activity()?.since).toBe(10);
+    expect(status.observe("idle", 20)).toEqual(raised("finished"));
+    expect(status.observe("idle", 20)).toBeNull();
+    expect(status.wait()).toEqual({ reason: "finished", since: 20 });
+    expect(status.observe("blocked", 30)).toEqual(raised("blocked"));
+    // The user turned the question down.
+    expect(status.observe("idle", 40)).toEqual({ waiting: null, news: null });
+    expect(status.activity()?.state).toBe("idle");
+  });
+
+  it("counts for more once it reports itself, until it ends", () => {
+    const status = createProgramStatus();
+    status.observe("working");
+    status.report("state=done");
+    expect(status.activity()?.state).toBe("finished");
+    expect(status.observe("working")).toBeNull();
+    expect(status.activity()?.state).toBe("finished");
+    status.programEnded();
+    status.observe("working");
+    expect(status.activity()?.state).toBe("working");
+    status.observe(null);
+    expect(status.activity()?.state).toBe("finished");
+  });
+
+  it("has news for a question and for a turn that nobody saw begin", () => {
+    const status = createProgramStatus();
+    status.observe("blocked", 10);
+    status.markSeen();
+    expect(status.observe("blocked", 10)).toBeNull();
+    // Answered between two looks, and it asks the next thing.
+    expect(status.observe("blocked", 20)).toEqual(raised("blocked"));
+    expect(status.wait()?.since).toBe(20);
+
+    status.observe("idle", 30);
+    expect(status.observe("idle", 30)).toBeNull();
+    // It has worked since then, but not for long.
+    expect(status.observe("idle", 40)).toEqual(raised("finished"));
+    status.markSeen();
+    expect(status.observe("idle", 40)).toBeNull();
+    expect(status.observe("idle", 50)).toEqual(raised("finished"));
+  });
+
+  it("never waits since a time that is yet to come", () => {
+    const status = createProgramStatus();
+    status.observe("blocked", Date.now() + 60_000);
+    expect(status.wait()?.since).toBeLessThanOrEqual(Date.now());
   });
 });

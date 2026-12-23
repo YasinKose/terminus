@@ -38,8 +38,13 @@ archived `legacy/` trees are intentionally excluded from version control.
 - **Find a terminal with Claude**: the same kind of call for a request typed in
   its field. It gets facts about the terminals, what their programs ask, and
   pieces of what the user wrote to Claude Code, but no terminal output, and
-  Terminus only shows what it picks.
+  Terminus only shows what it picks. The same call answers questions about the
+  work in the terminals ("how is ABC-123 going?"); for that it also gets pieces
+  of what Claude wrote in them. It is never sent to a running session.
   No other prompts to agents.
+- **My agents**: what every agent does and who waits for the user, from what
+  programs report and from Claude Code's own session files. Terminus does not
+  start, steer, or answer agents.
 - Opening files that the output names in the user's own editor. Rust looks them
   up and only uses known editor links, or Preview for pictures; the default
   program of a file is never asked, and other files are only shown in their

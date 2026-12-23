@@ -7,9 +7,9 @@ use serde::Serialize;
 use tauri::{AppHandle, State};
 
 use crate::claude::{
-    config_dir, end_session, find_quotes, find_terminals, is_running, list_sessions,
-    resume_command, search, session_of_process, ClaudeSessions, OpenTerminal, ProjectFolders,
-    Quotes, SearchAnswer, SearchError, SearchMatch,
+    config_dir, end_session, find_mentions, find_quotes, find_terminals, is_running, list_sessions,
+    resume_command, search, session_of_process, ClaudeNow, ClaudeSessions, Mentions, OpenTerminal,
+    ProjectFolders, Quotes, Remark, SearchAnswer, SearchError, SearchMatch,
 };
 use crate::pty::{resolve_env, CommandRun, PromptState, PtySession};
 use crate::state::SharedAppState;
@@ -113,12 +113,18 @@ pub async fn claude_end_session(
 }
 
 #[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase", tag = "state")]
+#[serde(
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    tag = "state"
+)]
 pub enum ClaudeSearch {
     Found {
         matches: Vec<SearchMatch>,
         /// What Claude says about them.
         reply: Option<String>,
+        /// The reply is what the user wants to know; there is nothing to open.
+        is_answer: bool,
     },
     Cancelled,
     TimedOut,
@@ -133,7 +139,15 @@ pub enum ClaudeSearch {
 impl From<Result<SearchAnswer, SearchError>> for ClaudeSearch {
     fn from(answer: Result<SearchAnswer, SearchError>) -> Self {
         match answer {
-            Ok(SearchAnswer { matches, reply }) => Self::Found { matches, reply },
+            Ok(SearchAnswer {
+                matches,
+                reply,
+                is_answer,
+            }) => Self::Found {
+                matches,
+                reply,
+                is_answer,
+            },
             Err(SearchError::Cancelled) => Self::Cancelled,
             Err(SearchError::TimedOut) => Self::TimedOut,
             Err(SearchError::NoClaude) => Self::NoClaude,
@@ -178,15 +192,17 @@ fn env_to_ask(
     Ok(env)
 }
 
-/// Asks the user's own Claude which of `terminals` fit `request`. Sends what
-/// they hold about each, and pieces of what the user wrote to the Claude in it.
-/// `words` are those that their `hits` count. `number` is as for a search.
+/// Asks the user's own Claude which of `terminals` fit `request`, or what it asks
+/// about them. Sends what they hold about each, and pieces of what the user and
+/// the Claude in it wrote. `before` is what was asked just before. `words` are
+/// those that their `hits` count. `number` is as for a search.
 #[tauri::command]
 pub async fn claude_find_terminals(
     app: AppHandle,
     state: State<'_, SharedAppState>,
     number: u64,
     request: String,
+    before: Vec<Remark>,
     words: Vec<String>,
     terminals: Vec<OpenTerminal>,
 ) -> Result<ClaudeSearch, AppError> {
@@ -195,7 +211,8 @@ pub async fn claude_find_terminals(
     blocking(move || {
         let env = env_to_ask(&app, &state)?;
         let config = config_dir(from(&env));
-        Ok(find_terminals(&run, config.as_deref(), &request, &words, &terminals, &env).into())
+        let config = config.as_deref();
+        Ok(find_terminals(&run, config, &request, &before, &words, &terminals, &env).into())
     })
     .await
 }
@@ -304,14 +321,66 @@ pub async fn claude_find_text(
     .await
 }
 
-/// The Claude session that a terminal has open now.
+/// What each of the sessions `ids` says about the work `key`, if it names it.
+/// `number` is as for [`claude_find_text`], which this ends too.
+#[tauri::command]
+pub async fn claude_find_mentions(
+    app: AppHandle,
+    state: State<'_, SharedAppState>,
+    number: u64,
+    ids: HashSet<String>,
+    key: String,
+) -> Result<HashMap<String, Mentions>, AppError> {
+    let state = Arc::clone(state.inner());
+    blocking(move || {
+        let goes_on = state.latest_find().begin(number);
+        let config = config_dir(from(&default_env(&app, &state)?));
+        Ok(config.map_or_else(HashMap::new, |config| {
+            find_mentions(&config, &ids, &key, goes_on)
+        }))
+    })
+    .await
+}
+
+/// The Claude session that a terminal has open now, and what it does.
 #[tauri::command(async)]
 pub fn claude_session_of(
     state: State<'_, SharedAppState>,
     session_id: String,
-) -> Result<Option<String>, AppError> {
+) -> Result<Option<ClaudeNow>, AppError> {
     let session = state.sessions().get_session(&session_id)?;
     Ok(session.foreground_process_group().and_then(|process_id| {
         session_of_process(&config_dir(|key| session.env(key))?, process_id)
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn answers_with_the_names_the_page_knows() {
+        let answer = ClaudeSearch::from(Ok(SearchAnswer {
+            matches: vec![SearchMatch {
+                id: "a".into(),
+                why: None,
+            }],
+            reply: Some("It is merged.".into()),
+            is_answer: true,
+        }));
+        assert_eq!(
+            serde_json::to_value(answer).unwrap(),
+            json!({
+                "state": "found",
+                "matches": [{ "id": "a", "why": null }],
+                "reply": "It is merged.",
+                "isAnswer": true,
+            })
+        );
+        assert_eq!(
+            serde_json::to_value(ClaudeSearch::TimedOut).unwrap(),
+            json!({ "state": "timedOut" })
+        );
+    }
 }

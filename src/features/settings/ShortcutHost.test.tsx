@@ -35,6 +35,7 @@ function ShortcutHarness() {
       hidePane: () => undefined,
       toggleWaiting: () => undefined,
       nextWaiting: () => undefined,
+      previousTerminal: () => undefined,
       findInTerminal: () => undefined,
       findInTerminals: () => undefined,
       askForTerminal: () => undefined,

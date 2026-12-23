@@ -39,6 +39,7 @@ const ctx = {
   hidePane: vi.fn(),
   toggleWaiting: vi.fn(),
   nextWaiting: vi.fn(),
+  previousTerminal: vi.fn(),
   findInTerminal: vi.fn(),
   findInTerminals: vi.fn(),
   askForTerminal: vi.fn(),

@@ -7,7 +7,7 @@ use std::time::SystemTime;
 
 use parking_lot::Mutex;
 
-use super::ask::{ask, find_claude, read_answer, SearchAnswer, SearchError, SearchRun};
+use super::ask::{ask, find_claude, read_answer, Question, SearchAnswer, SearchError, SearchRun};
 use super::digest::{digest, fold, Digest};
 use super::{clean, listed, own_process, ClaudeSession, ProjectFolders};
 
@@ -18,6 +18,8 @@ const SAID_CHARS: std::ops::RangeInclusive<usize> = 300..=2_000;
 const MAX_WORDS: usize = 12;
 const WORD_CHARS: std::ops::RangeInclusive<usize> = 3..=40;
 const READERS: usize = 4;
+
+const SCHEMA: &str = r#"{"type":"object","properties":{"matches":{"type":"array","items":{"type":"object","properties":{"number":{"type":"integer","minimum":1},"why":{"type":"string"}},"required":["number","why"]}},"reply":{"type":"string"}},"required":["matches","reply"]}"#;
 
 const INSTRUCTIONS: &str = "\
 You find coding-assistant sessions for the user. Between the request tags is a message from them \
@@ -63,7 +65,7 @@ pub fn search(
         .into_iter()
         .map(|(session, record)| (session, Some(record)))
         .unzip();
-    let digests = read_digests(run, &records, &words);
+    let digests = read_digests(run, &records, &words, &[]);
     let root = project.given.to_string_lossy();
     for session in &mut sessions {
         // Where the project is on this computer says nothing about them.
@@ -89,7 +91,12 @@ pub fn search(
     if run.is_cancelled() {
         return Err(SearchError::Cancelled);
     }
-    let answer = ask(run, &claude, INSTRUCTIONS, question, env)?;
+    let question = Question {
+        instructions: INSTRUCTIONS,
+        schema: SCHEMA,
+        text: question,
+    };
+    let answer = ask(run, &claude, question, env)?;
     let ids: Vec<_> = sessions.iter().map(|session| &*session.id).collect();
     read_answer(&answer, &ids)
 }
@@ -113,6 +120,7 @@ pub(super) fn read_digests(
     run: &SearchRun,
     records: &[Option<PathBuf>],
     words: &[String],
+    keys: &[String],
 ) -> Vec<Digest> {
     let next = Mutex::new(0..records.len());
     let found: Mutex<Vec<Digest>> = Mutex::new(records.iter().map(|_| Digest::default()).collect());
@@ -126,7 +134,7 @@ pub(super) fn read_digests(
                     return;
                 }
                 if let Some(record) = &records[index] {
-                    let digest = digest(record, words);
+                    let digest = digest(record, words, keys, || !run.is_cancelled());
                     found.lock()[index] = digest;
                 }
             });
@@ -554,6 +562,7 @@ mod tests {
             .map(|index| Digest {
                 said: vec![],
                 hits: vec![1, usize::from(index == 3)],
+                ..Digest::default()
             })
             .collect();
         let words = ["session".into(), "refund".into()];

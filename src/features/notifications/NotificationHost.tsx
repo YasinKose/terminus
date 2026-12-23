@@ -6,11 +6,14 @@ import { useSettingsStore } from "@/features/settings/settingsStore";
 import { useSourcePreviewStore } from "@/features/source-preview/sourcePreviewStore";
 import { useUiStore } from "@/features/ui/uiStore";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
-import { getWatchedPane, markPaneSeen, useAttentionStore } from "./attention";
+import {
+  getWatchedPane,
+  markPaneSeen,
+  noteVisit,
+  SEEN_AFTER_MS,
+  useAttentionStore,
+} from "./attention";
 import { openTerminal } from "./openTerminal";
-
-/** Passing through a window on the way to another app is not looking at it. */
-export const SEEN_AFTER_MS = 1000;
 
 /** Follows the window focus, notification clicks and which pane is seen. */
 export function NotificationHost() {
@@ -24,9 +27,19 @@ export function NotificationHost() {
   useUiStore((s) => s.focusedPanes);
   useAttentionStore((s) => s.windowActive);
   const waiting = useAttentionStore((s) => s.waiting);
+  const snoozed = useAttentionStore((s) => s.snoozed);
 
   const watched = getWatchedPane();
-  const unseen = watched !== null && watched in waiting ? watched : null;
+  const unseen =
+    watched !== null && (watched in waiting || watched in snoozed)
+      ? watched
+      : null;
+
+  useEffect(() => {
+    if (watched === null) return;
+    const from = Date.now();
+    return () => noteVisit(watched, from);
+  }, [watched]);
 
   useEffect(() => {
     if (unseen === null) return;

@@ -116,7 +116,10 @@ it("describes every terminal, with counts instead of its output", async () => {
     },
   }));
   useAttentionStore.setState({
-    programs: { a: { state: "blocked", message: "Restart it?" } },
+    programs: {
+      a: { state: "blocked", message: "Restart it?", since: 7 },
+      b: { state: "failed", message: "The token of X expired", since: 8 },
+    },
   });
   useSessionMemory.getState().remember("a", { claude: "claude-a" });
   const registry = getDefaultTerminalRuntimeRegistry(() => ({
@@ -140,6 +143,7 @@ it("describes every terminal, with counts instead of its output", async () => {
       program: "Claude Code",
       state: "blocked",
       message: "Restart it?",
+      since: 7,
       hidden: false,
       current: true,
       claudeId: "claude-a",
@@ -147,7 +151,9 @@ it("describes every terminal, with counts instead of its output", async () => {
     },
     expect.objectContaining({
       id: "b",
-      state: "unread",
+      state: "failed",
+      message: null,
+      since: 8,
       hidden: true,
       current: false,
       claudeId: null,

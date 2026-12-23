@@ -1,3 +1,4 @@
+import { freezeSessions } from "@/features/claude/resume";
 import { useSessionMemory } from "@/features/sessions/sessionMemory";
 import { create } from "zustand";
 import { errorMessage } from "@/lib/errors";
@@ -95,7 +96,7 @@ export const useUpdateStore = create<UpdateStoreState>((set, get) => ({
     set({ phase: "installing", error: null });
     try {
       // Installing ends every terminal and restarts the app.
-      await useSessionMemory.getState().freeze();
+      await freezeSessions();
       await api.install();
     } catch (error) {
       useSessionMemory.getState().thaw();

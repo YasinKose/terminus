@@ -15,7 +15,7 @@ describe("CloseWorkspaceDialog", () => {
           workspaceId: "workspace-1",
           projectId: "project-1",
           name: "Backend",
-          terminalCount: 2,
+          terminalIds: ["t1", "t2"],
         }}
         onConfirm={onConfirm}
         onCancel={vi.fn()}

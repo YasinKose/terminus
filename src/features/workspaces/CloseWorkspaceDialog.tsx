@@ -27,7 +27,7 @@ export function CloseWorkspaceDialog({
 }: CloseWorkspaceDialogProps) {
   const { t } = useTranslation();
   const [dontAskAgain, setDontAskAgain] = useState(false);
-  const terminals = t("common.terminals", { count: request.terminalCount });
+  const terminals = t("common.terminals", { count: request.terminalIds.length });
 
   return (
     <AlertDialog

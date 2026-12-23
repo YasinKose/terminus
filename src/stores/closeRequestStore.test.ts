@@ -78,7 +78,7 @@ describe("closeRequestStore", () => {
       workspaceId: "w1",
       projectId: "p1",
       name: "W1",
-      terminalCount: 2,
+      terminalIds: ["t1"],
     });
     useCloseRequestStore.getState().cancel();
 
@@ -172,7 +172,7 @@ describe("closeRequestStore", () => {
         workspaceId: "w1",
         projectId: "p1",
         name: "W1",
-        terminalCount: 1,
+        terminalIds: ["t1"],
       },
       { ptyApi, registry },
     );

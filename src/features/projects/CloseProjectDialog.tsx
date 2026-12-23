@@ -28,7 +28,7 @@ export function CloseProjectDialog({
   const workspaces = t("common.workspaces", {
     count: request.workspaceCount,
   });
-  const terminals = t("common.terminals", { count: request.terminalCount });
+  const terminals = t("common.terminals", { count: request.terminalIds.length });
 
   return (
     <AlertDialog

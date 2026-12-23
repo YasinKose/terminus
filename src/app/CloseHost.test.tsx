@@ -59,7 +59,7 @@ describe("CloseHost confirmation preferences", () => {
       workspaceId: "workspace-1",
       projectId: "project-1",
       name: "Backend",
-      terminalCount: 2,
+      terminalIds: ["t1", "t2"],
     };
     useSettingsStore.setState({ confirmWorkspaceClose: false });
     useCloseRequestStore.getState().requestClose(request);
@@ -126,7 +126,7 @@ describe("CloseHost confirmation preferences", () => {
       workspaceId: "workspace-1",
       projectId: "project-1",
       name: "Backend",
-      terminalCount: 2,
+      terminalIds: ["t1", "t2"],
     };
     useSettingsStore.getState().setApi(api);
     useCloseRequestStore.getState().requestClose(request);

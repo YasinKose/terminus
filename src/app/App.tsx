@@ -3,8 +3,7 @@ import { AppShell } from "@/app/AppShell";
 import { CloseHost } from "@/app/CloseHost";
 import { ClaudeSessionHost } from "@/features/claude/ClaudeSessionHost";
 import { ImportClaudeDialog } from "@/features/claude/ImportClaudeDialog";
-import { parseRoot } from "@/features/panes/parseRoot";
-import { collectTerminalIds } from "@/features/panes/tree";
+import { terminalsIn } from "@/features/workspaces/layout";
 import { openProjectFolder } from "@/features/projects/openProjectFolder";
 import { useProjectStore } from "@/features/projects/projectStore";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
@@ -64,12 +63,9 @@ export function App({
           }
           event.preventDefault();
           const workspaces = useWorkspaceStore.getState().workspaces;
-          const terminalCount = workspaces.reduce((sum, ws) => {
-            return sum + collectTerminalIds(parseRoot(ws.rootJson)).length;
-          }, 0);
           useCloseRequestStore.getState().requestClose({
             kind: "application",
-            terminalCount,
+            terminalCount: terminalsIn(workspaces).length,
             projectCount: useProjectStore.getState().projects.length,
             workspaceCount: workspaces.length,
           });

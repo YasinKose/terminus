@@ -1,6 +1,6 @@
 import type { PaneNode, TreeResult } from "@/features/panes/model";
 import { parseRoot } from "@/features/panes/parseRoot";
-import { collectVisibleIds } from "@/features/panes/tree";
+import { collectTerminalIds, collectVisibleIds } from "@/features/panes/tree";
 import type { WorkspaceRecord, WorkspaceView } from "@/lib/tauri/contracts";
 import { useWorkspaceStore } from "./workspaceStore";
 
@@ -34,6 +34,15 @@ export function toRecord(
     createdAt: workspace.createdAt,
     updatedAt: Date.now(),
   };
+}
+
+/** Every terminal of some workspaces, hidden ones included. */
+export function terminalsIn(
+  workspaces: Pick<WorkspaceView, "rootJson">[],
+): string[] {
+  return workspaces.flatMap(({ rootJson }) =>
+    collectTerminalIds(parseRoot(rootJson)),
+  );
 }
 
 /** The selected terminal, or the first one on screen. */

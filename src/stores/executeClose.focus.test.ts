@@ -1,4 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  resetTerminalStoreForTests,
+  useTerminalStore,
+} from "@/features/terminal/terminalStore";
 import type { PtyApi } from "@/lib/tauri/pty";
 import type {
   WorkspaceRecord,
@@ -7,7 +11,13 @@ import type {
 import { createTerminalLeaf } from "@/features/panes/model";
 import { addTerminal } from "@/features/sessions/sessionActions";
 import { useUiStore } from "@/features/ui/uiStore";
+import { changeLayout } from "@/features/workspaces/layout";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
+import {
+  resetCloseRequestStoreForTests,
+  useCloseRequestStore,
+  type CloseRequest,
+} from "./closeRequestStore";
 import { executeClose } from "./executeClose";
 
 function view(overrides: Partial<WorkspaceView> = {}): WorkspaceView {
@@ -102,7 +112,7 @@ describe("executeClose focus cleanup", () => {
         workspaceId: "ws-1",
         projectId: "p1",
         name: "Workspace 1",
-        terminalCount: 2,
+        terminalIds: ["t-1", "t-2"],
       },
       { ptyApi: fakePtyApi, registry: fakeRegistry },
     );
@@ -126,7 +136,7 @@ describe("executeClose focus cleanup", () => {
         workspaceId: "ws-1",
         projectId: "p1",
         name: "Workspace 1",
-        terminalCount: 2,
+        terminalIds: ["t-1", "t-2"],
       },
       { ptyApi: fakePtyApi, registry: fakeRegistry },
     );
@@ -157,5 +167,148 @@ describe("executeClose focus cleanup", () => {
       { ptyApi: fakePtyApi, registry: fakeRegistry },
     );
     expect(useUiStore.getState().keptEmpty).toEqual({});
+  });
+});
+
+describe("closing what the user agreed to", () => {
+  const workspaceRequest = (terminalIds: string[]): CloseRequest => ({
+    kind: "workspace",
+    workspaceId: "ws-1",
+    projectId: "p1",
+    name: "Workspace 1",
+    terminalIds,
+  });
+  const terminalRequest: CloseRequest = {
+    kind: "terminal",
+    sessionId: "t-1",
+    workspaceId: "ws-1",
+    projectId: "p1",
+    title: "Shell",
+    terminalCount: 1,
+  };
+  const deps = { ptyApi: fakePtyApi, registry: fakeRegistry };
+  const status = (id: string) =>
+    useTerminalStore.getState().sessions[id]?.status;
+  const removeWorkspace = vi.fn(async () => undefined);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(fakePtyApi.closePty).mockResolvedValue(undefined);
+    resetTerminalStoreForTests();
+    resetCloseRequestStoreForTests();
+    useUiStore.setState({ focusedPanes: {}, closingWorkspaces: [] });
+    useWorkspaceStore.setState({
+      workspaces: [view({ rootJson: JSON.stringify(createTerminalLeaf("t-1")) })],
+      saveWorkspace: vi.fn(async (w: WorkspaceRecord) => ({
+        ...w,
+        initialized: true,
+      })),
+      removeWorkspace,
+    });
+  });
+
+  it("asks again when a terminal was moved there meanwhile", async () => {
+    void changeLayout(async () => {
+      useWorkspaceStore.setState({ workspaces: [view()] });
+    });
+    const request = workspaceRequest(["t-1"]);
+    useCloseRequestStore.getState().requestClose(request);
+    await executeClose(request, deps);
+    expect(fakePtyApi.closePty).not.toHaveBeenCalled();
+    expect(removeWorkspace).not.toHaveBeenCalled();
+    const again = useCloseRequestStore.getState().request!;
+    expect(again).toEqual(workspaceRequest(["t-1", "t-2"]));
+
+    await executeClose(again, deps);
+    expect(fakePtyApi.closePty).toHaveBeenCalledTimes(2);
+    expect(removeWorkspace).toHaveBeenCalledOnce();
+    expect(useCloseRequestStore.getState().request).toBeNull();
+  });
+
+  it("asks again for a project as well", async () => {
+    const request: CloseRequest = {
+      kind: "project",
+      projectId: "p1",
+      name: "Shop",
+      terminalIds: [],
+      workspaceCount: 0,
+    };
+    await executeClose(request, deps);
+    expect(fakePtyApi.closePty).not.toHaveBeenCalled();
+    expect(useCloseRequestStore.getState().request).toMatchObject({
+      terminalIds: ["t-1"],
+      workspaceCount: 1,
+    });
+  });
+
+  it("works before any terminal was shown", async () => {
+    await executeClose(terminalRequest, { ptyApi: fakePtyApi });
+    await executeClose(
+      {
+        kind: "application",
+        terminalCount: 0,
+        projectCount: 1,
+        workspaceCount: 1,
+      },
+      { ptyApi: fakePtyApi },
+    );
+    expect(useCloseRequestStore.getState().allowExit).toBe(true);
+  });
+
+  it("counts as closing until its removal is saved", async () => {
+    let save = () => {};
+    useWorkspaceStore.setState({
+      saveWorkspace: vi.fn(
+        (w: WorkspaceRecord) =>
+          new Promise<WorkspaceView>((resolve) => {
+            save = () => resolve({ ...w, initialized: true });
+          }),
+      ),
+    });
+    const closing = executeClose(terminalRequest, deps);
+    await vi.waitFor(() =>
+      expect(useWorkspaceStore.getState().saveWorkspace).toHaveBeenCalled(),
+    );
+    expect(status("t-1")).toBe("closing");
+    expect(fakeRegistry.delete).not.toHaveBeenCalled();
+    save();
+    await closing;
+    expect(status("t-1")).toBeUndefined();
+    expect(fakeRegistry.delete).toHaveBeenCalledWith("t-1");
+  });
+
+  it("can be restarted when its removal could not be saved", async () => {
+    useWorkspaceStore.setState({
+      saveWorkspace: vi.fn(async () => {
+        throw new Error("disk full");
+      }),
+    });
+    await expect(executeClose(terminalRequest, deps)).rejects.toThrow(
+      "disk full",
+    );
+    expect(status("t-1")).toBe("exited");
+    expect(fakeRegistry.delete).not.toHaveBeenCalled();
+  });
+
+  it("can restart what had ended when quitting fails", async () => {
+    for (const id of ["t-1", "t-2"]) {
+      useTerminalStore.getState().ensureSession(id, "p1");
+    }
+    vi.mocked(fakePtyApi.closePty)
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error("stuck"));
+    await expect(
+      executeClose(
+        {
+          kind: "application",
+          terminalCount: 2,
+          projectCount: 1,
+          workspaceCount: 1,
+        },
+        deps,
+      ),
+    ).rejects.toThrow("stuck");
+    expect([status("t-1"), status("t-2")]).toEqual(["exited", "error"]);
+    expect(fakeRegistry.delete).not.toHaveBeenCalled();
   });
 });

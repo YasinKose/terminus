@@ -14,13 +14,14 @@ export type CloseRequest =
       workspaceId: string;
       projectId: string;
       name: string;
-      terminalCount: number;
+      /** Only these may be ended; another one needs a new answer. */
+      terminalIds: string[];
     }
   | {
       kind: "project";
       projectId: string;
       name: string;
-      terminalCount: number;
+      terminalIds: string[];
       workspaceCount: number;
     }
   | {

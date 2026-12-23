@@ -1,6 +1,7 @@
 import { parseRoot } from "@/features/panes/parseRoot";
-import { collectTerminalIds, removePane } from "@/features/panes/tree";
-import { getDefaultTerminalRuntimeRegistry } from "@/features/terminal/runtime";
+import { removePane } from "@/features/panes/tree";
+import { freezeSessions, forgetResume } from "@/features/claude/resume";
+import { getDefaultTerminalRuntimeRegistryIfInitialized } from "@/features/terminal/runtime";
 import { forgetTerminal } from "@/features/notifications/attention";
 import { findTerminal } from "@/features/notifications/findTerminal";
 import { useSessionMemory } from "@/features/sessions/sessionMemory";
@@ -10,10 +11,12 @@ import { useUiStore } from "@/features/ui/uiStore";
 import {
   activePaneOf,
   changeLayout,
+  terminalsIn,
   toRecord,
 } from "@/features/workspaces/layout";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import { errorCode, errorMessage } from "@/lib/errors";
+import type { WorkspaceView } from "@/lib/tauri/contracts";
 import { tauriPtyApi, type PtyApi } from "@/lib/tauri/pty";
 import type { CloseRequest } from "./closeRequestStore";
 import { useCloseRequestStore } from "./closeRequestStore";
@@ -22,66 +25,142 @@ export type WindowExitApi = {
   destroy: () => Promise<void>;
 };
 
+type Registry = {
+  delete: (sessionId: string) => void;
+  disposeAll?: () => void;
+};
+
 export type ExecuteCloseDeps = {
   ptyApi?: PtyApi;
-  registry?: { delete: (sessionId: string) => void; disposeAll?: () => void };
+  registry?: Registry;
   destroyWindow?: () => Promise<void>;
 };
 
-async function closeSession(
-  sessionId: string,
-  ptyApi: PtyApi,
-  registry: { delete: (id: string) => void },
-): Promise<void> {
+/** Ends the program of a terminal; what it showed stays until `letGo`. */
+async function endProgram(sessionId: string, ptyApi: PtyApi): Promise<void> {
   useTerminalStore.getState().markClosing(sessionId);
   try {
     await ptyApi.closePty(sessionId);
   } catch (error) {
-    if (errorCode(error) !== "SESSION_NOT_FOUND") {
-      useTerminalStore.getState().markError(sessionId, {
-        code: errorCode(error) ?? "PTY_CLOSE_FAILED",
-        message: errorMessage(error),
-        recoverable: true,
-      });
-      throw error;
-    }
+    if (errorCode(error) === "SESSION_NOT_FOUND") return;
+    useTerminalStore.getState().markError(sessionId, {
+      code: errorCode(error) ?? "PTY_CLOSE_FAILED",
+      message: errorMessage(error),
+      recoverable: true,
+    });
+    throw error;
   }
-  registry.delete(sessionId);
+}
+
+function letGo(sessionId: string, registry: Registry | null): void {
+  registry?.delete(sessionId);
   useTerminalStore.getState().removeSession(sessionId);
   forgetTerminal(sessionId);
+  forgetResume(sessionId);
 }
 
 /**
  * Ends every terminal of some workspaces, then removes them. Layout changes
  * wait and panes are off meanwhile: a terminal opened or shown in between
- * would go on without a place in any list.
+ * would go on without a place in any list. Does nothing and returns false when
+ * a terminal is there that the user did not agree to end.
  */
 function closeWorkspaces(
   listIds: () => string[],
+  agreed: string[],
   remove: () => Promise<void>,
   ptyApi: PtyApi,
-  registry: { delete: (id: string) => void },
-): Promise<void> {
+  registry: Registry | null,
+): Promise<boolean> {
   return changeLayout(async () => {
     const ids = listIds();
+    const terminals = terminalsIn(
+      useWorkspaceStore
+        .getState()
+        .workspaces.filter(({ id }) => ids.includes(id)),
+    );
+    if (terminals.some((id) => !agreed.includes(id))) return false;
     const ui = useUiStore.getState();
     ui.setClosingWorkspaces(ids);
     try {
-      for (const id of ids) {
-        const workspace = useWorkspaceStore.getState().getWorkspace(id);
-        for (const terminal of collectTerminalIds(
-          parseRoot(workspace?.rootJson),
-        )) {
-          await closeSession(terminal, ptyApi, registry);
-          useSessionMemory.getState().forget(terminal);
-        }
+      for (const terminal of terminals) {
+        await endProgram(terminal, ptyApi);
+        letGo(terminal, registry);
+        useSessionMemory.getState().forget(terminal);
       }
       await remove();
       ui.clearFocusedPanes(ids);
     } finally {
       ui.setClosingWorkspaces([]);
     }
+    return true;
   });
+}
+
+function workspacesOf(projectId: string): WorkspaceView[] {
+  return useWorkspaceStore.getState().listForProject(projectId);
+}
+
+/** Removes a terminal from its workspace, and gives it back if that fails. */
+async function closeTerminal(
+  { sessionId, projectId }: Extract<CloseRequest, { kind: "terminal" }>,
+  ptyApi: PtyApi,
+  registry: Registry | null,
+): Promise<void> {
+  // Known as closing, no shell starts in it should it come on screen now.
+  useTerminalStore.getState().ensureSession(sessionId, projectId);
+  await endProgram(sessionId, ptyApi);
+  try {
+    const store = useWorkspaceStore.getState();
+    const workspace = findTerminal(store.workspaces, sessionId)?.workspace;
+    const root = parseRoot(workspace?.rootJson);
+    if (workspace && root) {
+      const ui = useUiStore.getState();
+      ui.stopKeepingEmpty(workspace.id);
+      if (ui.focusedPanes[workspace.id] === sessionId) {
+        ui.setFocusedPane(workspace.id, null);
+      }
+      const removed = removePane(root, sessionId);
+      if (!removed.ok) throw new Error(removed.error);
+      await store.saveWorkspace(
+        toRecord(
+          workspace,
+          removed.value,
+          activePaneOf({
+            rootJson: removed.value ? JSON.stringify(removed.value) : null,
+            activePaneId: workspace.activePaneId,
+          }),
+        ),
+      );
+    }
+  } catch (error) {
+    // Its place is still there, and the pane offers a new shell.
+    useTerminalStore.getState().markExited(sessionId, null);
+    throw error;
+  }
+  letGo(sessionId, registry);
+  useSessionMemory.getState().forget(sessionId);
+}
+
+async function closeApplication(
+  ptyApi: PtyApi,
+  registry: Registry | null,
+): Promise<void> {
+  const ended: string[] = [];
+  // Ending the programs must not look like the user ended them.
+  await freezeSessions();
+  try {
+    for (const id of Object.keys(useTerminalStore.getState().sessions)) {
+      await endProgram(id, ptyApi);
+      ended.push(id);
+    }
+  } catch (error) {
+    useSessionMemory.getState().thaw();
+    for (const id of ended) useTerminalStore.getState().markExited(id, null);
+    throw error;
+  }
+  for (const id of ended) letGo(id, registry);
+  registry?.disposeAll?.();
 }
 
 export async function executeClose(
@@ -89,81 +168,65 @@ export async function executeClose(
   deps: ExecuteCloseDeps = {},
 ): Promise<void> {
   const ptyApi = deps.ptyApi ?? tauriPtyApi;
-  const registry = deps.registry ?? getDefaultTerminalRuntimeRegistry();
+  // There is none before the first terminal is shown.
+  const registry =
+    deps.registry ?? getDefaultTerminalRuntimeRegistryIfInitialized();
 
   switch (request.kind) {
     case "terminal": {
       const { sessionId } = request;
-      const store = () => useWorkspaceStore.getState();
-      if (!findTerminal(store().workspaces, sessionId)) {
+      if (!findTerminal(useWorkspaceStore.getState().workspaces, sessionId)) {
         throw new Error(`terminal not found: ${sessionId}`);
       }
       // Nothing may show or move it while its shell ends.
-      await changeLayout(async () => {
-        await closeSession(sessionId, ptyApi, registry);
-        useSessionMemory.getState().forget(sessionId);
-        const workspace = findTerminal(store().workspaces, sessionId)?.workspace;
-        const root = parseRoot(workspace?.rootJson);
-        if (!workspace || !root) return;
-        useUiStore.getState().stopKeepingEmpty(workspace.id);
-        if (useUiStore.getState().focusedPanes[workspace.id] === sessionId) {
-          useUiStore.getState().setFocusedPane(workspace.id, null);
-        }
-        const removed = removePane(root, sessionId);
-        if (!removed.ok) throw new Error(removed.error);
-        await store().saveWorkspace(
-          toRecord(
-            workspace,
-            removed.value,
-            activePaneOf({
-              rootJson: removed.value ? JSON.stringify(removed.value) : null,
-              activePaneId: workspace.activePaneId,
-            }),
-          ),
-        );
-      });
+      await changeLayout(() => closeTerminal(request, ptyApi, registry));
       break;
     }
     case "workspace": {
       const { workspaceId } = request;
-      if (!useWorkspaceStore.getState().getWorkspace(workspaceId)) {
+      const store = () => useWorkspaceStore.getState();
+      if (!store().getWorkspace(workspaceId)) {
         throw new Error(`workspace not found: ${workspaceId}`);
       }
-      await closeWorkspaces(
+      const closed = await closeWorkspaces(
         () => [workspaceId],
-        () => useWorkspaceStore.getState().removeWorkspace(workspaceId),
+        request.terminalIds,
+        () => store().removeWorkspace(workspaceId),
         ptyApi,
         registry,
       );
+      const workspace = store().getWorkspace(workspaceId);
+      if (!closed && workspace) {
+        useCloseRequestStore.getState().requestClose({
+          ...request,
+          terminalIds: terminalsIn([workspace]),
+        });
+        return;
+      }
       break;
     }
     case "project": {
       const { projectId } = request;
-      await closeWorkspaces(
-        () =>
-          useWorkspaceStore
-            .getState()
-            .listForProject(projectId)
-            .map(({ id }) => id),
+      const closed = await closeWorkspaces(
+        () => workspacesOf(projectId).map(({ id }) => id),
+        request.terminalIds,
         () => useProjectStore.getState().removeProject(projectId),
         ptyApi,
         registry,
       );
+      if (!closed) {
+        const workspaces = workspacesOf(projectId);
+        useCloseRequestStore.getState().requestClose({
+          ...request,
+          terminalIds: terminalsIn(workspaces),
+          workspaceCount: workspaces.length,
+        });
+        return;
+      }
       break;
     }
     case "application": {
-      const sessions = Object.keys(useTerminalStore.getState().sessions);
-      // Ending the programs must not look like the user ended them.
-      await useSessionMemory.getState().freeze();
-      try {
-        for (const id of sessions) {
-          await closeSession(id, ptyApi, registry);
-        }
-      } catch (error) {
-        useSessionMemory.getState().thaw();
-        throw error;
-      }
-      registry.disposeAll?.();
+      await closeApplication(ptyApi, registry);
       useCloseRequestStore.getState().setAllowExit(true);
       if (deps.destroyWindow) {
         await deps.destroyWindow();

@@ -14,9 +14,12 @@ import { useSettingsStore } from "@/features/settings/settingsStore";
 import { useSourcePreviewStore } from "@/features/source-preview/sourcePreviewStore";
 import { useUiStore } from "@/features/ui/uiStore";
 import { parseRoot } from "@/features/panes/parseRoot";
-import { collectTerminalIds } from "@/features/panes/tree";
 import { WorkspaceArea } from "@/features/workspaces/WorkspaceArea";
-import { changeLayout, toRecord } from "@/features/workspaces/layout";
+import {
+  changeLayout,
+  terminalsIn,
+  toRecord,
+} from "@/features/workspaces/layout";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import { reportError } from "@/lib/errors";
 import type { WorkspaceRecord } from "@/lib/tauri/contracts";
@@ -54,10 +57,6 @@ const SourcePreviewWorkspace = lazy(() =>
     default: module.SourcePreviewWorkspace,
   })),
 );
-
-function countTerminalsInWorkspace(rootJson: string | null): number {
-  return collectTerminalIds(parseRoot(rootJson)).length;
-}
 
 export type AppShellProps = {
   dialogApi?: DialogApi;
@@ -192,7 +191,7 @@ export function AppShell({
         workspaceId,
         projectId: ws.projectId,
         name: ws.name,
-        terminalCount: countTerminalsInWorkspace(ws.rootJson),
+        terminalIds: terminalsIn([ws]),
       });
     },
     [workspaces],
@@ -203,15 +202,11 @@ export function AppShell({
       const project = projects.find((p) => p.id === projectId);
       if (!project) return;
       const projectWs = listForProject(projectId);
-      const terminalCount = projectWs.reduce(
-        (sum, ws) => sum + countTerminalsInWorkspace(ws.rootJson),
-        0,
-      );
       useCloseRequestStore.getState().requestClose({
         kind: "project",
         projectId,
         name: project.displayName,
-        terminalCount,
+        terminalIds: terminalsIn(projectWs),
         workspaceCount: projectWs.length,
       });
     },

@@ -1,7 +1,7 @@
 import { History, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useSessionMemory } from "@/features/sessions/sessionMemory";
-import { getDefaultTerminalRuntimeRegistryIfInitialized } from "@/features/terminal/runtime";
+import { showSession } from "@/features/sessions/sessionActions";
 import { useTerminalStore } from "@/features/terminal/terminalStore";
 import { reportError } from "@/lib/errors";
 import { dismissResume, resumeClaude, useClaudeResume } from "./resume";
@@ -18,8 +18,8 @@ export function ResumeBar({ sessionId }: { sessionId: string }) {
   if (!memory?.claude || memory.autoResume || !atPrompt) return null;
   if (lastTry === "started") return null;
 
-  const focusTerminal = () =>
-    getDefaultTerminalRuntimeRegistryIfInitialized()?.get(sessionId)?.focus();
+  // With the keyboard, another pane can still be the selected one.
+  const select = () => showSession(sessionId);
 
   return (
     <div
@@ -44,10 +44,9 @@ export function ResumeBar({ sessionId }: { sessionId: string }) {
           type="button"
           className="h-6 shrink-0 rounded-md bg-primary px-2 font-medium text-primary-foreground outline-none transition-opacity duration-150 hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring"
           onClick={() => {
-            focusTerminal();
-            resumeClaude(sessionId).catch((error) =>
-              reportError(t("claude.resume.failed"), error),
-            );
+            select()
+              .then(() => resumeClaude(sessionId))
+              .catch((error) => reportError(t("claude.resume.failed"), error));
           }}
         >
           {t("claude.resume.continue")}
@@ -60,7 +59,7 @@ export function ResumeBar({ sessionId }: { sessionId: string }) {
         className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors duration-150 hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
         onClick={() => {
           dismissResume(sessionId);
-          focusTerminal();
+          select().catch((error) => reportError(t("errors.openTerminal"), error));
         }}
       >
         <X aria-hidden className="size-3.5" />

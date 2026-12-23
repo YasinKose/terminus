@@ -164,6 +164,19 @@ describe("choosing sessions", () => {
   });
 });
 
+it("adds nothing when what belongs to it cannot be saved", async () => {
+  setSessionMemoryApi({
+    saveSetting: async () => {
+      throw new Error("disk full");
+    },
+  });
+  await expect(
+    importClaudeSessions("shop", [session(1, "Refund flow")]),
+  ).rejects.toThrow("disk full");
+  expect(saveWorkspace).not.toHaveBeenCalled();
+  expect(Object.keys(useSessionMemory.getState().entries)).toEqual(["a"]);
+});
+
 describe("when it is offered", () => {
   const folder = { openDirectory: async () => "/shop" };
 

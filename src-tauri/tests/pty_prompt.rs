@@ -1,0 +1,347 @@
+//! A command that Terminus types for the user, tried with real shells.
+#![cfg(unix)]
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, Weak};
+use std::thread::sleep;
+use std::time::{Duration, Instant};
+
+use tempfile::TempDir;
+use terminus_lib::pty::{
+    CommandRun, EventSink, OpenSessionRequest, PromptState, PtyEvent, PtySession, ResolvedProfile,
+    SessionManager,
+};
+
+const ID: &str = "prompt";
+const COMMAND: &str = "echo x > ran";
+
+struct Terminal {
+    manager: Arc<SessionManager>,
+    session: Arc<PtySession>,
+    output: Arc<Mutex<String>>,
+    dir: TempDir,
+    name: String,
+}
+
+impl Terminal {
+    fn open(executable: &str, args: &[&str], startup: &str) -> Self {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let home = dir.path().join("home");
+        std::fs::create_dir_all(home.join("fish")).expect("home");
+        for file in [".zshrc", "bashrc", "fish/config.fish"] {
+            std::fs::write(home.join(file), startup).expect("start-up file");
+        }
+        let work = dir.path().join("work");
+        std::fs::create_dir(&work).expect("work");
+        let home_text = home.to_string_lossy().into_owned();
+        let env = [
+            ("PS1", "READY> "),
+            ("PATH", "/usr/bin:/bin"),
+            ("TERM", "xterm-256color"),
+            ("HOME", &home_text),
+            ("ZDOTDIR", &home_text),
+            ("XDG_CONFIG_HOME", &home_text),
+            ("XDG_DATA_HOME", &home_text),
+            ("XDG_CACHE_HOME", &home_text),
+        ];
+        let manager = Arc::new(SessionManager::new());
+        let output = Arc::new(Mutex::new(String::new()));
+        let args = args
+            .iter()
+            .map(|arg| arg.replace("BASHRC", &home.join("bashrc").to_string_lossy()));
+        manager
+            .open(
+                OpenSessionRequest {
+                    session_id: ID.into(),
+                    profile: ResolvedProfile {
+                        executable: executable.into(),
+                        args: args.collect(),
+                        env: env.map(|(key, value)| (key.into(), value.into())).into(),
+                        cwd: work,
+                    },
+                    cols: 80,
+                    rows: 24,
+                },
+                terminal(Arc::downgrade(&manager), Arc::clone(&output)),
+            )
+            .expect("open");
+        Self {
+            session: manager.get_session(ID).expect("session"),
+            manager,
+            output,
+            dir,
+            name: executable.into(),
+        }
+    }
+
+    fn write(&self, data: &str) {
+        self.manager.write(ID, data).expect("write");
+    }
+
+    fn wait_for_output(&self, text: &str) {
+        self.wait(text, || self.output.lock().expect("output").contains(text));
+    }
+
+    fn wait(&self, what: &str, done: impl Fn() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !done() {
+            let output = self.output.lock().expect("output").clone();
+            assert!(
+                Instant::now() < deadline,
+                "{} never came to {what:?}: {output:?}",
+                self.name
+            );
+            sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// Runs `COMMAND` like Terminus does; None when the prompt was not free.
+    fn run(&self) -> Option<CommandRun> {
+        match self.session.wait_for_prompt(false) {
+            PromptState::Ready(typed) => {
+                Some(self.session.run_at_prompt(typed, COMMAND).expect("run"))
+            }
+            _ => None,
+        }
+    }
+
+    fn work(&self) -> PathBuf {
+        self.dir.path().join("work")
+    }
+
+    fn wait_for_file(&self, name: &str) {
+        let path = self.work().join(name);
+        self.wait(name, || path.exists());
+    }
+
+    fn files(&self) -> Vec<String> {
+        let mut files: Vec<_> = std::fs::read_dir(self.work())
+            .expect("read dir")
+            .map(|entry| {
+                let name = entry.expect("entry").file_name();
+                name.to_string_lossy().into_owned()
+            })
+            .collect();
+        files.sort();
+        files
+    }
+}
+
+impl Drop for Terminal {
+    fn drop(&mut self) {
+        self.manager.close_all();
+    }
+}
+
+/// Keeps the output, and answers what fish asks a terminal before it starts.
+fn terminal(manager: Weak<SessionManager>, output: Arc<Mutex<String>>) -> EventSink {
+    Arc::new(move |event| {
+        let PtyEvent::Output { data, seq, .. } = event else {
+            return;
+        };
+        output.lock().expect("output").push_str(&data);
+        if let Some(manager) = manager.upgrade() {
+            let _ = manager.ack_output(ID, seq);
+            if data.contains("\x1b[0c") || data.contains("\x1b[c") {
+                let _ = manager.write(ID, "\x1b[?62;22c");
+            }
+        }
+    })
+}
+
+/// The shells of this computer, with the start-up file set to `startup`.
+fn shells(startup: &str) -> Vec<Terminal> {
+    let fish = std::env::var("TERMINUS_TEST_FISH").unwrap_or("/opt/homebrew/bin/fish".into());
+    [
+        ("/bin/zsh", vec!["-i"]),
+        ("/bin/bash", vec!["--rcfile", "BASHRC", "-i"]),
+        ("/opt/homebrew/bin/bash", vec!["--rcfile", "BASHRC", "-i"]),
+        (fish.as_str(), vec!["-i"]),
+        ("/usr/bin/fish", vec!["-i"]),
+    ]
+    .into_iter()
+    .filter(|(shell, _)| Path::new(shell).exists())
+    .map(|(shell, args)| Terminal::open(shell, &args, startup))
+    .collect()
+}
+
+#[test]
+fn runs_a_command_nobody_asked_for_once_the_shell_is_ready() {
+    for shell in shells("sleep 1\n") {
+        let PromptState::Ready(typed) = shell.session.wait_for_prompt(true) else {
+            panic!("{} shows a prompt", shell.name);
+        };
+        let ran = shell.session.run_at_prompt(typed, COMMAND).expect("run");
+        assert_eq!(ran, CommandRun::Started, "{}", shell.name);
+        shell.wait_for_file("ran");
+    }
+}
+
+#[test]
+fn never_answers_a_question_of_the_start_up_files() {
+    for (executable, args, question) in [
+        ("/bin/zsh", vec!["-i"], "read 'a?QUESTION '"),
+        ("/bin/zsh", vec!["-i"], "read -s 'a?QUESTION '"),
+        ("/bin/zsh", vec!["-i"], "read -sk1 'a?QUESTION '"),
+        (
+            "/bin/bash",
+            vec!["--rcfile", "BASHRC", "-i"],
+            "read -p 'QUESTION ' a",
+        ),
+        (
+            "/bin/bash",
+            vec!["--rcfile", "BASHRC", "-i"],
+            "read -s -n1 -p 'QUESTION ' a",
+        ),
+    ] {
+        if !Path::new(executable).exists() {
+            continue;
+        }
+        let shell = Terminal::open(
+            executable,
+            &args,
+            &format!("{question}\necho \"$a\" > answer\n"),
+        );
+        shell.wait_for_output("QUESTION");
+        assert_eq!(
+            shell.session.wait_for_prompt(false),
+            PromptState::Busy,
+            "{question}"
+        );
+        assert!(shell.files().is_empty(), "{question}");
+        shell.write("y\r");
+        shell.wait_for_file("answer");
+        let answer = std::fs::read_to_string(shell.work().join("answer")).expect("answer");
+        assert_eq!(answer.trim(), "y", "{question}");
+        assert_eq!(
+            shell.session.wait_for_prompt(true),
+            PromptState::Unfinished,
+            "the user already works in it"
+        );
+    }
+}
+
+#[test]
+fn leaves_programs_alone() {
+    for program in ["/bin/cat", "/usr/bin/vi"] {
+        if !Path::new(program).exists() {
+            continue;
+        }
+        let terminal = Terminal::open(program, &[], "");
+        sleep(Duration::from_millis(300));
+        assert_eq!(
+            terminal.session.wait_for_prompt(false),
+            PromptState::Busy,
+            "{program}"
+        );
+    }
+    for shell in shells("") {
+        shell.run().expect("prompt");
+        shell.wait_for_file("ran");
+        std::fs::remove_file(shell.work().join("ran")).expect("remove");
+        shell.write("printf 'is-%s' on; cat\r");
+        shell.wait_for_output("is-on");
+        sleep(Duration::from_millis(300));
+        assert_eq!(shell.run(), None, "{}", shell.name);
+        assert!(shell.files().is_empty(), "{}", shell.name);
+    }
+}
+
+#[test]
+fn keeps_what_the_user_has_begun_to_type() {
+    for shell in shells("") {
+        assert!(matches!(
+            shell.session.wait_for_prompt(true),
+            PromptState::Ready(_)
+        ));
+        shell.write("touch mi");
+        for unasked in [true, false] {
+            assert_eq!(
+                shell.session.wait_for_prompt(unasked),
+                PromptState::Unfinished,
+                "{}",
+                shell.name
+            );
+        }
+        shell.write("ne\r");
+        shell.wait_for_file("mine");
+        assert_eq!(shell.files(), ["mine"], "{}", shell.name);
+    }
+}
+
+/// Enter does not end a command when a quote is open or the line goes on.
+#[test]
+fn never_joins_a_command_that_goes_on_after_enter() {
+    for begun in ["touch 'joined\r", "touch joined \\\r", "ls\r"] {
+        for shell in shells("") {
+            assert!(matches!(
+                shell.session.wait_for_prompt(true),
+                PromptState::Ready(_)
+            ));
+            shell.write(begun);
+            sleep(Duration::from_millis(300));
+            assert_eq!(
+                shell.run(),
+                Some(CommandRun::Started),
+                "{} after {begun:?}",
+                shell.name
+            );
+            shell.wait_for_file("ran");
+            assert_eq!(shell.files(), ["ran"], "{} after {begun:?}", shell.name);
+        }
+    }
+}
+
+#[test]
+fn keys_of_the_user_call_it_off() {
+    for shell in shells("") {
+        let PromptState::Ready(typed) = shell.session.wait_for_prompt(true) else {
+            panic!("{} shows a prompt", shell.name);
+        };
+        shell.write("touch mine\r");
+        let ran = shell.session.run_at_prompt(typed, COMMAND).expect("run");
+        assert_eq!(ran, CommandRun::Unfinished, "{}", shell.name);
+        shell.wait_for_file("mine");
+        sleep(Duration::from_millis(300));
+        assert_eq!(shell.files(), ["mine"], "{}", shell.name);
+    }
+}
+
+#[test]
+fn types_nothing_when_the_prompt_cannot_be_cleared() {
+    for shell in shells("") {
+        if shell.name.ends_with("fish") {
+            continue; // It handles Ctrl-C by itself, whatever the terminal is set to.
+        }
+        shell.session.wait_for_prompt(true);
+        shell.write("stty intr undef\r");
+        sleep(Duration::from_millis(500));
+        shell.write("touch 'joined\r");
+        sleep(Duration::from_millis(300));
+        assert_eq!(shell.run(), Some(CommandRun::Busy), "{}", shell.name);
+        assert!(shell.files().is_empty(), "{}", shell.name);
+    }
+}
+
+/// A restarted terminal has a new shell under the same id.
+#[test]
+fn never_reaches_the_shell_that_came_after() {
+    for shell in shells("") {
+        let PromptState::Ready(typed) = shell.session.wait_for_prompt(true) else {
+            panic!("{} shows a prompt", shell.name);
+        };
+        shell.manager.close(ID).expect("close");
+        assert_eq!(shell.session.wait_for_prompt(false), PromptState::Busy);
+        assert!(!matches!(
+            shell.session.run_at_prompt(typed, COMMAND),
+            Ok(CommandRun::Started)
+        ));
+    }
+}
+
+#[test]
+fn gives_what_the_shell_was_started_with() {
+    let terminal = Terminal::open("/bin/cat", &[], "");
+    assert_eq!(terminal.session.env("PS1").as_deref(), Some("READY> "));
+    assert_eq!(terminal.session.env("TERMINUS_NOT_SET"), None);
+}

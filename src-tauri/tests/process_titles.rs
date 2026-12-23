@@ -114,3 +114,68 @@ fn emits_recognized_foreground_process_and_clears_it_on_exit() {
 
     manager.close("agent-title").expect("close exited session");
 }
+
+/// Programs without a known name can ask for the user as well, and a shell
+/// does not always say that it is back at its prompt.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+fn tells_that_any_program_gave_the_terminal_back() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let sink_events = Arc::clone(&events);
+    let manager = SessionManager::new();
+    manager
+        .open(
+            OpenSessionRequest {
+                session_id: "shell".into(),
+                profile: ResolvedProfile {
+                    executable: "/bin/sh".into(),
+                    args: vec!["-i".into()],
+                    env: HashMap::from([
+                        ("HOME".into(), temp.path().to_string_lossy().into_owned()),
+                        ("PATH".into(), "/usr/bin:/bin".into()),
+                        ("PS1".into(), "READY> ".into()),
+                    ]),
+                    cwd: temp.path().to_path_buf(),
+                },
+                cols: 80,
+                rows: 24,
+            },
+            Arc::new(move |event| {
+                sink_events.lock().expect("events").push(event);
+            }),
+        )
+        .expect("open shell");
+    let returned = || {
+        events
+            .lock()
+            .expect("events")
+            .iter()
+            .filter(|event| matches!(event, PtyEvent::ForegroundProcess { title: None, .. }))
+            .count()
+    };
+    let printed = |text: &str| {
+        events
+            .lock()
+            .expect("events")
+            .iter()
+            .any(|event| matches!(event, PtyEvent::Output { data, .. } if data.contains(text)))
+    };
+    let wait = |what: &str, done: &dyn Fn() -> bool| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !done() {
+            assert!(Instant::now() < deadline, "never came to {what}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+
+    wait("a prompt", &|| printed("READY> "));
+    std::thread::sleep(Duration::from_millis(600));
+    assert_eq!(returned(), 0);
+    manager.write("shell", "sleep 1\n").expect("write");
+    std::thread::sleep(Duration::from_millis(600));
+    assert_eq!(returned(), 0, "it has only started");
+    wait("the shell", &|| returned() == 1);
+
+    manager.close("shell").expect("close");
+}

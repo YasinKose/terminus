@@ -1,8 +1,6 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::thread;
-use std::time::Duration;
 
 use parking_lot::Mutex;
 use portable_pty::{native_pty_system, CommandBuilder, PtySize};
@@ -10,9 +8,6 @@ use portable_pty::{native_pty_system, CommandBuilder, PtySize};
 use super::profile::{identifies_another_terminal, ResolvedProfile};
 use super::session::{EventSink, PtySession, SessionInfo};
 use crate::AppError;
-
-/// Time a shell needs to show a new prompt after Ctrl-C.
-const PROMPT_RESET: Duration = Duration::from_millis(200);
 
 #[derive(Debug, Clone)]
 pub struct OpenSessionRequest {
@@ -88,6 +83,7 @@ impl SessionManager {
         let session = PtySession::new(
             request.session_id.clone(),
             request.profile.cwd.clone(),
+            request.profile.env,
             pair.master,
             writer,
             child,
@@ -107,27 +103,6 @@ impl SessionManager {
     pub fn write(&self, session_id: &str, data: &str) -> Result<(), AppError> {
         let session = self.get_session(session_id)?;
         session.write_input(data)
-    }
-
-    /// Runs a command at the prompt, or nothing when a program has the
-    /// terminal. What the user left unfinished there is dropped first, so it
-    /// can never run together with the command.
-    pub fn run_at_prompt(&self, session_id: &str, command: &str) -> Result<bool, AppError> {
-        let session = self.get_session(session_id)?;
-        if !session.shell_in_front() {
-            return Ok(false);
-        }
-        session.hold_input(|| {
-            if session.was_typed_in() {
-                session.write_data("\x03")?;
-                thread::sleep(PROMPT_RESET);
-                if !session.shell_in_front() {
-                    return Ok(false);
-                }
-            }
-            session.write_data(&format!("{command}\r"))?;
-            Ok(true)
-        })
     }
 
     /// Reports that the UI has parsed all output up to `seq`.
@@ -163,11 +138,6 @@ impl SessionManager {
         Ok(self.get_session(session_id)?.current_dir())
     }
 
-    /// The process group that has the terminal now.
-    pub fn foreground_process(&self, session_id: &str) -> Result<Option<i32>, AppError> {
-        Ok(self.get_session(session_id)?.foreground_process_group())
-    }
-
     pub fn session_info(&self, session_id: &str) -> Option<SessionInfo> {
         self.sessions
             .lock()
@@ -183,7 +153,8 @@ impl SessionManager {
             .collect()
     }
 
-    fn get_session(&self, session_id: &str) -> Result<Arc<PtySession>, AppError> {
+    /// Stays the same terminal even when it is restarted meanwhile.
+    pub fn get_session(&self, session_id: &str) -> Result<Arc<PtySession>, AppError> {
         self.sessions
             .lock()
             .get(session_id)

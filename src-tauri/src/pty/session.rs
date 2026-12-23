@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -14,6 +15,9 @@ use serde::Serialize;
 use super::events::PtyEvent;
 use super::output::{decode_utf8, FlowGate};
 use super::process_title::{process_name, recognized_process_title};
+use super::prompt::TypedInput;
+#[cfg(unix)]
+use super::prompt::{edits_a_line, is_known_shell};
 use crate::AppError;
 
 const READ_BUFFER_BYTES: usize = 8 * 1024;
@@ -26,6 +30,12 @@ const CLOSE_WAIT: Duration = Duration::from_millis(500);
 const FORCE_CLOSE_WAIT: Duration = Duration::from_millis(500);
 const THREAD_JOIN_WAIT: Duration = Duration::from_millis(250);
 const PROCESS_POLL_INTERVAL: Duration = Duration::from_millis(250);
+const PROMPT_POLL_INTERVAL: Duration = Duration::from_millis(20);
+/// A prompt is complete once nothing was written for this long.
+const PROMPT_SETTLE: Duration = Duration::from_millis(100);
+const PROMPT_WAIT: Duration = Duration::from_secs(2);
+/// Start-up files can take long, and nobody waits for the command.
+const UNASKED_PROMPT_WAIT: Duration = Duration::from_secs(15);
 
 pub type EventSink = Arc<dyn Fn(PtyEvent) + Send + Sync>;
 
@@ -50,15 +60,31 @@ pub struct SessionInfo {
     pub foreground_process_title: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PromptState {
+    Ready(TypedInput),
+    /// A program or a question has the terminal, or no known shell runs in it.
+    Busy,
+    /// The user has typed something that is not finished.
+    Unfinished,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CommandRun {
+    Started,
+    Busy,
+    Unfinished,
+}
+
 pub struct PtySession {
     pub session_id: String,
     pub cwd: PathBuf,
     master: Mutex<Option<Box<dyn MasterPty + Send>>>,
     writer: Mutex<Option<Sender<Vec<u8>>>>,
     write_failed: AtomicBool,
-    typed: AtomicBool,
-    /// Input that waits until a command has been typed for the user.
-    held_input: Mutex<Option<String>>,
+    input: Mutex<TypedInput>,
+    /// Set for the shell on top of what Terminus itself has.
+    env: HashMap<String, String>,
     flow: FlowGate,
     child_killer: Mutex<Option<Box<dyn ChildKiller + Send + Sync>>>,
     child_process_id: Option<u32>,
@@ -76,28 +102,12 @@ pub struct PtySession {
     process_monitor_join: Mutex<Option<JoinHandle<()>>>,
 }
 
-/// What xterm.js answers by itself: focus, cursor position, device reports.
-fn is_terminal_reply(data: &str) -> bool {
-    let Some(rest) = data.strip_prefix('\x1b') else {
-        return data.is_empty();
-    };
-    // Alone, these are Alt with a key.
-    if (rest.len() > 1 && rest.starts_with(['P', ']'])) || rest == "[I" || rest == "[O" {
-        return true;
-    }
-    let Some(report) = rest.strip_prefix('[') else {
-        return false;
-    };
-    let is_number = |c: char| c.is_ascii_digit() || matches!(c, ';' | '?' | '>' | '$');
-    let end = report.trim_start_matches(is_number);
-    matches!(end, "R" | "c" | "n" | "y")
-}
-
 impl PtySession {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         session_id: String,
         cwd: PathBuf,
+        env: HashMap<String, String>,
         master: Box<dyn MasterPty + Send>,
         mut writer: Box<dyn Write + Send>,
         child: Box<dyn Child + Send + Sync>,
@@ -115,8 +125,8 @@ impl PtySession {
             master: Mutex::new(Some(master)),
             writer: Mutex::new(Some(write_tx)),
             write_failed: AtomicBool::new(false),
-            typed: AtomicBool::new(false),
-            held_input: Mutex::new(None),
+            input: Mutex::new(TypedInput::default()),
+            env,
             flow: FlowGate::default(),
             child_killer: Mutex::new(Some(child_killer)),
             child_process_id,
@@ -223,36 +233,103 @@ impl PtySession {
         self.flow.ack(seq);
     }
 
-    /// Input of the user, which may stay unfinished at the prompt.
     pub(super) fn write_input(&self, data: &str) -> Result<(), AppError> {
-        if !is_terminal_reply(data) {
-            self.typed.store(true, Ordering::SeqCst);
-        }
-        let mut held = self.held_input.lock().expect("held input");
-        if let Some(held) = held.as_mut() {
-            held.push_str(data);
-            return Ok(());
-        }
+        // Written under the lock, so nothing typed for the user comes between.
+        let mut input = self.input.lock().expect("input");
+        input.note(data);
         self.write_data(data)
     }
 
-    /// Keeps input of the user back while `task` types something for them.
-    pub(super) fn hold_input<T>(
-        &self,
-        task: impl FnOnce() -> Result<T, AppError>,
-    ) -> Result<T, AppError> {
-        *self.held_input.lock().expect("held input") = Some(String::new());
-        let result = task();
-        let mut held = self.held_input.lock().expect("held input");
-        let data = held.take().unwrap_or_default();
-        if !data.is_empty() {
-            self.write_data(&data)?;
+    /// Waits until the shell can take a command that the user did not type.
+    /// `unasked`: the user did not ask for it now, so any key of theirs, also
+    /// one from before, calls it off.
+    pub fn wait_for_prompt(&self, unasked: bool) -> PromptState {
+        let deadline = Instant::now()
+            + if unasked {
+                UNASKED_PROMPT_WAIT
+            } else {
+                PROMPT_WAIT
+            };
+        loop {
+            let input = *self.input.lock().expect("input");
+            if input.unfinished || (unasked && input.count > 0) {
+                return PromptState::Unfinished;
+            }
+            if self.at_prompt() {
+                return PromptState::Ready(input);
+            }
+            if Instant::now() >= deadline || !self.is_running() {
+                return PromptState::Busy;
+            }
+            thread::sleep(PROMPT_POLL_INTERVAL);
         }
-        result
     }
 
-    pub(super) fn was_typed_in(&self) -> bool {
-        self.typed.load(Ordering::SeqCst)
+    /// Runs a command at the prompt that `wait_for_prompt` found. Types nothing
+    /// when the user has typed since, or when a program has the terminal.
+    pub fn run_at_prompt(&self, typed: TypedInput, command: &str) -> Result<CommandRun, AppError> {
+        // Enter does not always end a command: a quote may still be open.
+        if typed.count > 0 && !self.interrupt_prompt(typed)? {
+            return Ok(self.why_not(typed));
+        }
+        {
+            let mut input = self.input.lock().expect("input");
+            if *input == typed && self.at_prompt() {
+                self.write_data(&format!("{command}\r"))?;
+                input.count += 1;
+                return Ok(CommandRun::Started);
+            }
+        }
+        Ok(self.why_not(typed))
+    }
+
+    fn why_not(&self, typed: TypedInput) -> CommandRun {
+        if *self.input.lock().expect("input") == typed {
+            CommandRun::Busy
+        } else {
+            CommandRun::Unfinished
+        }
+    }
+
+    /// Makes the shell drop what it has read so far. False when it does not
+    /// answer with a new prompt.
+    fn interrupt_prompt(&self, typed: TypedInput) -> Result<bool, AppError> {
+        let Some(key) = self.interrupt_key() else {
+            return Ok(false);
+        };
+        let output = || self.seq.load(Ordering::SeqCst);
+        let before = output();
+        {
+            let input = self.input.lock().expect("input");
+            if *input != typed || !self.at_prompt() {
+                return Ok(false);
+            }
+            self.write_data(&char::from(key).to_string())?;
+        }
+        let deadline = Instant::now() + PROMPT_WAIT;
+        // fish shows nothing when there was nothing to drop.
+        let silent = self.shell_name().as_deref() == Some("fish");
+        let silent_until = Instant::now() + PROMPT_SETTLE * 3;
+        while output() == before {
+            let now = Instant::now();
+            if silent && now >= silent_until {
+                return Ok(self.at_prompt());
+            }
+            if now >= deadline || !self.is_running() {
+                return Ok(false);
+            }
+            thread::sleep(PROMPT_POLL_INTERVAL);
+        }
+        let mut last = (output(), Instant::now());
+        while Instant::now() < deadline && self.is_running() {
+            if output() != last.0 {
+                last = (output(), Instant::now());
+            } else if last.1.elapsed() >= PROMPT_SETTLE && self.at_prompt() {
+                return Ok(true);
+            }
+            thread::sleep(PROMPT_POLL_INTERVAL);
+        }
+        Ok(false)
     }
 
     pub fn write_data(&self, data: &str) -> Result<(), AppError> {
@@ -406,6 +483,7 @@ impl PtySession {
     }
 
     fn monitor_foreground_process(&self) {
+        let mut shell_was_in_front = true;
         loop {
             if self.closing.load(Ordering::Relaxed)
                 || !matches!(*self.lifecycle.read(), SessionLifecycle::Running)
@@ -413,25 +491,38 @@ impl PtySession {
                 break;
             }
 
-            let title = self
-                .foreground_process_group()
+            let group = self.foreground_process_group();
+            let title = group
                 .and_then(process_name)
                 .as_deref()
                 .and_then(recognized_process_title)
                 .map(str::to_owned);
-            self.update_foreground_process_title(title);
+            let shell_in_front = group.is_some()
+                && group == self.child_process_id.and_then(|id| i32::try_from(id).ok());
+            let told = self.update_foreground_process_title(title);
+            // A program without a known name has ended as well.
+            if shell_in_front && !shell_was_in_front && !told {
+                self.emit_foreground_process(None);
+            }
+            shell_was_in_front = shell_in_front;
             thread::sleep(PROCESS_POLL_INTERVAL);
         }
     }
 
-    fn update_foreground_process_title(&self, title: Option<String>) {
+    /// False when there is nothing new to tell.
+    fn update_foreground_process_title(&self, title: Option<String>) -> bool {
         {
             let mut current = self.foreground_process_title.write();
             if *current == title {
-                return;
+                return false;
             }
             *current = title.clone();
         }
+        self.emit_foreground_process(title);
+        true
+    }
+
+    fn emit_foreground_process(&self, title: Option<String>) {
         self.emit(PtyEvent::ForegroundProcess {
             session_id: self.session_id.clone(),
             title,
@@ -458,21 +549,75 @@ impl PtySession {
 
     /// Where the shell is now, which moves with `cd`, unlike the start folder.
     pub fn current_dir(&self) -> Option<PathBuf> {
-        if !matches!(*self.lifecycle.read(), SessionLifecycle::Running) {
+        if !self.is_running() {
             return None;
         }
         let process_id = i32::try_from(self.child_process_id?).ok()?;
         super::process_cwd::process_cwd(process_id)
     }
 
-    pub(super) fn shell_in_front(&self) -> bool {
-        let shell = self
-            .child_process_id
-            .and_then(|process_id| i32::try_from(process_id).ok());
-        shell.is_some() && self.foreground_process_group() == shell
+    /// What the shell was given for a variable when it started.
+    pub fn env(&self, key: &str) -> Option<String> {
+        self.env
+            .get(key)
+            .cloned()
+            .or_else(|| std::env::var(key).ok())
     }
 
-    pub(super) fn foreground_process_group(&self) -> Option<i32> {
+    fn is_running(&self) -> bool {
+        matches!(*self.lifecycle.read(), SessionLifecycle::Running)
+    }
+
+    fn shell_name(&self) -> Option<String> {
+        process_name(i32::try_from(self.child_process_id?).ok()?)
+    }
+
+    /// Whether the shell itself waits for a command, with nothing in front.
+    fn at_prompt(&self) -> bool {
+        #[cfg(unix)]
+        {
+            let shell = self
+                .child_process_id
+                .and_then(|process_id| i32::try_from(process_id).ok());
+            shell.is_some()
+                && self.foreground_process_group() == shell
+                && self
+                    .terminal_modes()
+                    .is_some_and(|modes| edits_a_line(&modes))
+                && self.shell_name().is_some_and(|name| is_known_shell(&name))
+        }
+        #[cfg(not(unix))]
+        {
+            false
+        }
+    }
+
+    /// The key that interrupts, unless it was turned off.
+    fn interrupt_key(&self) -> Option<u8> {
+        #[cfg(unix)]
+        {
+            let key = self.terminal_modes()?.c_cc[libc::VINTR];
+            (key != libc::_POSIX_VDISABLE && key.is_ascii()).then_some(key)
+        }
+        #[cfg(not(unix))]
+        {
+            None
+        }
+    }
+
+    #[cfg(unix)]
+    fn terminal_modes(&self) -> Option<libc::termios> {
+        let master = self.master.lock().expect("master");
+        let fd = master.as_ref()?.as_raw_fd()?;
+        // SAFETY: termios is plain data for which all zeroes is valid.
+        let mut modes: libc::termios = unsafe { std::mem::zeroed() };
+        // SAFETY: `master` keeps `fd` open during the call, which writes one
+        // termios into the struct above.
+        (unsafe { libc::tcgetattr(fd, &mut modes) } == 0).then_some(modes)
+    }
+
+    /// The process group that has the terminal now.
+    pub fn foreground_process_group(&self) -> Option<i32> {
         #[cfg(unix)]
         {
             return self
@@ -574,33 +719,6 @@ fn read_loop(reader: &mut Box<dyn Read + Send>, reads: &SyncSender<Vec<u8>>) {
             }
             Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
             Err(_) => break,
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::is_terminal_reply;
-
-    #[test]
-    fn tells_replies_of_the_terminal_from_input() {
-        for reply in [
-            "\x1b[I",
-            "\x1b[12;40R",
-            "\x1b[?1;2c",
-            "\x1b]10;rgb:0/0/0\x07",
-        ] {
-            assert!(is_terminal_reply(reply), "{reply:?}");
-        }
-        for input in [
-            "l",
-            "\r",
-            "\x1b[A",
-            "\x1b[200~rm\x1b[201~",
-            "\x1bb",
-            "\x1bP",
-        ] {
-            assert!(!is_terminal_reply(input), "{input:?}");
         }
     }
 }

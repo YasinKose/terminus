@@ -710,7 +710,8 @@
     "listLabel": "Oturumlar",
     "waiting": {
       "title": "Sizi bekleyenler",
-      "empty": "Sizi bekleyen oturum yok."
+      "empty": "Sizi bekleyen oturum yok.",
+      "onlyThis": "Yalnızca bu terminal sizi bekliyor."
     },
     "onScreen": "Ekranda: {{name}}",
     "hideHint": "Gizle; program çalışmaya devam eder",
@@ -748,7 +749,8 @@
       "continue": "Kaldığı yerden devam et",
       "dismiss": "Kapat",
       "running": "Bu oturum başka bir terminalde açık. Önce orada kapatın.",
-      "busy": "Önce burada çalışan programı bitirin.",
+      "busy": "Kabuk henüz komut alamıyor. Önce burada çalışan programı bitirin.",
+      "unfinished": "Önce terminalde Enter ya da Ctrl+C tuşuna basın, sonra devam edin.",
       "missing": "Claude bu oturumu artık bulamıyor.",
       "failed": "Claude oturumuna devam edilemedi"
     },

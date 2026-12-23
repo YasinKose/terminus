@@ -12,12 +12,13 @@ use serde::Serialize;
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::pty::{process_name, LoginEnvironment};
+use crate::pty::{process_name, process_started_at};
 
 /// Records can be hundreds of megabytes; what is needed is at both ends.
 const PART_BYTES: u64 = 64 * 1024;
 const MAX_AGE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 const MAX_SESSIONS: usize = 200;
+const CLOCK_TOLERANCE: Duration = Duration::from_secs(5);
 const MAX_TEXT_CHARS: usize = 200;
 /// Claude shortens longer folder names and adds a hash.
 const MAX_FOLDER_NAME: usize = 200;
@@ -43,22 +44,17 @@ pub struct ClaudeSessions {
     pub sessions: Vec<ClaudeSession>,
 }
 
-/// Where Claude Code keeps its records, if it was ever used here.
-pub fn config_dir(login_env: &LoginEnvironment) -> Option<PathBuf> {
+/// Where Claude Code keeps its records when it runs with `env`, if it was ever
+/// used here.
+pub fn config_dir(env: impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
     // Resuming types a command that is written for Unix shells.
     if cfg!(windows) {
         return None;
     }
-    let from_env = |key: &str| {
-        login_env
-            .get(key)
-            .map(str::to_owned)
-            .or_else(|| std::env::var(key).ok())
-            .filter(|value| !value.trim().is_empty())
-    };
-    let dir = match from_env("CLAUDE_CONFIG_DIR") {
+    let set = |key: &str| env(key).filter(|value| !value.trim().is_empty());
+    let dir = match set("CLAUDE_CONFIG_DIR") {
         Some(dir) => PathBuf::from(dir),
-        None => PathBuf::from(from_env("HOME")?).join(".claude"),
+        None => PathBuf::from(set("HOME")?).join(".claude"),
     };
     (dir.is_absolute() && dir.join("projects").is_dir()).then_some(dir)
 }
@@ -73,24 +69,25 @@ fn list_sessions_at(config: &Path, project_root: &Path, now: SystemTime) -> Vec<
     let mut records = find_records(&config.join("projects"), project_root, now);
     records.sort_by_key(|record| std::cmp::Reverse(record.modified));
     let mut seen = HashSet::new();
+    let root = fs::canonicalize(project_root).unwrap_or_else(|_| project_root.to_path_buf());
     records
         .into_iter()
         .filter_map(|record| {
             let found = read_record(&record)?;
-            let inside = Path::new(&found.cwd).starts_with(project_root);
-            (inside && Path::new(&found.cwd).is_dir() && seen.insert(record.id.clone())).then(
-                || ClaudeSession {
-                    running: running.contains(&record.id),
-                    id: record.id,
-                    title: found.title,
-                    cwd: found.cwd,
-                    branch: found.branch,
-                    updated_at: record
-                        .modified
-                        .duration_since(UNIX_EPOCH)
-                        .map_or(0, |age| age.as_millis() as u64),
-                },
-            )
+            // The folder may be a link to somewhere else.
+            let cwd = fs::canonicalize(&found.cwd).ok()?;
+            let inside = cwd.is_dir() && cwd.starts_with(&root);
+            (inside && seen.insert(record.id.clone())).then(|| ClaudeSession {
+                running: running.contains(&record.id),
+                id: record.id,
+                title: found.title,
+                cwd: found.cwd,
+                branch: found.branch,
+                updated_at: record
+                    .modified
+                    .duration_since(UNIX_EPOCH)
+                    .map_or(0, |age| age.as_millis() as u64),
+            })
         })
         .take(MAX_SESSIONS)
         .collect()
@@ -108,26 +105,35 @@ pub fn resume_command(
     current_dir: Option<&Path>,
 ) -> Option<String> {
     let id = canonical_id(session_id)?;
-    let record = entries(&config.join("projects")).find_map(|folder| {
-        let path = folder.path().join(format!("{id}.jsonl"));
-        let is_record = folder.file_type().is_ok_and(|kind| kind.is_dir())
-            && fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.is_file());
-        is_record.then(|| Record {
-            id: id.clone(),
-            path,
-            folder: folder.file_name().to_string_lossy().into_owned(),
-            modified: UNIX_EPOCH,
+    let mut records: Vec<Record> = entries(&config.join("projects"))
+        .filter(|folder| folder.file_type().is_ok_and(|kind| kind.is_dir()))
+        .filter_map(|folder| {
+            let path = folder.path().join(format!("{id}.jsonl"));
+            let metadata = fs::symlink_metadata(&path).ok()?;
+            metadata.is_file().then(|| Record {
+                id: id.clone(),
+                path,
+                folder: folder.file_name().to_string_lossy().into_owned(),
+                modified: metadata.modified().unwrap_or(UNIX_EPOCH),
+            })
         })
-    })?;
-    let cwd = PathBuf::from(read_record(&record)?.cwd);
-    if !cwd.is_absolute() || !cwd.is_dir() {
-        return None;
-    }
+        .collect();
+    records.sort_by_key(|record| std::cmp::Reverse(record.modified));
+    let is_here = |cwd: &PathBuf| {
+        current_dir
+            .is_some_and(|dir| dir == cwd || fs::canonicalize(cwd).is_ok_and(|real| dir == real))
+    };
+    let folders: Vec<PathBuf> = records
+        .iter()
+        .filter_map(|record| Some(PathBuf::from(read_record(record)?.cwd)))
+        .filter(|cwd| cwd.is_absolute() && cwd.is_dir())
+        .collect();
+    // More than one folder can have a record of it, such as after a copy.
+    let here = folders.iter().find(|cwd| is_here(cwd));
+    let cwd = here.or(folders.first())?;
     let resume = format!("claude --resume {id}");
     // Claude finds a session only from the folder it was started in.
-    let there = current_dir
-        .is_some_and(|dir| dir == cwd || fs::canonicalize(&cwd).is_ok_and(|real| dir == real));
-    Some(if there {
+    Some(if here.is_some() {
         resume
     } else {
         format!("cd {} && {resume}", shell_quoted(&cwd.to_string_lossy()))
@@ -154,7 +160,7 @@ fn shell_quoted(text: &str) -> String {
 /// The session that the Claude process `process_id` has open.
 pub fn session_of_process(config: &Path, process_id: i32) -> Option<String> {
     let path = config.join("sessions").join(format!("{process_id}.json"));
-    read_running_file(&path).filter(|_| is_claude_process(process_id))
+    read_running_file(&path).filter(|_| is_claude_process(process_id, &path))
 }
 
 struct Record {
@@ -319,7 +325,7 @@ fn running_ids(config: &Path) -> HashSet<String> {
                 return None;
             }
             let process_id = path.file_stem()?.to_str()?.parse().ok()?;
-            is_claude_process(process_id)
+            is_claude_process(process_id, &path)
                 .then(|| read_running_file(&path))
                 .flatten()
         })
@@ -340,16 +346,23 @@ fn read_running_file(path: &Path) -> Option<String> {
     canonical_id(entry.get("sessionId")?.as_str()?)
 }
 
-/// The file of a session that crashed stays, and its number may be in use by
-/// another program by now.
-fn is_claude_process(process_id: i32) -> bool {
-    process_id > 0
+/// Whether `process_id` is the Claude that wrote `file`. The file of a session
+/// that crashed stays, and its number may be in use by another program by now;
+/// that one started after the file was last written.
+fn is_claude_process(process_id: i32, file: &Path) -> bool {
+    let is_claude = process_id > 0
         && process_name(process_id).is_some_and(|name| {
             let name = name.to_ascii_lowercase();
             ["claude", "node", "bun"]
                 .iter()
                 .any(|known| name.starts_with(known))
-        })
+        });
+    let written = fs::metadata(file).and_then(|metadata| metadata.modified());
+    is_claude
+        && match (process_started_at(process_id), written) {
+            (Some(started), Ok(written)) => started <= written + CLOCK_TOLERANCE,
+            _ => true,
+        }
 }
 
 #[cfg(test)]
@@ -583,11 +596,70 @@ mod tests {
         });
         let found = session_of_process(&setup.config, process_id);
         let running = is_running(&setup.config, A);
+        File::options()
+            .append(true)
+            .open(setup.config.join(format!("sessions/{process_id}.json")))
+            .and_then(|file| file.set_modified(SystemTime::now() - Duration::from_secs(3600)))
+            .unwrap();
+        let reused = is_running(&setup.config, A);
         child.kill().unwrap();
         child.wait().unwrap();
         assert_eq!(name.as_deref(), Some("claude"));
         assert_eq!(found.as_deref(), Some(A));
         assert!(running);
+        assert!(!reused, "a later program with the same number");
         assert!(!is_running(&setup.config, A));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_to_another_folder_is_not_inside_the_project() {
+        let setup = setup();
+        let link = setup.root.join("link");
+        std::os::unix::fs::symlink(setup.root.with_file_name("shop-2"), &link).unwrap();
+        setup.record(&link, A, &[]);
+        setup.record(&setup.root, B, &[]);
+        assert_eq!(setup.ids(), [B]);
+    }
+
+    #[test]
+    fn prefers_the_record_of_the_current_folder_and_then_the_newest() {
+        let setup = setup();
+        let api = setup.root.join("api");
+        let old = setup.record(&setup.root, A, &[]);
+        setup.record(&api, A, &[]);
+        let earlier = SystemTime::now() - Duration::from_secs(3600);
+        File::options()
+            .append(true)
+            .open(old)
+            .and_then(|file| file.set_modified(earlier))
+            .unwrap();
+        let command = |dir: &Path| resume_command(&setup.config, A, Some(dir)).unwrap();
+        assert_eq!(command(&setup.root), format!("claude --resume {A}"));
+        assert_eq!(command(&api), format!("claude --resume {A}"));
+        assert!(command(Path::new("/")).starts_with(&format!("cd '{}' ", api.display())));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn follows_the_environment_of_the_terminal() {
+        let setup = setup();
+        let home = setup.root.join("home");
+        fs::create_dir_all(home.join(".claude/projects")).unwrap();
+        let env = |config: Option<&Path>| {
+            let config = config.map(|dir| dir.to_string_lossy().into_owned());
+            let home = home.to_string_lossy().into_owned();
+            move |key: &str| match key {
+                "CLAUDE_CONFIG_DIR" => config.clone(),
+                "HOME" => Some(home.clone()),
+                _ => None,
+            }
+        };
+        assert_eq!(config_dir(env(None)), Some(home.join(".claude")));
+        assert_eq!(
+            config_dir(env(Some(&setup.config))),
+            Some(setup.config.clone())
+        );
+        assert_eq!(config_dir(env(Some(Path::new("/nowhere")))), None);
     }
 }

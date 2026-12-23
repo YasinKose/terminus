@@ -7,6 +7,7 @@ use tauri::{AppHandle, State};
 use crate::claude::{
     config_dir, is_running, list_sessions, resume_command, session_of_process, ClaudeSessions,
 };
+use crate::pty::{resolve_env, CommandRun, PromptState, PtySession};
 use crate::state::SharedAppState;
 use crate::AppError;
 
@@ -37,7 +38,13 @@ fn list_project_sessions(
     let project = state
         .with_repository(app, |repo| repo.get_project(project_id))?
         .ok_or_else(|| AppError::Message(format!("project not found: {project_id}")))?;
-    let Some(config) = config_dir(state.login_environment()) else {
+    let profile = state.with_repository(app, |repo| repo.resolve_profile_or_default(None))?;
+    let env = match profile {
+        Some(profile) => resolve_env(&profile, state.login_environment())?,
+        None => state.login_environment().as_map().clone(),
+    };
+    let env = |key: &str| env.get(key).cloned().or_else(|| std::env::var(key).ok());
+    let Some(config) = config_dir(env) else {
         return Ok(ClaudeSessions {
             available: false,
             sessions: Vec::new(),
@@ -55,43 +62,48 @@ pub enum ClaudeResume {
     Started,
     /// Open in some terminal, here or elsewhere; nothing was typed.
     Running,
-    /// The terminal runs another program; nothing was typed.
+    /// The terminal does not wait for a command; nothing was typed.
     Busy,
+    /// The user has begun to type something; nothing was typed.
+    Unfinished,
     /// Claude no longer has the session, or its folder is gone.
     Missing,
 }
 
 /// Goes on with a Claude session in a terminal that waits at its prompt.
+/// `unasked`: the user only opened the terminal.
 #[tauri::command]
 pub async fn claude_resume(
     state: State<'_, SharedAppState>,
     session_id: String,
     claude_id: String,
+    unasked: bool,
 ) -> Result<ClaudeResume, AppError> {
-    let state = Arc::clone(state.inner());
-    blocking(move || resume(&state, &session_id, &claude_id)).await
+    let session = state.sessions().get_session(&session_id)?;
+    blocking(move || resume(&session, &claude_id, unasked)).await
 }
 
-fn resume(
-    state: &SharedAppState,
-    session_id: &str,
-    claude_id: &str,
-) -> Result<ClaudeResume, AppError> {
-    let Some(config) = config_dir(state.login_environment()) else {
+fn resume(session: &PtySession, claude_id: &str, unasked: bool) -> Result<ClaudeResume, AppError> {
+    let Some(config) = config_dir(|key| session.env(key)) else {
         return Ok(ClaudeResume::Missing);
     };
     if is_running(&config, claude_id) {
         return Ok(ClaudeResume::Running);
     }
-    let sessions = state.sessions();
-    let current_dir = sessions.current_dir(session_id)?;
+    // The start-up files may change the folder, so that is only known now.
+    let typed = match session.wait_for_prompt(unasked) {
+        PromptState::Ready(typed) => typed,
+        PromptState::Busy => return Ok(ClaudeResume::Busy),
+        PromptState::Unfinished => return Ok(ClaudeResume::Unfinished),
+    };
+    let current_dir = session.current_dir();
     let Some(command) = resume_command(&config, claude_id, current_dir.as_deref()) else {
         return Ok(ClaudeResume::Missing);
     };
-    Ok(if sessions.run_at_prompt(session_id, &command)? {
-        ClaudeResume::Started
-    } else {
-        ClaudeResume::Busy
+    Ok(match session.run_at_prompt(typed, &command)? {
+        CommandRun::Started => ClaudeResume::Started,
+        CommandRun::Busy => ClaudeResume::Busy,
+        CommandRun::Unfinished => ClaudeResume::Unfinished,
     })
 }
 
@@ -101,8 +113,8 @@ pub fn claude_session_of(
     state: State<'_, SharedAppState>,
     session_id: String,
 ) -> Result<Option<String>, AppError> {
-    let process_id = state.sessions().foreground_process(&session_id)?;
-    Ok(process_id.and_then(|process_id| {
-        session_of_process(&config_dir(state.login_environment())?, process_id)
+    let session = state.sessions().get_session(&session_id)?;
+    Ok(session.foreground_process_group().and_then(|process_id| {
+        session_of_process(&config_dir(|key| session.env(key))?, process_id)
     }))
 }

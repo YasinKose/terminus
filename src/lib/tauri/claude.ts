@@ -18,22 +18,33 @@ export type ClaudeSessions = {
 };
 
 /**
- * `running`: open in some terminal; `busy`: the terminal runs another program;
- * `missing`: Claude no longer has it. Nothing was typed in these cases.
+ * `running`: open in some terminal; `busy`: the shell is not at its prompt;
+ * `unfinished`: the user has typed something there; `missing`: Claude no longer
+ * has it. Nothing was typed in these cases.
  */
-export type ClaudeResume = "started" | "running" | "busy" | "missing";
+export type ClaudeResume =
+  | "started"
+  | "running"
+  | "busy"
+  | "unfinished"
+  | "missing";
 
 export type ClaudeApi = {
   listSessions: (projectId: string) => Promise<ClaudeSessions>;
-  resume: (sessionId: string, claudeId: string) => Promise<ClaudeResume>;
+  /** `unasked`: the user did not press anything for it right now. */
+  resume: (
+    sessionId: string,
+    claudeId: string,
+    unasked: boolean,
+  ) => Promise<ClaudeResume>;
   sessionOf: (sessionId: string) => Promise<string | null>;
 };
 
 export const tauriClaudeApi: ClaudeApi = {
   listSessions: (projectId) =>
     invoke<ClaudeSessions>("claude_list_sessions", { projectId }),
-  resume: (sessionId, claudeId) =>
-    invoke<ClaudeResume>("claude_resume", { sessionId, claudeId }),
+  resume: (sessionId, claudeId, unasked) =>
+    invoke<ClaudeResume>("claude_resume", { sessionId, claudeId, unasked }),
   sessionOf: (sessionId) =>
     invoke<string | null>("claude_session_of", { sessionId }),
 };

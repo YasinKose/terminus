@@ -111,7 +111,7 @@ export class TerminalRuntime implements TerminalRuntimeHandle {
   }
 
   focus(): void {
-    if (this.disposed) {
+    if (this._lifecycle !== "attached") {
       return;
     }
     this.adapter.focus();

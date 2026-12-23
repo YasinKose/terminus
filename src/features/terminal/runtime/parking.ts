@@ -7,7 +7,8 @@ export function getParkingContainer(doc: Document = document): HTMLElement {
 
   const el = doc.createElement("div");
   el.setAttribute("data-terminus-parking", "true");
-  el.setAttribute("aria-hidden", "true");
+  // Keys must never reach a terminal that nobody sees.
+  el.setAttribute("inert", "");
   Object.assign(el.style, {
     position: "fixed",
     left: "-10000px",

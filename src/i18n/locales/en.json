@@ -711,7 +711,8 @@
     "listLabel": "Terminals",
     "waiting": {
       "title": "Waiting for you",
-      "empty": "No terminal is waiting for you."
+      "empty": "No terminal is waiting for you.",
+      "onlyThis": "Only this terminal is waiting for you."
     },
     "onScreen": "On screen: {{name}}",
     "hideHint": "Hide; the program keeps running",
@@ -749,7 +750,8 @@
       "continue": "Continue where it left off",
       "dismiss": "Dismiss",
       "running": "This session is open in another terminal. Close it there first.",
-      "busy": "End the program that runs here first.",
+      "busy": "The shell is not ready for a command. End the program that runs here first.",
+      "unfinished": "Press Enter or Ctrl+C in the terminal first, then continue.",
       "missing": "Claude no longer has this session.",
       "failed": "Could not continue the Claude session"
     },

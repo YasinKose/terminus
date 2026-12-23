@@ -33,11 +33,12 @@ function setup() {
   };
   const attachWebgl = vi.fn(() => true);
   const detachWebgl = vi.fn();
+  const focus = vi.fn();
   const registry = new TerminalRuntimeRegistry({
     createAdapter: () => ({
       open: () => undefined,
       write: (_data, onParsed) => onParsed?.(),
-      focus: () => undefined,
+      focus,
       fit: () => undefined,
       dispose: () => undefined,
       attachWebgl,
@@ -59,6 +60,7 @@ function setup() {
     registry,
     attachWebgl,
     detachWebgl,
+    focus,
     show,
     startAs: (next: SessionLifecycle) => {
       lifecycle = next;
@@ -168,22 +170,68 @@ describe("a terminal without a panel", () => {
     expect(t.attachWebgl).toHaveBeenCalledTimes(2);
   });
 
-  it("knows when the shell has finished its first output", async () => {
+  it("stays exited when that is known before the start is answered", async () => {
     const t = setup();
+    const opened = t.openPty.getMockImplementation()!;
+    let answer = () => undefined as void;
+    t.openPty.mockImplementationOnce(async (request, onEvent) => {
+      const state = await opened(request, onEvent);
+      await new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      return state;
+    });
+    t.show();
+    await waitFor(() => expect(t.openPty).toHaveBeenCalled());
+    t.emit({ event: "started", data: { sessionId: "t1" } });
+    t.emit({ event: "exited", data: { sessionId: "t1", code: 1 } });
+    await act(async () => answer());
+    expect(session()).toMatchObject({ status: "exited", exitCode: 1 });
+  });
+
+  it("hears nothing more from the shell before a restart", async () => {
+    const t = setup();
+    const opened = t.openPty.getMockImplementation()!;
+    let old: PtyEventHandler = () => undefined;
+    t.openPty.mockImplementationOnce(async (request, onEvent) => {
+      old = onEvent;
+      return opened(request, onEvent);
+    });
     t.show();
     await waitFor(() => expect(session()?.status).toBe("running"));
-    const live = findLiveSession(t.registry.get("t1"));
-    const quiet = vi.fn();
-    void live?.whenQuiet().then(quiet);
-    await vi.advanceTimersByTimeAsync(600);
-    expect(quiet).not.toHaveBeenCalled();
-    t.emit(output);
-    await vi.advanceTimersByTimeAsync(200);
-    t.emit(output);
-    await vi.advanceTimersByTimeAsync(200);
-    expect(quiet).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(250);
-    expect(quiet).toHaveBeenCalledOnce();
+    const live = findLiveSession(t.registry.get("t1"))!;
+    const before = live.launches();
+    await act(() => live.restart({ projectId: "p1" }));
+    expect(live.launches()).toBe(before + 1);
+    act(() => old({ event: "exited", data: { sessionId: "t1", code: 0 } }));
+    expect(session()?.status).toBe("running");
+  });
+
+  it("starts no shell in a terminal that is being closed", async () => {
+    const t = setup();
+    useTerminalStore.getState().ensureSession("t1", "p1");
+    useTerminalStore.getState().markClosing("t1");
+    t.show();
+    await act(async () => vi.advanceTimersByTime(50));
+    expect(t.openPty).not.toHaveBeenCalled();
+    expect(session()?.status).toBe("closing");
+  });
+
+  it("takes no keys while it is hidden", async () => {
+    const t = setup();
+    const first = t.show();
+    await waitFor(() => expect(session()?.status).toBe("running"));
+    const runtime = t.registry.get("t1")!;
+    t.focus.mockClear();
+    first.unmount();
+    runtime.focus();
+    expect(t.focus).not.toHaveBeenCalled();
+    expect(
+      document.querySelector("[data-terminus-parking]")?.hasAttribute("inert"),
+    ).toBe(true);
+    t.show();
+    runtime.focus();
+    expect(t.focus).toHaveBeenCalled();
   });
 
   it("does not take a redraw after a new size for news", async () => {

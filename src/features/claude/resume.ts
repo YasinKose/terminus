@@ -3,8 +3,13 @@ import {
   isClaudeSessionId,
   useSessionMemory,
 } from "@/features/sessions/sessionMemory";
+import { agentTopic } from "@/features/terminal/agentTitle";
 import { findLiveSession } from "@/features/terminal/liveSession";
 import { getDefaultTerminalRuntimeRegistryIfInitialized } from "@/features/terminal/runtime";
+import {
+  useTerminalStore,
+  type TerminalSessionView,
+} from "@/features/terminal/terminalStore";
 import {
   tauriClaudeApi,
   type ClaudeApi,
@@ -33,36 +38,53 @@ export const useClaudeResume = create<ResumeState>(() => ({ tries: {} }));
 
 function setTry(sessionId: string, value: ClaudeResume | null): void {
   useClaudeResume.setState((s) => {
+    if (!value && !(sessionId in s.tries)) return s;
     const { [sessionId]: _previous, ...tries } = s.tries;
     return { tries: value ? { ...tries, [sessionId]: value } : tries };
   });
 }
 
-/** Goes on with the Claude session that ran in a terminal, at its prompt. */
-export async function resumeClaude(sessionId: string): Promise<void> {
+/**
+ * Goes on with the Claude session that ran in a terminal, at its prompt.
+ * `unasked` when the user did not press anything for it.
+ */
+export async function resumeClaude(
+  sessionId: string,
+  unasked = false,
+): Promise<void> {
   const claude = useSessionMemory.getState().entries[sessionId]?.claude;
   const live = findLiveSession(
     getDefaultTerminalRuntimeRegistryIfInitialized()?.get(sessionId),
   );
   if (!live || !isClaudeSessionId(claude)) return;
   if (useClaudeResume.getState().tries[sessionId] === "started") return;
+  const launch = live.launches();
   setTry(sessionId, "started");
   try {
-    // A shell that is still starting could take the command as an answer.
-    const result = (await live.whenQuiet())
-      ? await api.resume(sessionId, claude)
-      : "busy";
-    setTry(sessionId, result);
+    const result = await api.resume(sessionId, claude, unasked);
+    // It was about a shell that has been replaced since.
+    if (live.launches() !== launch) return;
+    const notReady = result === "busy" || result === "unfinished";
+    setTry(sessionId, unasked && notReady ? null : result);
     if (result !== "started") return;
     setTimeout(() => {
-      if (useClaudeResume.getState().tries[sessionId] === "started") {
+      if (
+        live.launches() === launch &&
+        useClaudeResume.getState().tries[sessionId] === "started"
+      ) {
         setTry(sessionId, null);
       }
     }, START_TIMEOUT_MS);
   } catch (error) {
+    if (live.launches() !== launch) return;
     setTry(sessionId, null);
     throw error;
   }
+}
+
+/** The terminal was closed or has a new shell. */
+export function forgetResume(sessionId: string): void {
+  setTry(sessionId, null);
 }
 
 /** The user does not want to go on with it. */
@@ -75,7 +97,60 @@ export function dismissResume(sessionId: string): void {
   });
 }
 
+const CLAUDE = "Claude Code";
+/** Quitting does not wait longer for the last answers. */
+export const LAST_LOOK_MS = 1000;
+let looks = 0;
+const latestLook = new Map<string, number>();
+
+export const runsClaude = (session: TerminalSessionView | undefined) =>
+  session?.foregroundProcessTitle === CLAUDE;
+
+async function track(sessionId: string): Promise<void> {
+  looks += 1;
+  const look = looks;
+  latestLook.set(sessionId, look);
+  let claude: string | null;
+  try {
+    claude = await api.sessionOf(sessionId);
+  } catch {
+    // The terminal was closed; its memory goes with it.
+    return;
+  }
+  const session = useTerminalStore.getState().sessions[sessionId];
+  // Claude may have ended or moved on while the answer was on its way.
+  if (!claude || !runsClaude(session)) return;
+  if (latestLook.get(sessionId) !== look) return;
+  useSessionMemory.getState().remember(sessionId, {
+    claude,
+    claudeTitle: agentTopic(CLAUDE, session?.oscTitle ?? null) ?? undefined,
+  });
+}
+
+/** Learns which session each running Claude has open. */
+export async function trackClaude(): Promise<void> {
+  await Promise.all(
+    Object.entries(useTerminalStore.getState().sessions)
+      .filter(([, session]) => runsClaude(session))
+      .map(([id]) => track(id)),
+  );
+}
+
+/** Keeps what is known about the terminals, just before the app ends them. */
+export async function freezeSessions(): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    trackClaude(),
+    new Promise((resolve) => {
+      timer = setTimeout(resolve, LAST_LOOK_MS);
+    }),
+  ]);
+  clearTimeout(timer);
+  await useSessionMemory.getState().freeze();
+}
+
 export function resetClaudeResumeForTests(): void {
   api = tauriClaudeApi;
+  latestLook.clear();
   useClaudeResume.setState({ tries: {} });
 }

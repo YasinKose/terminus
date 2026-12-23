@@ -33,14 +33,11 @@ export type LiveSession = {
   setFocused: (focused: boolean) => void;
   resize: (size: { cols: number; rows: number }) => void;
   write: (data: string) => Promise<void>;
-  /** True once the output has paused, as at a prompt; false if it goes on. */
-  whenQuiet: () => Promise<boolean>;
+  /** Counts the shells that were started here, to tell one from the next. */
+  launches: () => number;
 };
 
 const REDRAW_MS = 500;
-const QUIET_MS = 300;
-const MAX_QUIET_WAIT_MS = 4000;
-const QUIET_CHECK_MS = 100;
 
 const liveSessions = new WeakMap<TerminalRuntimeHandle, LiveSession>();
 
@@ -72,7 +69,9 @@ function createLiveSession(
   const store = useTerminalStore.getState();
   let size = initialSize;
   let opened = false;
-  let lastOutputAt: number | null = null;
+  let launches = 0;
+  /** The launch whose shell is known to have ended. */
+  let endedLaunch = 0;
   let resizedAt = 0;
 
   const tracker = createActivityTracker();
@@ -111,6 +110,10 @@ function createLiveSession(
   };
 
   const exited = (code: number | null) => {
+    endedLaunch = launches;
+    // Who closes it decides what is left; it is no news to the user.
+    const { status } = useTerminalStore.getState().sessions[sessionId] ?? {};
+    if (status === "closing") return;
     store.markExited(sessionId, code);
     programEnded();
     tracker.markExited();
@@ -118,6 +121,7 @@ function createLiveSession(
   };
 
   const failed = (error: Parameters<typeof store.markError>[1]) => {
+    endedLaunch = launches;
     store.markError(sessionId, error);
     tracker.markExited();
     projector.flush();
@@ -133,9 +137,8 @@ function createLiveSession(
         runtime.write(event.data.data, () => {
           outputParsed(event.data.seq, event.data.data.length);
         });
-        lastOutputAt = Date.now();
         // Programs draw their screen again for a new size, which is no news.
-        if (lastOutputAt - resizedAt > REDRAW_MS) tracker.noteOutput();
+        if (Date.now() - resizedAt > REDRAW_MS) tracker.noteOutput();
         break;
       case "foregroundProcess":
         store.setForegroundProcessTitle(sessionId, event.data.title);
@@ -157,15 +160,20 @@ function createLiveSession(
     options: LaunchOptions,
   ): Promise<void> => {
     opened = true;
-    lastOutputAt = null;
+    launches += 1;
+    const launch = launches;
     store.markStarting(sessionId);
     let state: PtySessionState;
     try {
       state = await start(
         { ...options, sessionId, cols: size.cols, rows: size.rows },
-        handleEvent,
+        (event) => {
+          // The shell before a restart has nothing to say about the new one.
+          if (launch === launches) handleEvent(event);
+        },
       );
     } catch (error) {
+      if (launch !== launches) return;
       opened = false;
       failed({
         code: "PTY_OPEN_FAILED",
@@ -179,6 +187,10 @@ function createLiveSession(
       pty.closePty(sessionId).catch(() => undefined);
       return;
     }
+    if (launch !== launches) return;
+    store.setCwd(sessionId, state.cwd);
+    // It can end before this answer arrives, which was written before that.
+    if (endedLaunch === launch) return;
     store.setForegroundProcessTitle(sessionId, state.foregroundProcessTitle);
     store.markRunning(sessionId, state.cwd);
     if (typeof state.lifecycle === "object") {
@@ -195,7 +207,9 @@ function createLiveSession(
 
   return {
     open: async (options) => {
-      if (!opened) await launch(pty.openPty, options);
+      // A terminal can come on screen while its removal is being saved.
+      const { status } = useTerminalStore.getState().sessions[sessionId] ?? {};
+      if (!opened && status !== "closing") await launch(pty.openPty, options);
     },
     restart: async (options) => {
       forgetTerminal(sessionId);
@@ -214,16 +228,6 @@ function createLiveSession(
       void pty.resizePty(sessionId, next.rows, next.cols);
     },
     write: (data) => pty.writePty(sessionId, data),
-    whenQuiet: () =>
-      new Promise((resolve) => {
-        const deadline = Date.now() + MAX_QUIET_WAIT_MS;
-        const check = () => {
-          const now = Date.now();
-          const quiet = lastOutputAt !== null && now - lastOutputAt >= QUIET_MS;
-          if (quiet || now >= deadline) resolve(quiet);
-          else setTimeout(check, QUIET_CHECK_MS);
-        };
-        check();
-      }),
+    launches: () => launches,
   };
 }

@@ -205,7 +205,8 @@ fn resolve_args(profile: &ProfileRecord) -> Result<Vec<String>, AppError> {
     Ok(args)
 }
 
-fn resolve_env(
+/// What a terminal with this profile gets on top of the environment of Terminus.
+pub fn resolve_env(
     profile: &ProfileRecord,
     login_env: &LoginEnvironment,
 ) -> Result<HashMap<String, String>, AppError> {

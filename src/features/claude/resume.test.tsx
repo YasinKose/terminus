@@ -13,6 +13,8 @@ import {
 import type { ClaudeApi, ClaudeResume } from "@/lib/tauri/claude";
 import { ClaudeSessionHost, TRACK_INTERVAL_MS } from "./ClaudeSessionHost";
 import {
+  freezeSessions,
+  LAST_LOOK_MS,
   resetClaudeResumeForTests,
   setClaudeApi,
   START_TIMEOUT_MS,
@@ -23,7 +25,7 @@ const A = "0b9d6a52-6c1e-4a53-9d0a-0f0c6f4f1a01";
 const B = "0b9d6a52-6c1e-4a53-9d0a-0f0c6f4f1a02";
 const resume = vi.fn<ClaudeApi["resume"]>();
 const sessionOf = vi.fn<ClaudeApi["sessionOf"]>();
-const whenQuiet = vi.fn<live.LiveSession["whenQuiet"]>(async () => true);
+let launches = 1;
 const memory = () => useSessionMemory.getState().entries.t1;
 const terminal = () => useTerminalStore.getState();
 const settle = (ms = 0) => act(() => vi.advanceTimersByTimeAsync(ms));
@@ -55,9 +57,9 @@ beforeEach(() => {
   });
   resume.mockReset().mockResolvedValue("started");
   sessionOf.mockReset().mockResolvedValue(A);
-  whenQuiet.mockClear();
+  launches = 1;
   vi.spyOn(live, "findLiveSession").mockReturnValue({
-    whenQuiet,
+    launches: () => launches,
   } as Partial<live.LiveSession> as live.LiveSession);
   terminal().ensureSession("t1", "p1");
 });
@@ -78,8 +80,7 @@ describe("after a restart", () => {
 
     fireEvent.click(continueButton()!);
     await settle();
-    expect(whenQuiet).toHaveBeenCalledBefore(resume);
-    expect(resume).toHaveBeenCalledExactlyOnceWith("t1", A);
+    expect(resume).toHaveBeenCalledExactlyOnceWith("t1", A, false);
     expect(continueButton()).toBeNull();
   });
 
@@ -93,7 +94,8 @@ describe("after a restart", () => {
 
   it.each<[ClaudeResume, RegExp, boolean]>([
     ["running", /open in another terminal/, true],
-    ["busy", /End the program/, true],
+    ["busy", /not ready/, true],
+    ["unfinished", /Press Enter or Ctrl\+C/, true],
     ["missing", /no longer has/, false],
   ])("explains %s", async (result, text, canRetry) => {
     resume.mockResolvedValue(result);
@@ -105,14 +107,21 @@ describe("after a restart", () => {
     expect(continueButton() !== null).toBe(canRetry);
   });
 
-  it("types nothing into a shell that is still starting", async () => {
-    whenQuiet.mockResolvedValueOnce(false);
+  it("ignores an answer about the shell before a restart", async () => {
+    let answer: (result: ClaudeResume) => void = () => undefined;
+    resume.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
     show({ claude: A });
     act(() => terminal().markRunning("t1"));
     fireEvent.click(continueButton()!);
     await settle();
-    expect(resume).not.toHaveBeenCalled();
+    expect(continueButton()).toBeNull();
+    launches += 1;
+    act(() => terminal().markStarting("t1"));
+    act(() => terminal().markRunning("t1"));
     expect(continueButton()).toBeVisible();
+    answer("busy");
+    await settle();
+    expect(screen.getByRole("status")).not.toHaveTextContent(/not ready/);
   });
 
   it("forgets a session the user dismisses", () => {
@@ -135,6 +144,33 @@ describe("an imported session", () => {
     act(() => terminal().markRunning("t1"));
     await settle();
     expect(resume).toHaveBeenCalledOnce();
+  });
+});
+
+describe("an imported session that cannot go on by itself", () => {
+  it.each<ClaudeResume>(["busy", "unfinished"])(
+    "is offered without a complaint when the shell is %s",
+    async (result) => {
+      resume.mockResolvedValue(result);
+      show({ claude: A, claudeTitle: "Refund flow", autoResume: true });
+      act(() => terminal().markRunning("t1"));
+      await settle();
+      expect(resume).toHaveBeenCalledExactlyOnceWith("t1", A, true);
+      expect(screen.getByText("Refund flow")).toBeVisible();
+      expect(continueButton()).toBeVisible();
+    },
+  );
+
+  it("does not promise it again after a crash", async () => {
+    const saveSetting = vi.fn(async () => undefined);
+    setSessionMemoryApi({ saveSetting });
+    show({ claude: A, autoResume: true });
+    act(() => terminal().markRunning("t1"));
+    await settle();
+    expect(saveSetting).toHaveBeenCalledWith("sessionMemory", {
+      t1: { claude: A },
+    });
+    expect(saveSetting).toHaveBeenCalledBefore(resume);
   });
 });
 
@@ -169,6 +205,40 @@ describe("while Claude runs", () => {
     await useSessionMemory.getState().freeze();
     act(() => terminal().markExited("t1", 0));
     expect(memory()?.claude).toBe(A);
+  });
+
+  it("looks once more before the app closes, but not for long", async () => {
+    show({});
+    act(() => {
+      terminal().markRunning("t1");
+      terminal().setForegroundProcessTitle("t1", "Claude Code");
+    });
+    await settle();
+    sessionOf.mockResolvedValue(B);
+    await freezeSessions();
+    expect(memory()?.claude).toBe(B);
+
+    useSessionMemory.getState().thaw();
+    sessionOf.mockReturnValue(new Promise(() => undefined));
+    const done = vi.fn();
+    void freezeSessions().then(done);
+    await settle(LAST_LOOK_MS);
+    expect(done).toHaveBeenCalled();
+  });
+
+  it("ignores an older answer that comes last", async () => {
+    let answer: (id: string) => void = () => undefined;
+    sessionOf.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    show({});
+    act(() => {
+      terminal().markRunning("t1");
+      terminal().setForegroundProcessTitle("t1", "Claude Code");
+    });
+    sessionOf.mockResolvedValue(B);
+    await settle(TRACK_INTERVAL_MS);
+    answer(A);
+    await settle();
+    expect(memory()?.claude).toBe(B);
   });
 
   it("ignores an answer that comes after it ended", async () => {

@@ -74,6 +74,13 @@ describe("session memory", () => {
     expect(saveSetting).toHaveBeenCalledTimes(2);
   });
 
+  it("says so when asked to save now, but never keeps the app open", async () => {
+    saveSetting.mockRejectedValue(new Error("disk full"));
+    memory().remember("a", { title: "one" });
+    await expect(memory().flush()).rejects.toThrow("disk full");
+    await expect(memory().freeze()).resolves.toBeUndefined();
+  });
+
   it("keeps what it knew when the app closes its terminals", async () => {
     memory().remember("a", { claude: CLAUDE });
     await memory().freeze();

@@ -27,7 +27,7 @@ type SessionMemoryState = {
   /** Merges `patch`; a key set to undefined is removed. */
   remember: (sessionId: string, patch: SessionMemory) => void;
   forget: (sessionId: string) => void;
-  /** Writes pending changes now. */
+  /** Writes pending changes now; they stay pending when that fails. */
   flush: () => Promise<void>;
   /** The app closes its terminals, which says nothing about them. */
   freeze: () => Promise<void>;
@@ -73,8 +73,15 @@ export const useSessionMemory = create<SessionMemoryState>((set, get) => {
   const schedule = () => {
     dirty = true;
     if (timer) clearTimeout(timer);
-    timer = setTimeout(() => void get().flush(), SAVE_AFTER_MS);
+    timer = setTimeout(() => void flushQuietly(), SAVE_AFTER_MS);
   };
+  const flushQuietly = () =>
+    get()
+      .flush()
+      .catch((error) => {
+        // Only names and resume offers are at stake; the next change retries.
+        console.warn("could not save session memory", error);
+      });
 
   return {
     entries: {},
@@ -120,15 +127,14 @@ export const useSessionMemory = create<SessionMemoryState>((set, get) => {
       try {
         await api.saveSetting(SESSION_MEMORY_KEY, get().entries);
       } catch (error) {
-        // Only names and resume offers are at stake; the next change retries.
         dirty = true;
-        console.warn("could not save session memory", error);
+        throw error;
       }
     },
 
     freeze: async () => {
       frozen = true;
-      await get().flush();
+      await flushQuietly();
     },
 
     thaw: () => {

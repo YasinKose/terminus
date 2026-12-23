@@ -122,12 +122,13 @@ export async function importClaudeSessions(
     return leaf;
   });
   try {
+    // First: without it, these would be plain terminals after a restart.
+    await memory.flush();
     await addHiddenTerminals(workspaceId, leaves);
   } catch (error) {
     for (const { id } of leaves) memory.forget(id);
     throw error;
   }
-  await memory.flush();
 }
 
 export function resetClaudeImportForTests(): void {

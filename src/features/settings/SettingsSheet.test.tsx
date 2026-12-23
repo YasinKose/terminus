@@ -92,6 +92,28 @@ describe("SettingsSheet confirmations", () => {
     expect(screen.getByRole("option", { name: "Türkçe" })).toBeInTheDocument();
   });
 
+  it("lets Claude continue without permission questions once asked for", async () => {
+    const saveSetting = vi.fn(async () => {});
+    useSettingsStore.getState().setApi({
+      saveProfile: vi.fn(async (profile) => profile),
+      deleteProfile: vi.fn(async () => {}),
+      saveSetting,
+    });
+    const user = userEvent.setup();
+    render(<SettingsSheet />);
+    await user.click(screen.getByRole("button", { name: /claude code/i }));
+    const choice = screen.getByRole("checkbox", {
+      name: /without asking for permission/i,
+    });
+    expect(choice).not.toBeChecked();
+    await user.click(choice);
+    expect(choice).toBeChecked();
+    expect(saveSetting).toHaveBeenCalledExactlyOnceWith(
+      "claude.skipPermissions",
+      true,
+    );
+  });
+
   it("switches the open settings UI to Turkish immediately", async () => {
     const api: SettingsApi = {
       saveProfile: vi.fn(async (profile) => profile),

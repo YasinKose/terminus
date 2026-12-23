@@ -9,6 +9,8 @@ export type ClaudeSession = {
   updatedAt: number;
   /** Open in some terminal right now. */
   running: boolean;
+  /** It can be ended where it is open now, to go on with it here. */
+  movable: boolean;
 };
 
 export type ClaudeSessions = {
@@ -29,6 +31,18 @@ export type ClaudeResume =
   | "unfinished"
   | "missing";
 
+/** Why a session fits what the user asked for, in Claude's words. */
+export type ClaudeMatch = { id: string; why: string | null };
+
+export type ClaudeSearch =
+  | { state: "found"; matches: ClaudeMatch[] }
+  | { state: "cancelled" }
+  | { state: "timedOut" }
+  /** There is no `claude` program to ask. */
+  | { state: "noClaude" }
+  /** What Claude said instead of an answer. */
+  | { state: "failed"; said: string };
+
 export type ClaudeApi = {
   listSessions: (projectId: string) => Promise<ClaudeSessions>;
   /** `unasked`: the user did not press anything for it right now. */
@@ -38,6 +52,20 @@ export type ClaudeApi = {
     unasked: boolean,
   ) => Promise<ClaudeResume>;
   sessionOf: (sessionId: string) => Promise<string | null>;
+  /** Ends it where it is open now; false when it goes on there. */
+  endSession: (claudeId: string) => Promise<boolean>;
+  /**
+   * Asks the user's own Claude; ends the search before. `number` is higher than
+   * that of any earlier search.
+   */
+  searchSessions: (
+    number: number,
+    projectId: string,
+    request: string,
+    among: string[],
+  ) => Promise<ClaudeSearch>;
+  /** Ends the search with this number, and those before it. */
+  cancelSearch: (number: number) => Promise<void>;
 };
 
 export const tauriClaudeApi: ClaudeApi = {
@@ -47,4 +75,14 @@ export const tauriClaudeApi: ClaudeApi = {
     invoke<ClaudeResume>("claude_resume", { sessionId, claudeId, unasked }),
   sessionOf: (sessionId) =>
     invoke<string | null>("claude_session_of", { sessionId }),
+  endSession: (claudeId) =>
+    invoke<boolean>("claude_end_session", { claudeId }),
+  searchSessions: (number, projectId, request, among) =>
+    invoke<ClaudeSearch>("claude_search_sessions", {
+      number,
+      projectId,
+      request,
+      among,
+    }),
+  cancelSearch: (number) => invoke<void>("claude_cancel_search", { number }),
 };

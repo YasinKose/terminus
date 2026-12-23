@@ -58,6 +58,9 @@ beforeEach(() => {
     resume,
     sessionOf,
     listSessions: async () => ({ available: true, sessions: [] }),
+    endSession: async () => true,
+    searchSessions: async () => ({ state: "cancelled" }),
+    cancelSearch: async () => undefined,
   });
   resume.mockReset().mockResolvedValue("started");
   sessionOf.mockReset().mockResolvedValue(A);

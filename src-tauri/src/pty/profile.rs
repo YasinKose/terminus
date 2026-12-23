@@ -264,12 +264,28 @@ fn apply_term_defaults(vars: &mut HashMap<String, String>) {
         .or_insert_with(|| "xterm-256color".to_string());
     vars.entry("COLORTERM".to_string())
         .or_insert_with(|| "truecolor".to_string());
+    // Claude Code only knows by name which terminals draw images. This is its
+    // switch for others that do; a profile can set it to 0.
+    vars.entry("CLAUDE_CODE_FORCE_TERMINAL_IMAGES".to_string())
+        .or_insert_with(|| "1".to_string());
 }
 
 #[cfg(test)]
 mod tests {
-    use super::normalize_windows_verbatim_cwd;
+    use super::{apply_term_defaults, normalize_windows_verbatim_cwd};
+    use std::collections::HashMap;
     use std::path::PathBuf;
+
+    #[test]
+    fn tells_claude_that_images_can_be_drawn_unless_the_profile_says_no() {
+        const IMAGES: &str = "CLAUDE_CODE_FORCE_TERMINAL_IMAGES";
+        let mut vars = HashMap::new();
+        apply_term_defaults(&mut vars);
+        assert_eq!(vars[IMAGES], "1");
+        vars.insert(IMAGES.into(), "0".into());
+        apply_term_defaults(&mut vars);
+        assert_eq!(vars[IMAGES], "0");
+    }
 
     #[test]
     fn removes_the_windows_verbatim_prefix_before_spawning_a_shell() {

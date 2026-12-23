@@ -4090,6 +4090,7 @@ dependencies = [
  "fontdb",
  "git2",
  "libc",
+ "memchr",
  "objc2",
  "objc2-foundation",
  "objc2-user-notifications",

@@ -97,6 +97,10 @@
         "label": "Notifications",
         "description": "Waiting terminals"
       },
+      "claude": {
+        "label": "Claude Code",
+        "description": "Continued sessions"
+      },
       "updates": {
         "label": "Updates",
         "description": "Version and checks"
@@ -764,14 +768,50 @@
       "loading": "Looking for sessions…",
       "empty": "This project has no other Claude sessions from the last 30 days.",
       "selectAll": "Select all",
-      "running": "Open in a terminal now",
+      "running": "Open in another terminal",
       "skip": "Not now",
       "submit_zero": "Bring in",
       "submit_one": "Bring in {{count}} session",
       "submit_other": "Bring in {{count}} sessions",
       "done_one": "{{count}} session is in the list. Select its eye to open it.",
       "done_other": "{{count}} sessions are in the list. Select an eye to open one.",
-      "failed": "Could not bring in the Claude sessions"
+      "failed": "Could not bring in the Claude sessions",
+      "unmovable": "Running now, cannot be moved here",
+      "kept_one": "{{count}} session could not be closed in the other terminal. Close it there, then open it from the list.",
+      "kept_other": "{{count}} sessions could not be closed in the other terminal. Close them there, then open them from the list.",
+      "move": {
+        "title_one": "This session is open in another terminal",
+        "title_other": "These {{count}} sessions are open in another terminal",
+        "description": "To bring them here, Claude is closed there. Work in progress stops; the conversation is kept.",
+        "back": "Back",
+        "confirm": "Close there and bring in"
+      }
+    },
+    "search": {
+      "label": "Search sessions",
+      "placeholder": "Search by name, folder or branch",
+      "smart": "Smart search",
+      "smartLabel": "Describe the session you are looking for",
+      "smartPlaceholder": "For example: the one about the payment error, with “timeout” in it",
+      "note": "The name, folder, branch and date of the sessions and pieces of what you wrote are sent to Claude with your own account.",
+      "ask": "Ask Claude",
+      "cancel": "Cancel",
+      "asking": "Claude is looking through the sessions…",
+      "found_zero": "Claude found no session that fits.",
+      "found_one": "{{count}} session found.",
+      "found_other": "{{count}} sessions found.",
+      "nothing": "No session matches.",
+      "timedOut": "Claude did not answer in time. Try again.",
+      "noClaude": "The claude command was not found.",
+      "failed": "Claude gave no answer. {{said}}"
+    },
+    "settings": {
+      "title": "Claude Code",
+      "description": "For the Claude sessions that Terminus continues.",
+      "skipPermissions": {
+        "label": "Continue without asking for permission",
+        "description": "When on, this option is added to every session that is continued. Claude does not ask before it runs commands or changes files. Use it only in projects you trust."
+      }
     }
   }
 }

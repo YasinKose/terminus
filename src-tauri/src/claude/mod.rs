@@ -1,18 +1,23 @@
 //! Reads which Claude Code sessions exist, so that they can be continued in a
-//! terminal. Only the id, name, folder and branch are taken from the records;
-//! nothing of a conversation leaves this module, and nothing is written.
+//! terminal. Only the id, name, folder and branch are taken from the records,
+//! and nothing is written. What the user wrote is read only by [`search`].
+
+mod digest;
+mod search;
+
+pub use search::{search, SearchError, SearchMatch, SearchRuns};
 
 use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::pty::{process_name, process_started_at};
+use crate::pty::{began_at, descends_from, process_name, process_started_at};
 
 /// Records can be hundreds of megabytes; what is needed is at both ends.
 const PART_BYTES: u64 = 64 * 1024;
@@ -34,6 +39,8 @@ pub struct ClaudeSession {
     pub updated_at: u64,
     /// Open in some terminal right now.
     pub running: bool,
+    /// It can be ended where it is open now, to go on with it here.
+    pub movable: bool,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -61,11 +68,25 @@ pub fn config_dir(env: impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
 
 /// The sessions started in `project_root` or a folder inside it, newest first.
 pub fn list_sessions(config: &Path, project_root: &Path) -> Vec<ClaudeSession> {
-    list_sessions_at(config, project_root, SystemTime::now())
+    listed(config, project_root, SystemTime::now(), own_process())
+        .into_iter()
+        .map(|(session, _)| session)
+        .collect()
 }
 
-fn list_sessions_at(config: &Path, project_root: &Path, now: SystemTime) -> Vec<ClaudeSession> {
-    let running = running_ids(config);
+fn own_process() -> i32 {
+    std::process::id() as i32
+}
+
+/// With the record of each session. The ones that are open in a terminal of
+/// `own` are left out: there is nothing to bring in.
+fn listed(
+    config: &Path,
+    project_root: &Path,
+    now: SystemTime,
+    own: i32,
+) -> Vec<(ClaudeSession, PathBuf)> {
+    let running = running_claudes(config);
     let mut records = find_records(&config.join("projects"), project_root, now);
     records.sort_by_key(|record| std::cmp::Reverse(record.modified));
     let mut seen = HashSet::new();
@@ -77,8 +98,19 @@ fn list_sessions_at(config: &Path, project_root: &Path, now: SystemTime) -> Vec<
             // The folder may be a link to somewhere else.
             let cwd = fs::canonicalize(&found.cwd).ok()?;
             let inside = cwd.is_dir() && cwd.starts_with(&root);
-            (inside && seen.insert(record.id.clone())).then(|| ClaudeSession {
-                running: running.contains(&record.id),
+            let open: Vec<_> = running
+                .iter()
+                .filter(|claude| claude.session_id == record.id)
+                .collect();
+            if !inside
+                || !seen.insert(record.id.clone())
+                || open.iter().any(|claude| claude.is_of(own))
+            {
+                return None;
+            }
+            let session = ClaudeSession {
+                running: !open.is_empty(),
+                movable: matches!(open[..], [claude] if claude.can_end),
                 id: record.id,
                 title: found.title,
                 cwd: found.cwd,
@@ -87,14 +119,55 @@ fn list_sessions_at(config: &Path, project_root: &Path, now: SystemTime) -> Vec<
                     .modified
                     .duration_since(UNIX_EPOCH)
                     .map_or(0, |age| age.as_millis() as u64),
-            })
+            };
+            Some((session, record.path))
         })
         .take(MAX_SESSIONS)
         .collect()
 }
 
 pub fn is_running(config: &Path, session_id: &str) -> bool {
-    canonical_id(session_id).is_some_and(|id| running_ids(config).contains(&id))
+    canonical_id(session_id).is_some_and(|id| {
+        running_claudes(config)
+            .iter()
+            .any(|claude| claude.session_id == id)
+    })
+}
+
+/// Asks the Claude that has a session open to quit, as closing its terminal
+/// would. False when it goes on, it is never forced, or when it is not certain
+/// which program to ask.
+pub fn end_session(config: &Path, session_id: &str, patience: Duration) -> bool {
+    end_session_outside(config, session_id, patience, own_process())
+}
+
+fn end_session_outside(config: &Path, session_id: &str, patience: Duration, own: i32) -> bool {
+    let Some(id) = canonical_id(session_id) else {
+        return false;
+    };
+    let open: Vec<_> = running_claudes(config)
+        .into_iter()
+        .filter(|claude| claude.session_id == id)
+        .collect();
+    let claude = match &open[..] {
+        [] => return true,
+        [claude] if claude.can_end && !claude.is_of(own) => claude,
+        _ => return false,
+    };
+    if !claude.ask_to_quit() {
+        return false;
+    }
+    let deadline = Instant::now() + patience;
+    loop {
+        if claude.is_gone() {
+            // Somebody can have opened it again.
+            return !is_running(config, &id);
+        }
+        if Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }
 
 /// What to type into a shell in `current_dir` to go on with a session, or None
@@ -103,6 +176,7 @@ pub fn resume_command(
     config: &Path,
     session_id: &str,
     current_dir: Option<&Path>,
+    skip_permissions: bool,
 ) -> Option<String> {
     let id = canonical_id(session_id)?;
     let mut records: Vec<Record> = entries(&config.join("projects"))
@@ -131,7 +205,10 @@ pub fn resume_command(
     // More than one folder can have a record of it, such as after a copy.
     let here = folders.iter().find(|cwd| is_here(cwd));
     let cwd = here.or(folders.first())?;
-    let resume = format!("claude --resume {id}");
+    let mut resume = format!("claude --resume {id}");
+    if skip_permissions {
+        resume.push_str(" --dangerously-skip-permissions");
+    }
     // Claude finds a session only from the folder it was started in.
     Some(if here.is_some() {
         resume
@@ -160,7 +237,8 @@ fn shell_quoted(text: &str) -> String {
 /// The session that the Claude process `process_id` has open.
 pub fn session_of_process(config: &Path, process_id: i32) -> Option<String> {
     let path = config.join("sessions").join(format!("{process_id}.json"));
-    read_running_file(&path).filter(|_| is_claude_process(process_id, &path))
+    let entry = read_running_file(&path)?;
+    is_claude_process(process_id, &path).then_some(entry.session_id)
 }
 
 struct Record {
@@ -316,7 +394,51 @@ fn canonical_id(id: &str) -> Option<String> {
     (parsed == id.to_ascii_lowercase()).then_some(parsed)
 }
 
-fn running_ids(config: &Path) -> HashSet<String> {
+struct RunningClaude {
+    process_id: i32,
+    session_id: String,
+    /// When it began. Only with this the number still means the same program.
+    started: Option<SystemTime>,
+    can_end: bool,
+}
+
+impl RunningClaude {
+    fn is_of(&self, own: i32) -> bool {
+        descends_from(self.process_id, own)
+    }
+
+    /// False when it is gone, or when it is somebody else's.
+    #[cfg(unix)]
+    fn ask_to_quit(&self) -> bool {
+        self.started.is_some()
+            && process_started_at(self.process_id) == self.started
+            // SAFETY: kill() only takes numbers. This one belongs to a Claude;
+            // 0 and below, which mean groups, never get here.
+            && unsafe { libc::kill(self.process_id, libc::SIGTERM) } == 0
+    }
+
+    #[cfg(not(unix))]
+    fn ask_to_quit(&self) -> bool {
+        false
+    }
+
+    /// Not only out of sight: a program that cannot be looked at still runs.
+    #[cfg(unix)]
+    fn is_gone(&self) -> bool {
+        // SAFETY: as above; signal 0 only asks whether the process exists.
+        let exists = unsafe { libc::kill(self.process_id, 0) } == 0
+            || std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH);
+        let started = process_started_at(self.process_id);
+        !exists || (started.is_some() && started != self.started)
+    }
+
+    #[cfg(not(unix))]
+    fn is_gone(&self) -> bool {
+        false
+    }
+}
+
+fn running_claudes(config: &Path) -> Vec<RunningClaude> {
     entries(&config.join("sessions"))
         .filter_map(|file| {
             let path = file.path();
@@ -325,25 +447,51 @@ fn running_ids(config: &Path) -> HashSet<String> {
                 return None;
             }
             let process_id = path.file_stem()?.to_str()?.parse().ok()?;
-            is_claude_process(process_id, &path)
-                .then(|| read_running_file(&path))
-                .flatten()
+            if !is_claude_process(process_id, &path) {
+                return None;
+            }
+            let entry = read_running_file(&path)?;
+            let certain = |start: String| began_at(process_id, &start);
+            Some(RunningClaude {
+                process_id,
+                session_id: entry.session_id,
+                started: process_started_at(process_id),
+                can_end: entry.in_terminal && entry.started.is_some_and(certain),
+            })
         })
         .collect()
 }
 
-fn read_running_file(path: &Path) -> Option<String> {
+/// What a running Claude writes about itself.
+struct RunningFile {
+    session_id: String,
+    /// A user has it open. Claude itself looks after the ones in the background.
+    in_terminal: bool,
+    /// When its process began.
+    started: Option<String>,
+}
+
+fn read_running_file(path: &Path) -> Option<RunningFile> {
     if !fs::symlink_metadata(path).ok()?.is_file() {
         return None;
     }
-    let mut bytes = Vec::new();
-    File::open(path)
-        .ok()?
-        .take(PART_BYTES)
-        .read_to_end(&mut bytes)
-        .ok()?;
-    let entry: Value = serde_json::from_slice(&bytes).ok()?;
-    canonical_id(entry.get("sessionId")?.as_str()?)
+    let read = || {
+        let mut bytes = Vec::new();
+        let mut part = File::open(path).ok()?.take(PART_BYTES);
+        part.read_to_end(&mut bytes).ok()?;
+        serde_json::from_slice::<Value>(&bytes).ok()
+    };
+    // Claude writes it again and again; it can be half done just now.
+    let entry = read().or_else(|| {
+        std::thread::sleep(Duration::from_millis(30));
+        read()
+    })?;
+    let text = |key: &str| entry.get(key).and_then(Value::as_str);
+    Some(RunningFile {
+        session_id: canonical_id(text("sessionId")?)?,
+        in_terminal: text("kind") == Some("interactive"),
+        started: text("procStart").map(str::to_owned),
+    })
 }
 
 /// Whether `process_id` is the Claude that wrote `file`. The file of a session
@@ -506,7 +654,7 @@ mod tests {
         let setup = setup();
         setup.record(&setup.root, A, &[]);
         let later = SystemTime::now() + MAX_AGE + Duration::from_secs(60);
-        assert!(list_sessions_at(&setup.config, &setup.root, later).is_empty());
+        assert!(listed(&setup.config, &setup.root, later, 0).is_empty());
     }
 
     #[cfg(unix)]
@@ -527,7 +675,7 @@ mod tests {
     fn resumes_from_the_folder_the_session_was_started_in() {
         let setup = setup();
         setup.record(&setup.root, A, &[]);
-        let command = |id: &str, dir: Option<&Path>| resume_command(&setup.config, id, dir);
+        let command = |id: &str, dir: Option<&Path>| resume_command(&setup.config, id, dir, false);
         assert_eq!(
             command(A, Some(&setup.root)),
             Some(format!("claude --resume {A}"))
@@ -543,6 +691,172 @@ mod tests {
         assert_eq!(command("x; rm -rf ~", None), None);
         fs::remove_dir_all(&setup.root).unwrap();
         assert_eq!(command(A, None), None);
+    }
+
+    #[test]
+    fn asks_for_no_permissions_only_when_told_so() {
+        let setup = setup();
+        setup.record(&setup.root, A, &[]);
+        assert_eq!(
+            resume_command(&setup.config, A, Some(&setup.root), true),
+            Some(format!(
+                "claude --resume {A} --dangerously-skip-permissions"
+            ))
+        );
+    }
+
+    /// Not a test by itself: `running_claude` starts it under another name.
+    #[cfg(unix)]
+    #[test]
+    fn stands_for_claude() {
+        if std::env::var_os("TERMINUS_STANDS_FOR_CLAUDE").is_some() {
+            std::thread::sleep(Duration::from_secs(30));
+        }
+    }
+
+    /// A program called "claude" that has session A open. macOS ends copies of
+    /// its own programs, so it is a copy of this one.
+    #[cfg(unix)]
+    fn running_claude(setup: &Setup, kind: &str, ignores_the_end: bool) -> std::process::Child {
+        use std::os::unix::process::CommandExt;
+        let program = setup.config.join("claude");
+        if !program.exists() {
+            fs::copy(std::env::current_exe().unwrap(), &program).unwrap();
+        }
+        let mut command = std::process::Command::new(&program);
+        command
+            .args(["--exact", "claude::tests::stands_for_claude"])
+            .env("TERMINUS_STANDS_FOR_CLAUDE", "1")
+            .stdout(std::process::Stdio::null());
+        if ignores_the_end {
+            // SAFETY: signal() may be called between fork and exec.
+            unsafe {
+                command.pre_exec(|| {
+                    libc::signal(libc::SIGTERM, libc::SIG_IGN);
+                    Ok(())
+                });
+            }
+        }
+        let child = command.spawn().unwrap();
+        let started = Instant::now();
+        while process_name(child.id() as i32).as_deref() != Some("claude") {
+            assert!(started.elapsed() < Duration::from_secs(20));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        write_running_file(setup, child.id(), kind, &start_of(child.id()));
+        child
+    }
+
+    #[cfg(unix)]
+    fn write_running_file(setup: &Setup, process_id: u32, kind: &str, started: &str) {
+        fs::write(
+            setup.config.join(format!("sessions/{process_id}.json")),
+            json!({"sessionId": A, "kind": kind, "procStart": started}).to_string(),
+        )
+        .unwrap();
+    }
+
+    /// As Claude Code notes it.
+    #[cfg(unix)]
+    fn start_of(process_id: u32) -> String {
+        let output = std::process::Command::new("ps")
+            .args(["-o", "lstart=", "-p", &process_id.to_string()])
+            .envs([("TZ", "UTC"), ("LC_ALL", "C")])
+            .output()
+            .unwrap();
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    }
+
+    /// As another program would see what this test started.
+    #[cfg(unix)]
+    fn seen_from_outside(setup: &Setup) -> ClaudeSession {
+        let mut found = listed(&setup.config, &setup.root, SystemTime::now(), 0);
+        assert_eq!(found.len(), 1);
+        found.remove(0).0
+    }
+
+    #[cfg(unix)]
+    fn end_from_outside(setup: &Setup, patience: Duration) -> bool {
+        end_session_outside(&setup.config, A, patience, 0)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn ends_a_session_that_is_open_in_a_terminal() {
+        use std::os::unix::process::ExitStatusExt;
+        let setup = setup();
+        setup.record(&setup.root, A, &[]);
+        let mut child = running_claude(&setup, "interactive", false);
+        let session = seen_from_outside(&setup);
+        assert!(session.running && session.movable);
+        // Collects it, as the shell of a terminal does.
+        let shell = std::thread::spawn(move || child.wait().unwrap());
+        assert!(end_from_outside(&setup, Duration::from_secs(5)));
+        assert_eq!(shell.join().unwrap().signal(), Some(libc::SIGTERM));
+        assert!(!is_running(&setup.config, A));
+        // Nobody has it open, so nothing is in the way.
+        assert!(end_from_outside(&setup, Duration::ZERO));
+        assert!(!end_session(&setup.config, "x", Duration::ZERO));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn says_when_a_session_could_not_be_ended() {
+        let setup = setup();
+        let mut child = running_claude(&setup, "interactive", true);
+        assert!(!end_from_outside(&setup, Duration::from_millis(200)));
+        assert!(child.try_wait().unwrap().is_none());
+        child.kill().unwrap();
+        child.wait().unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn leaves_sessions_alone_that_it_should_not_end() {
+        let setup = setup();
+        setup.record(&setup.root, A, &[]);
+        let mut child = running_claude(&setup, "interactive", false);
+        // This program started it, as it does with those in its terminals.
+        assert!(list_sessions(&setup.config, &setup.root).is_empty());
+        assert!(!end_session(&setup.config, A, Duration::ZERO));
+
+        let refused = |why: &str| {
+            let session = seen_from_outside(&setup);
+            assert!(session.running && !session.movable, "{why}");
+            assert!(!end_from_outside(&setup, Duration::ZERO), "{why}");
+        };
+        let started = start_of(child.id());
+        write_running_file(&setup, child.id(), "bg", &started);
+        refused("Claude runs it in the background");
+        for other in ["Tue Dec 22 06:00:08 2026", ""] {
+            write_running_file(&setup, child.id(), "interactive", other);
+            refused("the program may be a later one with the same number");
+        }
+        write_running_file(&setup, child.id(), "interactive", &started);
+        let mut second = running_claude(&setup, "interactive", false);
+        refused("it is open twice");
+        std::thread::sleep(Duration::from_millis(100));
+        for child in [&mut child, &mut second] {
+            assert!(child.try_wait().unwrap().is_none());
+            child.kill().unwrap();
+            child.wait().unwrap();
+        }
+    }
+
+    #[test]
+    fn waits_for_a_file_that_is_being_written() {
+        let setup = setup();
+        let file = setup.config.join("sessions/1.json");
+        fs::write(&file, "").unwrap();
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                std::thread::sleep(Duration::from_millis(10));
+                fs::write(&file, json!({"sessionId": A}).to_string()).unwrap();
+            });
+            assert_eq!(read_running_file(&file).unwrap().session_id, A);
+        });
+        fs::write(&file, "{").unwrap();
+        assert!(read_running_file(&file).is_none());
     }
 
     #[cfg(unix)]
@@ -569,31 +883,16 @@ mod tests {
             assert_eq!(session_of_process(&setup.config, process_id), None);
         }
         assert!(!is_running(&setup.config, A));
-        assert_eq!(
-            read_running_file(&sessions.join(format!("{own}.json"))).as_deref(),
-            Some(A)
-        );
+        let entry = read_running_file(&sessions.join(format!("{own}.json"))).unwrap();
+        assert_eq!((entry.session_id.as_str(), entry.in_terminal), (A, false));
     }
 
     #[cfg(unix)]
     #[test]
     fn finds_the_session_of_a_running_claude() {
         let setup = setup();
-        let program = setup.config.join("claude");
-        fs::copy("/bin/sleep", &program).unwrap();
-        let Ok(mut child) = std::process::Command::new(&program).arg("20").spawn() else {
-            return;
-        };
+        let mut child = running_claude(&setup, "interactive", false);
         let process_id = child.id() as i32;
-        fs::write(
-            setup.config.join(format!("sessions/{process_id}.json")),
-            json!({"sessionId": A}).to_string(),
-        )
-        .unwrap();
-        let name = (0..50).find_map(|_| {
-            std::thread::sleep(Duration::from_millis(20));
-            process_name(process_id).filter(|name| name == "claude")
-        });
         let found = session_of_process(&setup.config, process_id);
         let running = is_running(&setup.config, A);
         File::options()
@@ -604,7 +903,6 @@ mod tests {
         let reused = is_running(&setup.config, A);
         child.kill().unwrap();
         child.wait().unwrap();
-        assert_eq!(name.as_deref(), Some("claude"));
         assert_eq!(found.as_deref(), Some(A));
         assert!(running);
         assert!(!reused, "a later program with the same number");
@@ -634,7 +932,7 @@ mod tests {
             .open(old)
             .and_then(|file| file.set_modified(earlier))
             .unwrap();
-        let command = |dir: &Path| resume_command(&setup.config, A, Some(dir)).unwrap();
+        let command = |dir: &Path| resume_command(&setup.config, A, Some(dir), false).unwrap();
         assert_eq!(command(&setup.root), format!("claude --resume {A}"));
         assert_eq!(command(&api), format!("claude --resume {A}"));
         let folder = shell_quoted(&api.to_string_lossy());

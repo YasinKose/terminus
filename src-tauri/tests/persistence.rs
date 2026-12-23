@@ -223,6 +223,7 @@ fn repository_roundtrip_bootstrap_and_settings() {
         is_default: true,
     };
     repo.save_profile(&profile).expect("profile");
+    assert_eq!(repo.setting("appearance.theme").unwrap(), None);
     repo.save_setting("appearance.theme", &SettingValue::String("dark".into()))
         .expect("setting");
 

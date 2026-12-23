@@ -37,6 +37,7 @@ const AUTOMATIC_UPDATE_CHECK_KEY = "updates.automaticCheck";
 const NOTIFICATION_MODE_KEY = "notifications.mode";
 const NOTIFY_BLOCKED_KEY = "notifications.blocked";
 const NOTIFY_FINISHED_KEY = "notifications.finished";
+const CLAUDE_SKIP_PERMISSIONS_KEY = "claude.skipPermissions";
 
 /** `unfocused`: only about panes the user is not working in. */
 export const NOTIFICATION_MODES = ["unfocused", "always", "off"] as const;
@@ -53,6 +54,7 @@ export interface SettingsStoreState {
     | "confirmations"
     | "appearance"
     | "notifications"
+    | "claude"
     | "updates";
   zenMode: boolean;
   confirmTerminalClose: boolean;
@@ -61,6 +63,8 @@ export interface SettingsStoreState {
   notificationMode: NotificationMode;
   notifyBlocked: boolean;
   notifyFinished: boolean;
+  /** Claude sessions go on without asking before they do something. */
+  claudeSkipPermissions: boolean;
   language: SupportedLanguage;
   setApi: (api: SettingsApi) => void;
   setShortcutRecording: (recording: boolean) => void;
@@ -75,6 +79,7 @@ export interface SettingsStoreState {
   setNotificationMode: (mode: NotificationMode) => Promise<void>;
   setNotifyBlocked: (notify: boolean) => Promise<void>;
   setNotifyFinished: (notify: boolean) => Promise<void>;
+  setClaudeSkipPermissions: (skip: boolean) => Promise<void>;
   setLanguage: (language: SupportedLanguage) => Promise<void>;
   setShortcut: (
     id: ShortcutCommandId,
@@ -101,6 +106,7 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
   notificationMode: "unfocused",
   notifyBlocked: true,
   notifyFinished: true,
+  claudeSkipPermissions: false,
   language: detectSystemLanguage(),
 
   setApi: (next) => {
@@ -148,6 +154,7 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
         ) ?? "unfocused",
       notifyBlocked: settings[NOTIFY_BLOCKED_KEY] !== false,
       notifyFinished: settings[NOTIFY_FINISHED_KEY] !== false,
+      claudeSkipPermissions: settings[CLAUDE_SKIP_PERMISSIONS_KEY] === true,
       language,
     });
   },
@@ -179,6 +186,10 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
   setNotifyFinished: async (notify) => {
     await api.saveSetting(NOTIFY_FINISHED_KEY, notify);
     set({ notifyFinished: notify });
+  },
+  setClaudeSkipPermissions: async (skip) => {
+    await api.saveSetting(CLAUDE_SKIP_PERMISSIONS_KEY, skip);
+    set({ claudeSkipPermissions: skip });
   },
   setLanguage: async (language) => {
     await api.saveSetting(LANGUAGE_KEY, language);

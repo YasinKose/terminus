@@ -97,6 +97,10 @@
         "label": "Bildirimler",
         "description": "Bekleyen terminaller"
       },
+      "claude": {
+        "label": "Claude Code",
+        "description": "Devam ettirilen oturumlar"
+      },
       "updates": {
         "label": "Güncellemeler",
         "description": "Sürüm ve kontrol"
@@ -763,14 +767,50 @@
       "loading": "Oturumlar aranıyor…",
       "empty": "Bu projede son 30 günden başka Claude oturumu yok.",
       "selectAll": "Hepsini seç",
-      "running": "Şu an bir terminalde açık",
+      "running": "Başka bir terminalde açık",
       "skip": "Şimdi değil",
       "submit_zero": "Getir",
       "submit_one": "{{count}} oturumu getir",
       "submit_other": "{{count}} oturumu getir",
       "done_one": "{{count}} oturum listeye eklendi. Açmak için yanındaki göze basın.",
       "done_other": "{{count}} oturum listeye eklendi. Açmak için yanındaki göze basın.",
-      "failed": "Claude oturumları getirilemedi"
+      "failed": "Claude oturumları getirilemedi",
+      "unmovable": "Şu an çalışıyor, buraya alınamaz",
+      "kept_one": "{{count}} oturum diğer terminalde kapatılamadı. Orada kapatın, sonra listeden açın.",
+      "kept_other": "{{count}} oturum diğer terminalde kapatılamadı. Orada kapatın, sonra listeden açın.",
+      "move": {
+        "title_one": "Bu oturum başka bir terminalde açık",
+        "title_other": "Bu {{count}} oturum başka bir terminalde açık",
+        "description": "Buraya almak için Claude orada kapatılır. Süren iş yarıda kesilir, konuşma kaybolmaz.",
+        "back": "Geri",
+        "confirm": "Orada kapat ve getir"
+      }
+    },
+    "search": {
+      "label": "Oturum ara",
+      "placeholder": "Ad, klasör veya dal ara",
+      "smart": "Akıllı arama",
+      "smartLabel": "Aradığınız oturumu anlatın",
+      "smartPlaceholder": "Örneğin: içinde “timeout” geçen, ödeme hatasıyla uğraştığımız oturum",
+      "note": "Oturumların adı, klasörü, dalı ve tarihi ile yazdıklarınızdan parçalar, kendi Claude hesabınızla Claude'a gönderilir.",
+      "ask": "Claude'a sor",
+      "cancel": "Vazgeç",
+      "asking": "Claude oturumlara bakıyor…",
+      "found_zero": "Claude uygun oturum bulamadı.",
+      "found_one": "{{count}} oturum bulundu.",
+      "found_other": "{{count}} oturum bulundu.",
+      "nothing": "Eşleşen oturum yok.",
+      "timedOut": "Claude zamanında yanıt vermedi. Yeniden deneyin.",
+      "noClaude": "claude komutu bulunamadı.",
+      "failed": "Claude yanıt vermedi. {{said}}"
+    },
+    "settings": {
+      "title": "Claude Code",
+      "description": "Terminus'un devam ettirdiği Claude oturumları için.",
+      "skipPermissions": {
+        "label": "İzin sormadan devam et",
+        "description": "Açıkken bu seçenek devam ettirilen her oturuma eklenir. Claude, komut çalıştırmadan veya dosya değiştirmeden önce size sormaz. Yalnızca güvendiğiniz projelerde kullanın."
+      }
     }
   }
 }

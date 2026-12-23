@@ -1,15 +1,23 @@
-use std::path::Path;
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde::Serialize;
 use tauri::{AppHandle, State};
 
 use crate::claude::{
-    config_dir, is_running, list_sessions, resume_command, session_of_process, ClaudeSessions,
+    config_dir, end_session, is_running, list_sessions, resume_command, search, session_of_process,
+    ClaudeSessions, SearchError, SearchMatch,
 };
 use crate::pty::{resolve_env, CommandRun, PromptState, PtySession};
 use crate::state::SharedAppState;
 use crate::AppError;
+
+/// The setting that adds `--dangerously-skip-permissions`.
+const SKIP_PERMISSIONS: &str = "claude.skipPermissions";
+/// What Claude needs to save its work and quit.
+const END_PATIENCE: Duration = Duration::from_secs(5);
 
 /// The Claude Code sessions of a project, by id, name, folder and branch only.
 #[tauri::command]
@@ -35,16 +43,8 @@ fn list_project_sessions(
     state: &SharedAppState,
     project_id: &str,
 ) -> Result<ClaudeSessions, AppError> {
-    let project = state
-        .with_repository(app, |repo| repo.get_project(project_id))?
-        .ok_or_else(|| AppError::Message(format!("project not found: {project_id}")))?;
-    let profile = state.with_repository(app, |repo| repo.resolve_profile_or_default(None))?;
-    let env = match profile {
-        Some(profile) => resolve_env(&profile, state.login_environment())?,
-        None => state.login_environment().as_map().clone(),
-    };
-    let env = |key: &str| env.get(key).cloned().or_else(|| std::env::var(key).ok());
-    let Some(config) = config_dir(env) else {
+    let root = project_root(app, state, project_id)?;
+    let Some(config) = config_dir(from(&default_env(app, state)?)) else {
         return Ok(ClaudeSessions {
             available: false,
             sessions: Vec::new(),
@@ -52,8 +52,106 @@ fn list_project_sessions(
     };
     Ok(ClaudeSessions {
         available: true,
-        sessions: list_sessions(&config, Path::new(&project.canonical_path)),
+        sessions: list_sessions(&config, &root),
     })
+}
+
+fn project_root(
+    app: &AppHandle,
+    state: &SharedAppState,
+    project_id: &str,
+) -> Result<PathBuf, AppError> {
+    let project = state
+        .with_repository(app, |repo| repo.get_project(project_id))?
+        .ok_or_else(|| AppError::Message(format!("project not found: {project_id}")))?;
+    Ok(PathBuf::from(project.canonical_path))
+}
+
+/// What a new terminal with the default profile gets.
+fn default_env(
+    app: &AppHandle,
+    state: &SharedAppState,
+) -> Result<HashMap<String, String>, AppError> {
+    let profile = state.with_repository(app, |repo| repo.resolve_profile_or_default(None))?;
+    match profile {
+        Some(profile) => resolve_env(&profile, state.login_environment()),
+        None => Ok(state.login_environment().as_map().clone()),
+    }
+}
+
+fn from(env: &HashMap<String, String>) -> impl Fn(&str) -> Option<String> + '_ {
+    |key| env.get(key).cloned().or_else(|| std::env::var(key).ok())
+}
+
+/// Ends a session where it is open now, so that it can go on in Terminus.
+/// False when it goes on there.
+#[tauri::command]
+pub async fn claude_end_session(
+    app: AppHandle,
+    state: State<'_, SharedAppState>,
+    claude_id: String,
+) -> Result<bool, AppError> {
+    let state = Arc::clone(state.inner());
+    blocking(move || {
+        let config = config_dir(from(&default_env(&app, &state)?));
+        Ok(config.is_some_and(|config| end_session(&config, &claude_id, END_PATIENCE)))
+    })
+    .await
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase", tag = "state")]
+pub enum ClaudeSearch {
+    Found {
+        matches: Vec<SearchMatch>,
+    },
+    Cancelled,
+    TimedOut,
+    /// There is no `claude` program to ask.
+    NoClaude,
+    /// What Claude said instead of an answer.
+    Failed {
+        said: String,
+    },
+}
+
+/// Asks the user's own Claude which of the sessions `among` fit `request`.
+/// Sends their names, folders, branches and dates, and pieces of what the user
+/// wrote in them. `number` is higher than that of any search before.
+#[tauri::command]
+pub async fn claude_search_sessions(
+    app: AppHandle,
+    state: State<'_, SharedAppState>,
+    number: u64,
+    project_id: String,
+    request: String,
+    among: HashSet<String>,
+) -> Result<ClaudeSearch, AppError> {
+    let state = Arc::clone(state.inner());
+    let run = state.claude_search().begin(number);
+    blocking(move || {
+        let root = project_root(&app, &state, &project_id)?;
+        let mut env = default_env(&app, &state)?;
+        if let (false, Ok(path)) = (env.contains_key("PATH"), std::env::var("PATH")) {
+            env.insert("PATH".into(), path);
+        }
+        let Some(config) = config_dir(from(&env)) else {
+            return Ok(ClaudeSearch::NoClaude);
+        };
+        Ok(match search(&run, &config, &root, &among, &request, &env) {
+            Ok(matches) => ClaudeSearch::Found { matches },
+            Err(SearchError::Cancelled) => ClaudeSearch::Cancelled,
+            Err(SearchError::TimedOut) => ClaudeSearch::TimedOut,
+            Err(SearchError::NoClaude) => ClaudeSearch::NoClaude,
+            Err(SearchError::Failed(said)) => ClaudeSearch::Failed { said },
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub fn claude_cancel_search(state: State<'_, SharedAppState>, number: u64) {
+    state.claude_search().cancel(number);
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -74,16 +172,30 @@ pub enum ClaudeResume {
 /// `unasked`: the user only opened the terminal.
 #[tauri::command]
 pub async fn claude_resume(
+    app: AppHandle,
     state: State<'_, SharedAppState>,
     session_id: String,
     claude_id: String,
     unasked: bool,
 ) -> Result<ClaudeResume, AppError> {
+    let state = Arc::clone(state.inner());
     let session = state.sessions().get_session(&session_id)?;
-    blocking(move || resume(&session, &claude_id, unasked)).await
+    blocking(move || {
+        resume(&session, &claude_id, unasked, || {
+            let setting = state.with_repository(&app, |repo| repo.setting(SKIP_PERMISSIONS))?;
+            // Only when the user turned it on: Claude asks less with it.
+            Ok(setting == Some(true.into()))
+        })
+    })
+    .await
 }
 
-fn resume(session: &PtySession, claude_id: &str, unasked: bool) -> Result<ClaudeResume, AppError> {
+fn resume(
+    session: &PtySession,
+    claude_id: &str,
+    unasked: bool,
+    skips_permissions: impl FnOnce() -> Result<bool, AppError>,
+) -> Result<ClaudeResume, AppError> {
     let Some(config) = config_dir(|key| session.env(key)) else {
         return Ok(ClaudeResume::Missing);
     };
@@ -97,7 +209,11 @@ fn resume(session: &PtySession, claude_id: &str, unasked: bool) -> Result<Claude
         PromptState::Unfinished => return Ok(ClaudeResume::Unfinished),
     };
     let current_dir = session.current_dir();
-    let Some(command) = resume_command(&config, claude_id, current_dir.as_deref()) else {
+    // Waiting takes long enough to change the setting.
+    let skip_permissions = skips_permissions()?;
+    let Some(command) =
+        resume_command(&config, claude_id, current_dir.as_deref(), skip_permissions)
+    else {
         return Ok(ClaudeResume::Missing);
     };
     // Each wait is long enough to open it in another terminal. Asked before a

@@ -18,7 +18,8 @@ pub mod tmux;
 pub use app_error::{AppError, ErrorPayload};
 
 use serde::Serialize;
-use state::managed_state;
+use state::{managed_state, SharedAppState};
+use tauri::Manager;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -108,14 +109,23 @@ pub fn run() {
             commands::claude_list_sessions,
             commands::claude_resume,
             commands::claude_session_of,
+            commands::claude_end_session,
+            commands::claude_search_sessions,
+            commands::claude_cancel_search,
             commands::open_web_url,
             commands::notify_terminal,
             commands::update_check,
             commands::update_download,
             commands::update_install,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Terminus");
+        .build(tauri::generate_context!())
+        .expect("error while running Terminus")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                // It would go on by itself, for an answer nobody reads.
+                app.state::<SharedAppState>().claude_search().cancel_all();
+            }
+        });
 }
 
 #[cfg(test)]

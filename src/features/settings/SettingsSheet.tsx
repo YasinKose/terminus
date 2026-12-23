@@ -6,6 +6,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { AppearanceSettings } from "@/features/appearance/AppearanceSettings";
+import { ClaudeSettings } from "@/features/claude/ClaudeSettings";
 import { NotificationSettings } from "@/features/notifications/NotificationSettings";
 import { ProfileSettings } from "@/features/profiles/ProfileSettings";
 import { UpdateSettings } from "@/features/updates/UpdateSettings";
@@ -14,6 +15,7 @@ import { ShortcutSettings } from "./ShortcutSettings";
 import { useSettingsStore } from "./settingsStore";
 import {
   Bell,
+  Bot,
   Download,
   Keyboard,
   Palette,
@@ -53,6 +55,12 @@ const SETTINGS_TABS = [
     labelKey: "settings.tabs.notifications.label",
     descriptionKey: "settings.tabs.notifications.description",
     icon: Bell,
+  },
+  {
+    id: "claude",
+    labelKey: "settings.tabs.claude.label",
+    descriptionKey: "settings.tabs.claude.description",
+    icon: Bot,
   },
   {
     id: "updates",
@@ -127,6 +135,7 @@ export function SettingsSheet() {
             {tab === "confirmations" && <ConfirmationSettings />}
             {tab === "appearance" && <AppearanceSettings />}
             {tab === "notifications" && <NotificationSettings />}
+            {tab === "claude" && <ClaudeSettings />}
             {tab === "updates" && <UpdateSettings />}
           </div>
         </div>

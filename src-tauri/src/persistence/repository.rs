@@ -426,6 +426,12 @@ impl Repository {
         })
     }
 
+    /// None when it was never changed.
+    pub fn setting(&self, key: &str) -> Result<Option<serde_json::Value>, AppError> {
+        self.db
+            .with_conn(|conn| load_settings(conn).map(|mut settings| settings.remove(key)))
+    }
+
     pub fn save_setting(&self, key: &str, value: &SettingValue) -> Result<(), AppError> {
         let value_json = value
             .to_json_string()

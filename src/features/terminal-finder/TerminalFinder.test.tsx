@@ -520,6 +520,10 @@ describe("the name of some work", () => {
     expect(cancelSearch).toHaveBeenCalledTimes(1);
     expect(screen.queryByText(/nothing was sent/)).toBeNull();
     expect(screen.getByText(/You stopped the question/)).toBeVisible();
+    type("ABC-123? ");
+    expect(await screen.findByText(/You stopped the question/)).toBeVisible();
+    press("ArrowDown");
+    press("ArrowDown");
     await waitFor(() => expect(ui().previewed).toBe("c"));
     await act(async () => answer(found([["a", null]])));
     expect(openTerminal).not.toHaveBeenCalled();

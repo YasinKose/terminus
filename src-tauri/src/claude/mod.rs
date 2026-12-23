@@ -197,7 +197,10 @@ fn end_session_outside(config: &Path, session_id: &str, patience: Duration, own:
         [claude] if claude.can_end && !claude.is_of(own) => claude,
         _ => return false,
     };
-    if !claude.ask_to_quit() {
+    // The user can have gone to another conversation there meanwhile.
+    let file = running_file(config, claude.process_id);
+    let is_same = read_running_file(&file).is_some_and(|now| now.session_id == id);
+    if !is_same || !claude.ask_to_quit() {
         return false;
     }
     let deadline = Instant::now() + patience;
@@ -306,7 +309,7 @@ pub enum ClaudeState {
 
 /// What the Claude process `process_id` has open.
 pub fn session_of_process(config: &Path, process_id: i32) -> Option<ClaudeNow> {
-    let path = config.join("sessions").join(format!("{process_id}.json"));
+    let path = running_file(config, process_id);
     let entry = read_running_file(&path)?;
     is_claude_process(process_id, &path).then_some(ClaudeNow {
         id: entry.session_id,
@@ -476,6 +479,7 @@ struct RunningClaude {
     process_id: i32,
     session_id: String,
     /// When it began. Only with this the number still means the same program.
+    #[cfg_attr(not(unix), allow(dead_code))]
     started: Option<SystemTime>,
     can_end: bool,
 }
@@ -514,6 +518,10 @@ impl RunningClaude {
     fn is_gone(&self) -> bool {
         false
     }
+}
+
+fn running_file(config: &Path, process_id: i32) -> PathBuf {
+    config.join("sessions").join(format!("{process_id}.json"))
 }
 
 fn running_claudes(config: &Path) -> Vec<RunningClaude> {

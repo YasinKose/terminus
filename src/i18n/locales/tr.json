@@ -420,7 +420,7 @@
       "description": "Terminalde tıklanan dosyalar ve klavye.",
       "editor": {
         "title": "Dosyaları şununla aç",
-        "descriptionMac": "Çıktıdaki bir dosya adına ⌘ ile tıklayın; varsa satırına gidilir. Resimler ve PDF’ler Önizleme’de açılır. Diğer dosyalar çalıştırılmaz, Finder’da gösterilir.",
+        "descriptionMac": "Çıktıdaki bir dosya adına ⌘ ile tıklayın; varsa satırına gidilir, macOS’in metin düzenleyicisinde baştan açılır. Resimler ve PDF’ler Önizleme’de açılır. Diğer dosyalar çalıştırılmaz, Finder’da gösterilir.",
         "description": "Çıktıdaki bir dosya adına Ctrl ile tıklayın; varsa satırına gidilir. Metin olmayan dosyalar çalıştırılmaz, klasöründe gösterilir.",
         "names": {
           "vscode": "Visual Studio Code",

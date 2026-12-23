@@ -164,8 +164,8 @@ function FinderPanel({
   const [text, setText] = useState("");
   const [activeId, setActiveId] = useState<string | null>(null);
   const [asked, setAsked] = useState(0);
-  /** What stands in the field may have gone to Claude, also if it was stopped. */
-  const [isSent, setIsSent] = useState(false);
+  /** It may have gone to Claude, also if the question was stopped. */
+  const [sent, setSent] = useState<string | null>(null);
   /** A single one is gone to at once, without a list. */
   const [isList, setIsList] = useState(false);
   const [remarks, setRemarks] = useState<ClaudeRemark[]>([]);
@@ -218,7 +218,7 @@ function FinderPanel({
     if (!request || isAsking) return;
     const words = wordsOf(request);
     setAsked(listTerminals().length);
-    setIsSent(true);
+    setSent(request);
     const next = await ask(async (number) =>
       getClaudeApi().findTerminals(
         number,
@@ -295,7 +295,6 @@ function FinderPanel({
           onChange={(event) => {
             reset();
             setActiveId(null);
-            setIsSent(false);
             setText(event.target.value);
           }}
           onKeyDown={(event) => {
@@ -360,7 +359,7 @@ function FinderPanel({
         <span aria-live="polite" className="min-w-0 text-pretty">
           {answer.state === "none" && work && places ? (
             t(
-              isSent
+              text.trim() === sent
                 ? "terminalFinder.work.stopped"
                 : results.length > 0
                   ? "terminalFinder.work.found"

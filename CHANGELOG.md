@@ -4,44 +4,49 @@
 
 ### Added
 
-- Claude sessions that are open in another terminal can be brought in too.
-  After you confirm it, Claude is closed there and continues in Terminus.
+- Claude sessions that are open in another terminal can be brought in too. After
+  you confirm it, Claude is closed there and continues in Terminus.
 - The import dialog has a field for what you are looking for. It searches names
   while you type; **Ask Claude** lets your own Claude pick the sessions that
   fit, such as the ones open in another terminal or those about a topic. Only
   then does it get the name of the project, the names, folders, branches, dates
-  and state of its sessions, and pieces of what you wrote.
+  and state of its sessions, pieces of what you wrote, and how often your words
+  occur there.
 - **Settings → Claude Code** has an option to continue sessions with
-  `--dangerously-skip-permissions`. It is off by default.
-- Images attached in Claude Code are shown in the terminal, except inside tmux.
-- **Find a terminal with Claude** (⌃⌥⌘↩, on Linux Ctrl+Shift+Enter): write
-  which terminal you want, for example “the one with the VPN work”, and Terminus
-  goes there. When several fit, they are listed, and the terminal behind the
-  list changes as you move through it with the arrow keys or the mouse; Enter
-  stays there, Esc brings you back. Your own Claude gets the names, folders,
-  programs and state of your terminals, what a program asks you, pieces of what
-  you wrote to Claude Code in them, and how often your words occur in the
-  output, but not the output itself. Not available on Windows yet.
+  `--dangerously-skip-permissions`. It is off by default. Not available on
+  Windows yet.
+- Images attached in Claude Code are shown in the terminal, except inside tmux
+  and on Windows.
+- **Find a terminal with Claude** (⌃⌥⌘↩, on Linux Ctrl+Shift+Enter): write which
+  terminal you want, for example “the one with the VPN work”, and Terminus goes
+  there. When several fit, they are listed, and the terminal behind the list
+  changes as you move through it with the arrow keys or the mouse; Enter stays
+  there, Esc brings you back. Your own Claude gets the names, folders, programs
+  and state of your terminals, what a program asks you, pieces of what you wrote
+  to Claude Code in them, the last thing that Claude wrote in each, and how
+  often your words occur in the output, but not the output itself. Not available
+  on Windows yet.
 - The same field answers questions such as “how is ABC-123 going?”. As soon as
-  you write the name of some work, it shows the terminals in which it is done or
-  was discussed, what happens there, since when, and what was said last; nothing
-  is sent for that. With Enter your own Claude sums it up, and you can ask on or
-  go to the terminal. For this it now also gets the last thing that Claude wrote
-  in each conversation, and pieces with the name of the work.
-- **My agents** (the bell, ⌘⇧B): the terminals of all projects that wait for you,
-  the one that waits longest first, with the question and how long it has
-  waited. Those that work, are idle, or do not say what they do are folded into
-  one line each. Put one off for 30 minutes with the clock beside it; a new
-  question brings it back at once. On Windows only those that report themselves
-  to the terminal are listed.
-- ⌘⇧J (elsewhere Ctrl+Shift+K) goes back to the terminal you came from.
+  you write a key such as ABC-123, it shows the terminals in which that work is
+  done or was discussed, what happens there, since when, and what was said last;
+  nothing is sent for that. With Enter your own Claude sums it up, and you can
+  ask on or go to the terminal. For this it also gets pieces with that key.
+- **My agents** (the bell, ⌘⇧B, elsewhere Ctrl+Shift+L): the terminals of all
+  projects that wait for you, the one that waits longest first, with the
+  question and how long it has waited. Those that work, are idle, or do not say
+  what they do are folded into one line each. Put one off for 30 minutes with
+  the clock beside it; a new question brings it back at once. On Windows only
+  those that report themselves to the terminal are listed.
+- ⌘⇧J (elsewhere Ctrl+Shift+K) goes back to where you were before you went to a
+  terminal from the sidebar, My agents, a search, or a notification.
 - **Search in all terminals** (⌘⇧S, elsewhere Ctrl+Shift+S) looks through the
-  output of every terminal and through their conversations with Claude Code, and
-  goes to the place you choose.
+  output of every terminal and through their conversations with Claude Code. It
+  goes to the terminal you choose and, in the output, to the line. On Windows it
+  searches only the output so far.
 - ⌘-click (elsewhere Ctrl-click) a file name in the output to open it in your
-  editor, at the line that is named. Choose the editor in **Settings →
-  Terminal**. Pictures open in Preview on a Mac; any other file is only shown in
-  its folder.
+  editor, at the line that is named; only the text editor of macOS begins at the
+  top. Choose the editor in **Settings → Terminal**. Pictures open in Preview on
+  a Mac; any other file is only shown in its folder.
 - ⌘⇧↑ and ⌘⇧↓ (elsewhere Ctrl+Shift) go to the previous and next command in a
   terminal.
 - On a Mac the Option key can work as Meta, only the left one or both. It types
@@ -52,9 +57,9 @@
 - The import dialog lists only the sessions of the open project. Those of
   another project inside its folder are left out, and a project for the home
   folder lists only what was started right there.
-
 - Claude Code sessions that do not report to the terminal show their state too.
-  Terminus reads it from the file that Claude Code keeps about each session.
+  Terminus reads it from the file that Claude Code keeps about each session. Not
+  available on Windows yet.
 
 ### Fixed
 

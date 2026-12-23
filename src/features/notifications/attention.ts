@@ -60,7 +60,7 @@ const snoozeTimers = new Map<string, ReturnType<typeof setInterval>>();
 
 /** Passing through a window on the way to another app is not looking at it. */
 export const SEEN_AFTER_MS = 1000;
-/** From when to when the user last looked at each terminal. */
+/** From when to when the user last looked at each terminal for a while. */
 const lastVisits = new Map<string, { from: number; to: number }>();
 
 let api: NotificationsApi = tauriNotificationsApi;
@@ -362,7 +362,8 @@ export function observeProgram(
 
 /** The user has looked at it since `from`, and no longer does. */
 export function noteVisit(sessionId: string, from: number): void {
-  lastVisits.set(sessionId, { from, to: Date.now() });
+  const to = Date.now();
+  if (to - from >= SEEN_AFTER_MS) lastVisits.set(sessionId, { from, to });
 }
 
 /** The terminal was closed or gets a fresh shell. */

@@ -1,6 +1,14 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 import type { SettingsApi } from "@/lib/tauri/settings";
 import { SettingsSheet } from "./SettingsSheet";
 import { useSettingsStore } from "./settingsStore";
@@ -106,6 +114,9 @@ describe("SettingsSheet confirmations", () => {
       saveSetting,
     });
     const user = userEvent.setup();
+    const system = vi.spyOn(navigator, "userAgent", "get");
+    system.mockReturnValue("Macintosh");
+    onTestFinished(() => system.mockRestore());
     render(<SettingsSheet />);
     await user.click(screen.getByRole("button", { name: /claude code/i }));
     const choice = screen.getByRole("checkbox", {
@@ -353,6 +364,16 @@ describe("SettingsSheet terminal", () => {
     useSettingsStore.setState({ settingsOpen: true, settingsTab: "terminal" });
     render(<SettingsSheet />);
   };
+
+  it("offers nothing for Claude Code on Windows, where it is not found yet", () => {
+    show({});
+    expect(screen.getByRole("button", { name: /Claude Code/ })).toBeVisible();
+    cleanup();
+    vi.spyOn(navigator, "platform", "get").mockReturnValue("Win32");
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Windows NT");
+    show({});
+    expect(screen.queryByRole("button", { name: /Claude Code/ })).toBeNull();
+  });
 
   it("stores what opens files and what the Option key does", async () => {
     show({ "terminal.optionAsMeta": "right", "files.editor": "notepad" });

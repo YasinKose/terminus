@@ -420,7 +420,7 @@
       "description": "Files that you click in a terminal, and the keyboard.",
       "editor": {
         "title": "Open files with",
-        "descriptionMac": "Click a file name in the output with ⌘ held; it opens at the named line. Pictures and PDFs open in Preview. Other files are never run, only shown in Finder.",
+        "descriptionMac": "Click a file name in the output with ⌘ held; it opens at the named line, in the text editor of macOS at the top. Pictures and PDFs open in Preview. Other files are never run, only shown in Finder.",
         "description": "Click a file name in the output with Ctrl held; it opens at the named line. Files that are not text are never run, only shown in their folder.",
         "names": {
           "vscode": "Visual Studio Code",

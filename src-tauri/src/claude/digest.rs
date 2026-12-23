@@ -14,6 +14,8 @@ use super::{clean, clean_up_to};
 /// Longer lines hold images and files, not what somebody typed.
 const MAX_LINE_BYTES: usize = 1024 * 1024;
 const EXCERPT_CHARS: usize = 200;
+/// Longer ones are not left out when only a part of them fits.
+const LONG_WORD: usize = 40;
 /// What stands before a key in a long line, for the sense of it.
 const CHARS_BEFORE_KEY: usize = 80;
 /// More than is ever told of one message.
@@ -200,16 +202,23 @@ pub(super) fn excerpt_up_to(text: &str, limit: usize) -> Option<String> {
         if word.chars().all(|letter| letter == '#') {
             continue;
         }
-        let length = word.chars().count() + usize::from(!line.is_empty());
-        // Half of ABC-123 can be the name of other work.
-        if length > left && !line.is_empty() {
-            break;
-        }
         if !line.is_empty() {
             line.push(' ');
+            left = left.saturating_sub(1);
         }
-        line.push_str(word);
-        left = left.saturating_sub(length);
+        let length = word.chars().count();
+        if length <= left {
+            line.push_str(word);
+            left -= length;
+            continue;
+        }
+        // A link, or a script that has no spaces.
+        if length > LONG_WORD || line.is_empty() {
+            let part: String = word.chars().take(left).collect();
+            // Half of ABC-123 can be the name of other work.
+            line.push_str(part.trim_end_matches(|letter: char| letter.is_ascii_digit()));
+        }
+        break;
     }
     clean_up_to(&line, limit)
 }
@@ -499,6 +508,10 @@ mod tests {
         assert_eq!(cut("now ABC-123 merged").as_deref(), Some("now ABC-123"));
         assert_eq!(cut("now, ABC-123 merged").as_deref(), Some("now,"));
         assert_eq!(cut("a-long-single-word").as_deref(), Some("a-long-sing"));
+        let long = format!("so {}", "あ".repeat(50));
+        assert_eq!(cut(&long), Some(format!("so {}", "あ".repeat(8))));
+        let link = format!("so https:/1234{}", "x".repeat(40));
+        assert_eq!(cut(&link).as_deref(), Some("so https:/"));
     }
 
     #[test]

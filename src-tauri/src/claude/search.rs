@@ -408,6 +408,8 @@ mod tests {
         // What the user typed is never an argument.
         assert!(!setup.seen("args").contains("nerd"));
         assert!(setup.seen("args").contains("--no-session-persistence"));
+        // Not what somebody else left in the folder it runs in.
+        assert!(setup.seen("args").contains("--setting-sources\nuser\n"));
         assert_eq!(setup.seen("asked").lines().count(), 1);
     }
 
@@ -521,8 +523,10 @@ mod tests {
         let same_group = setup(&format!("sleep 30 &\n{ANSWER}"));
         let found = same_group.search(&SearchRun::default(), "fonts");
         assert_eq!(found.unwrap().matches.len(), 2);
-        // Job control gives it a group of its own.
-        let other_group = setup(&format!("set -m\nsleep 30 & echo $! > left\n{ANSWER}"));
+        let leave =
+            "perl -e 'setpgrp; open F, \">left\"; print F $$; close F; exec \"sleep\", 30' &";
+        let is_left = "while [ ! -s left ]; do sleep 0.02; done";
+        let other_group = setup(&format!("{leave}\n{is_left}\n{ANSWER}"));
         let found = other_group.search(&SearchRun::default(), "fonts");
         assert_eq!(found, Err(SearchError::Failed(String::new())));
         assert!(started.elapsed() < Duration::from_secs(20));

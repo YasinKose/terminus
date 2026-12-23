@@ -423,6 +423,8 @@ describe("App shell", () => {
       cancelSearch: async () => undefined,
       listSessions: async () => ({ available: false, sessions: [] }),
     } as Partial<ClaudeApi> as ClaudeApi);
+    const system = vi.spyOn(navigator, "userAgent", "get");
+    system.mockReturnValue("Macintosh");
     render(<AppShell workspaceApi={api} />);
     expect(await screen.findByTestId("terminal-here")).toBeVisible();
 

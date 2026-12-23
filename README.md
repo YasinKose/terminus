@@ -103,14 +103,14 @@ Linux `.deb` installations are told about new versions but are updated by hand.
   Terminus shows at once which terminals have to do with it, what they do, and
   what was said last; Enter lets your own Claude sum it up.
 - **Search in all terminals** — find a text in the output of every terminal and
-  in their Claude Code conversations, and go to it. Jump from command to command
-  with **⌘⇧↑** and **⌘⇧↓**.
+  in their Claude Code conversations (not on Windows yet), and go to the
+  terminal. Jump from command to command with **⌘⇧↑** and **⌘⇧↓**.
 - **Open files from the output** — ⌘-click a path such as `src/app.ts:12` to
-  open it at that line in VS Code, Cursor, Zed, PhpStorm, WebStorm, or the text
-  editor of macOS. Pictures open in Preview on a Mac; any other file is never
+  open it at that line in VS Code, Cursor, Zed, PhpStorm, or WebStorm, or at the
+  top in the text editor of macOS. Pictures open in Preview on a Mac; any other file is never
   run, only shown in its folder.
 - **Images of Claude Code** — pictures you attach are shown in the terminal,
-  except inside tmux.
+  except inside tmux and on Windows.
 - **Unified workspace chrome** — see the active `Project › Workspace` path and
   reach terminal, split, Git, Tasks, Snippets, and tmux actions from one
   compact titlebar.
@@ -250,7 +250,7 @@ in [AGENTS.md](AGENTS.md) and [CLAUDE.md](CLAUDE.md).
   (inside the project; of another one only its name), programs and state, what a
   program asks you and since when, when their Claude Code conversations were last
   used, pieces of what you wrote in them, the last thing Claude wrote in each and
-  pieces that name the work you ask about, how often the words of your request
+  pieces that name the work you ask about, both with their age, how often the words of your request
   occur there and in the output, and, while the field stays open, your last two
   questions with their answers. The output itself is not sent.
 - Terminus reads what a Claude Code session does from the file that Claude Code

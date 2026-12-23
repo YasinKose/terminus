@@ -417,7 +417,12 @@ describe("a program that is only observed", () => {
     vi.setSystemTime(100_000);
     render(<NotificationHost />);
     act(() => observeProgram("a", "working", 90_000));
-    vi.setSystemTime(105_000);
+    vi.setSystemTime(104_000);
+    go("b");
+    // Passing through once more does not take that back.
+    vi.setSystemTime(104_500);
+    go("a");
+    vi.setSystemTime(104_700);
     go("b");
     act(() => observeProgram("a", "idle", 102_000));
     expect(waiting()).toEqual({});

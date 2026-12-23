@@ -196,6 +196,8 @@ pub(super) fn ask(
                 "--disable-slash-commands",
             ])
             .args(["--no-session-persistence", "--settings", SETTINGS])
+            // On Linux everybody can put settings into the folder it runs in.
+            .args(["--setting-sources", "user"])
             .envs(env)
             .env("CLAUDE_CODE_DISABLE_CLAUDE_MDS", "1")
             .env("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1")

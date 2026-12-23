@@ -234,6 +234,11 @@ pub fn find_terminals(
     read_answer(&answer, &ids)
 }
 
+/// Written like the name of some work, but nobody's; as in `work.ts`.
+const NO_WORK: [&str; 11] = [
+    "utf", "gpt", "claude", "opus", "sonnet", "haiku", "fable", "sha", "iso", "x86", "covid",
+];
+
 /// Names of work such as "abc-123" in a request, as [`fold`] writes them.
 fn keys_of(request: &str) -> Vec<String> {
     let folded = fold(request);
@@ -242,6 +247,7 @@ fn keys_of(request: &str) -> Vec<String> {
         let parts: Vec<&str> = word.split('-').collect();
         for pair in parts.windows(2) {
             let is_name = pair[0].starts_with(char::is_alphabetic)
+                && !NO_WORK.contains(&pair[0])
                 && KEY_NAME_CHARS.contains(&pair[0].chars().count());
             let is_number = KEY_DIGITS.contains(&pair[1].len())
                 && pair[1].bytes().all(|byte| byte.is_ascii_digit());
@@ -619,6 +625,7 @@ mod tests {
     #[test]
     fn knows_the_names_of_work() {
         assert_eq!(keys_of("ABC-123 ne durumda?"), ["abc-123"]);
+        assert_eq!(keys_of("UTF-8 in ABC-123, by claude-opus-5"), ["abc-123"]);
         assert_eq!(
             keys_of("feature/Abc-12-login, abc-12 and P2-7"),
             ["abc-12", "p2-7"]

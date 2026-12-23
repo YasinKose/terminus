@@ -25,6 +25,7 @@ import {
   UserRound,
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
+import { detectDesktopPlatform } from "@/platform/detection";
 import { useTranslation } from "react-i18next";
 
 const SETTINGS_TABS = [
@@ -85,6 +86,10 @@ export function SettingsSheet() {
   const setSettingsOpen = useSettingsStore((s) => s.setSettingsOpen);
   const setSettingsTab = useSettingsStore((s) => s.setSettingsTab);
 
+  // Terminus does not find the sessions of Claude Code there yet.
+  const isWindows = detectDesktopPlatform() === "windows";
+  const tabs = SETTINGS_TABS.filter(({ id }) => id !== "claude" || !isWindows);
+
   return (
     <Sheet open={open} onOpenChange={setSettingsOpen}>
       <SheetContent
@@ -104,7 +109,7 @@ export function SettingsSheet() {
             className="grid shrink-0 grid-cols-2 gap-1 border-b border-border/80 bg-chrome p-2 sm:flex sm:w-48 sm:flex-col sm:border-r sm:border-b-0"
             aria-label={t("settings.sheet.categories")}
           >
-            {SETTINGS_TABS.map(
+            {tabs.map(
               ({ id, labelKey, descriptionKey, icon: Icon }) => (
               <button
                 key={id}

@@ -5,6 +5,7 @@ import {
   chordFromKeyboardEvent,
   isUnmodifiedTerminalKeystroke,
   matchCommand,
+  matchesModifierChord,
   type ShortcutCommandId,
 } from "./shortcutModel";
 import { useSettingsStore } from "./settingsStore";
@@ -110,6 +111,7 @@ function runCommand(id: ShortcutCommandId, ctx: CommandContext): void {
 export function ShortcutHost({ context }: { context: CommandContext }) {
   const shortcuts = useSettingsStore((s) => s.shortcuts);
   const shortcutRecording = useSettingsStore((s) => s.shortcutRecording);
+  const navigatorModifiers = useSettingsStore((s) => s.navigatorModifiers);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -124,6 +126,13 @@ export function ShortcutHost({ context }: { context: CommandContext }) {
       if (isUnmodifiedTerminalKeystroke(chord)) {
         return;
       }
+      // The workspace navigator is open while they are held.
+      if (
+        e.key.startsWith("Arrow") &&
+        matchesModifierChord(e, navigatorModifiers)
+      ) {
+        return;
+      }
       const id = matchCommand(shortcuts, chord);
       if (!id) return;
       e.preventDefault();
@@ -135,7 +144,7 @@ export function ShortcutHost({ context }: { context: CommandContext }) {
 
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [context, shortcutRecording, shortcuts]);
+  }, [context, navigatorModifiers, shortcutRecording, shortcuts]);
 
   return null;
 }

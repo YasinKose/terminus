@@ -113,7 +113,10 @@ const root = (id: string) =>
 const eye = (id: string) => screen.getByTestId(`session-eye-${id}`);
 const row = (id: string) => screen.getByTestId(`session-row-${id}`);
 
+const system = vi.spyOn(navigator, "userAgent", "get");
+
 beforeEach(() => {
+  system.mockReturnValue("Macintosh");
   // Tooltips measure themselves.
   vi.stubGlobal(
     "ResizeObserver",
@@ -200,6 +203,13 @@ describe("the project icons", () => {
       screen.getByRole("heading", { name: "My agents" }),
     ).toBeVisible();
     expect(screen.getByText(/^No agent is running/)).toBeVisible();
+  });
+
+  it("do not claim on Windows that no agent is running", async () => {
+    system.mockReturnValue("Windows NT");
+    show();
+    await userEvent.click(screen.getByTestId("rail-waiting"));
+    expect(screen.getByText("Nothing is waiting for you.")).toBeVisible();
   });
 });
 

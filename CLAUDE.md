@@ -37,10 +37,10 @@ archived `legacy/` trees are intentionally excluded from version control.
   when the user presses the button or Enter.
 - **Find a terminal with Claude**: the same kind of call for a request typed in
   its field. It gets facts about the terminals, what their programs ask, and
-  pieces of what the user wrote to Claude Code, but no terminal output, and
-  Terminus only shows what it picks. The same call answers questions about the
-  work in the terminals ("how is ABC-123 going?"); for that it also gets pieces
-  of what Claude wrote in them. It is never sent to a running session.
+  pieces of what the user and Claude wrote in their Claude Code sessions, but no
+  terminal output, and Terminus only shows what it picks. The same call answers
+  questions about the work in the terminals ("how is ABC-123 going?"). It is
+  never sent to a running session.
   No other prompts to agents.
 - **My agents**: what every agent does and who waits for the user, from what
   programs report and from Claude Code's own session files. Terminus does not

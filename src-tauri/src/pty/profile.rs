@@ -265,9 +265,12 @@ fn apply_term_defaults(vars: &mut HashMap<String, String>) {
     vars.entry("COLORTERM".to_string())
         .or_insert_with(|| "truecolor".to_string());
     // Claude Code only knows by name which terminals draw images. This is its
-    // switch for others that do; a profile can set it to 0.
-    vars.entry("CLAUDE_CODE_FORCE_TERMINAL_IMAGES".to_string())
-        .or_insert_with(|| "1".to_string());
+    // switch for others that do; a profile can set it to 0. The console of
+    // Windows lets no image through.
+    if !cfg!(windows) {
+        vars.entry("CLAUDE_CODE_FORCE_TERMINAL_IMAGES".to_string())
+            .or_insert_with(|| "1".to_string());
+    }
 }
 
 #[cfg(test)]
@@ -281,7 +284,8 @@ mod tests {
         const IMAGES: &str = "CLAUDE_CODE_FORCE_TERMINAL_IMAGES";
         let mut vars = HashMap::new();
         apply_term_defaults(&mut vars);
-        assert_eq!(vars[IMAGES], "1");
+        let is_set = vars.get(IMAGES).is_some_and(|value| value == "1");
+        assert_eq!(is_set, !cfg!(windows));
         vars.insert(IMAGES.into(), "0".into());
         apply_term_defaults(&mut vars);
         assert_eq!(vars[IMAGES], "0");

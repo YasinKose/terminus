@@ -585,6 +585,7 @@
   "errors": {
     "unexpected": "Beklenmeyen uygulama hatası",
     "interceptWindowClose": "Pencere kapatma işlemi yakalanamadı",
+    "closeChanged": "Bu sırada içinde yeni bir terminal açıldı. Onu da kapatmak için yeniden kapatın.",
     "closeRequestedItem": "İstenen öğe kapatılamadı",
     "updateClosePreference": "Kapatma onayı tercihi güncellenemedi",
     "openProject": "Proje açılamadı",

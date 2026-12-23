@@ -66,7 +66,10 @@ export function WorkspaceArea({
 
   const active = workspaces.find((w) => w.id === activeWorkspaceId);
   const startsShell = Boolean(
-    active?.initialized && !active.rootJson && !keptEmpty[active.id],
+    !quitting &&
+      active?.initialized &&
+      !active.rootJson &&
+      !keptEmpty[active.id],
   );
   useEffect(() => {
     if (startsShell && activeWorkspaceId) {

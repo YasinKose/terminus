@@ -47,7 +47,8 @@ export function toRecord(
 
 /** A workspace takes no more changes while its programs are being ended. */
 export function isClosing(workspaceId: string): boolean {
-  return useUiStore.getState().closingWorkspaces.includes(workspaceId);
+  const { closingWorkspaces, quitting } = useUiStore.getState();
+  return quitting || closingWorkspaces.includes(workspaceId);
 }
 
 /** A workspace whose layout can be changed. */
@@ -77,7 +78,7 @@ export function activePaneOf(
 
 /** Where the user works: the pane they went to last, saved or not yet. */
 export function currentPane(workspaceId: string): string | null {
-  const workspace = useWorkspaceStore.getState().getWorkspace(workspaceId);
+  const workspace = openWorkspace(workspaceId);
   return (workspace && wishedInstead(workspace)) ?? activePaneOf(workspace);
 }
 

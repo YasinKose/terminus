@@ -585,6 +585,7 @@
   "errors": {
     "unexpected": "Unexpected application error",
     "interceptWindowClose": "Could not intercept window close",
+    "closeChanged": "Something was opened in it meanwhile. Close it again to end that too.",
     "closeRequestedItem": "Could not close the requested item",
     "updateClosePreference": "Could not update close confirmation preference",
     "openProject": "Could not open project",

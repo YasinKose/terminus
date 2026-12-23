@@ -26,6 +26,7 @@ import { useUiStore } from "@/features/ui/uiStore";
 import {
   activatePane,
   changeLayout,
+  currentPane,
   terminalsIn,
 } from "@/features/workspaces/layout";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
@@ -523,6 +524,58 @@ describe("closing what the user agreed to", () => {
       expect([status("t-1"), status("t-2")]).toEqual(["exited", "exited"]);
       expect(fakeRegistry.delete).not.toHaveBeenCalled();
       expect(useUiStore.getState().closingWorkspaces).toEqual([]);
+    });
+
+    it("does not take the place of another question", async () => {
+      await begin(project);
+      useWorkspaceStore.getState().upsertWorkspace(
+        view({
+          id: "ws-3",
+          rootJson: JSON.stringify(createTerminalLeaf("t-3")),
+        }),
+      );
+      const question: CloseRequest = { ...project, projectId: "p2" };
+      useCloseRequestStore.getState().requestClose(question);
+      end();
+      await expect(closing).rejects.toThrow("Something was opened in it");
+      expect(useCloseRequestStore.getState().request).toBe(question);
+    });
+
+    it("is removed before the app quits", async () => {
+      const order: string[] = [];
+      removeWorkspace.mockImplementationOnce(async () => {
+        order.push("removed");
+      });
+      await begin(workspaceRequest(["t-1", "t-2"]));
+      const quitting = executeClose(
+        {
+          kind: "application",
+          terminalIds: [],
+          projectCount: 1,
+          workspaceCount: 1,
+        },
+        {
+          ...deps,
+          destroyWindow: async () => {
+            order.push("quit");
+          },
+        },
+      );
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      end();
+      await Promise.all([closing, quitting]);
+      expect(order).toEqual(["removed", "quit"]);
+    });
+
+    it("has no pane that a snippet could go to", async () => {
+      expect(currentPane("ws-1")).toBe("t-1");
+      await begin(workspaceRequest(["t-1", "t-2"]));
+      expect(currentPane("ws-1")).toBeNull();
+      expect(currentPane("ws-2")).toBe("u-1");
+      useUiStore.getState().setQuitting(true);
+      expect(currentPane("ws-2")).toBeNull();
+      end();
+      await closing;
     });
 
     it("starts nothing again when it cannot be removed", async () => {

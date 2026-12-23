@@ -18,6 +18,7 @@ import {
   toRecord,
 } from "@/features/workspaces/layout";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
+import i18n from "@/i18n";
 import { errorCode, errorMessage } from "@/lib/errors";
 import type { WorkspaceView } from "@/lib/tauri/contracts";
 import { tauriPtyApi, type PtyApi } from "@/lib/tauri/pty";
@@ -124,6 +125,17 @@ async function closeWorkspaces(
   return true;
 }
 
+/** Asks about the same thing again, unless the user is being asked another. */
+function askAgain(request: CloseRequest, changed: CloseRequest): void {
+  const { request: open, requestClose } = useCloseRequestStore.getState();
+  // A click that is meant for that one must not end something else.
+  if (open && open !== request) throw new Error(i18n.t("errors.closeChanged"));
+  requestClose(changed);
+}
+
+/** Closes that go on; quitting waits until they are saved. */
+const underWay = new Set<Promise<void>>();
+
 function workspacesOf(projectId: string): WorkspaceView[] {
   return useWorkspaceStore.getState().listForProject(projectId);
 }
@@ -201,6 +213,7 @@ async function closeApplication(
       await endProgram(id, ptyApi);
       ended.push(id);
     }
+    await Promise.allSettled(underWay);
     useCloseRequestStore.getState().setAllowExit(true);
     await destroyWindow();
   } catch (error) {
@@ -213,9 +226,22 @@ async function closeApplication(
   return true;
 }
 
-export async function executeClose(
+export function executeClose(
   request: CloseRequest,
   deps: ExecuteCloseDeps = {},
+): Promise<void> {
+  const closing = close(request, deps);
+  if (request.kind !== "application") {
+    const done = () => underWay.delete(closing);
+    underWay.add(closing);
+    closing.then(done, done);
+  }
+  return closing;
+}
+
+async function close(
+  request: CloseRequest,
+  deps: ExecuteCloseDeps,
 ): Promise<void> {
   const ptyApi = deps.ptyApi ?? tauriPtyApi;
   const registry = () =>
@@ -250,7 +276,7 @@ export async function executeClose(
       );
       const workspace = store().getWorkspace(workspaceId);
       if (!closed && workspace) {
-        useCloseRequestStore.getState().requestClose({
+        askAgain(request, {
           ...request,
           terminalIds: terminalsIn([workspace]),
           changed: true,
@@ -270,7 +296,7 @@ export async function executeClose(
       );
       if (!closed) {
         const workspaces = workspacesOf(projectId);
-        useCloseRequestStore.getState().requestClose({
+        askAgain(request, {
           ...request,
           terminalIds: terminalsIn(workspaces),
           workspaceCount: workspaces.length,
@@ -287,7 +313,7 @@ export async function executeClose(
         async () => deps.destroyWindow?.(),
       );
       if (!quit) {
-        useCloseRequestStore.getState().requestClose({
+        askAgain(request, {
           ...request,
           terminalIds: runningTerminals(useTerminalStore.getState().sessions),
         });

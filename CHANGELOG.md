@@ -1,5 +1,72 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- Claude Code on Windows: bring earlier sessions into the list, go on with those
+  that ran before a restart, ask Claude in the import dialog, find a terminal
+  with Claude (Ctrl+Shift+Enter), search the conversations, and see in the list
+  what each agent does. It works with Claude Code that runs in Command Prompt or
+  PowerShell, not inside WSL. The shell of the terminal is started again with
+  the session; Terminus asks first when you have typed something there. A
+  session that is open in another terminal has to be closed there by you.
+- An info mark above every terminal. Point at it to see what the work there is:
+  how Claude Code itself sums it up, what you wrote last, what Claude wrote
+  last, and whether it waits for you. It is read from the records on this
+  computer; nothing is sent. A click keeps it open.
+- The menu of the right mouse button on a terminal copies, pastes, and selects
+  everything, opens or copies the link or file under the pointer, finds text,
+  keeps the info open, opens the Git changes of that terminal, shows its folder
+  in the file manager or in VS Code, Cursor, or Zed, and moves the terminal to
+  another workspace. It shows the shortcuts that you have chosen.
+- The Git panel follows the terminal you work in: it shows the worktree that the
+  shell or the Claude session there works in, and says when that changes. Choose
+  another worktree of the repository at the top to stay with it.
+- Control + Tab goes to the terminal that you used last, in any project. Keep
+  Control down to see all of them, the last ones on top, with what each does;
+  the selected one shows behind the list. Tab and the arrows go on, Shift goes
+  back, Escape stays where you were. The keys can be changed in Settings.
+
+### Changed
+
+- What a terminal does is shown with small squares of dots: they turn while a
+  program works, and are an exclamation mark, a check, or a cross when it waits
+  for you, has finished, or has failed. The list, the bar above a terminal, and
+  the search results show the same sign.
+- All icons come from one set now, and those that only decorated are gone. The
+  eye in the list shows when you point at a terminal, or when it is hidden.
+- A right click no longer reaches the program in the terminal. On a Mac, hold
+  Option to select text in a program that uses the mouse, such as Claude Code.
+- Terminus asks before it pastes several lines into a shell that would run each
+  of them as a command. A single line that was copied together with its end no
+  longer runs by itself.
+- The commit button of the Git panel names the branch, and nothing is committed
+  when the branch or the staged changes are not those that you saw.
+- The name of the shell profile is no longer shown above a terminal. The menu of
+  the right mouse button still tells which one it is.
+
+### Removed
+
+- The large view under Control + Option + Shift. The list of Control + Tab takes
+  its place; its keys no longer do anything.
+
+### Fixed
+
+- On Windows, folders of projects are shown without `\\?\` in front, and a
+  profile can have a folder such as `C:\work`.
+- Two terminals that ran the same Claude session no longer open it twice when
+  both start at the same moment.
+- On macOS, a terminal could fail to open when several were opened at once.
+- Selected text in a program that uses the mouse is no longer lost when the
+  pointer moves.
+- Pasted text can no longer end the paste early and run the rest of itself.
+- After a dialog closes, what you type goes to your terminal again.
+- A terminal that is restarted while an editor or another program had the whole
+  screen no longer keeps that screen and its mouse.
+- The Git panel only takes back the stash that it showed, and leaves out other
+  worktrees and repositories inside the folder.
+
 ## 0.4.0 — 2026-12-23
 
 ### Added

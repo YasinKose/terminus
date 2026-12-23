@@ -88,23 +88,26 @@ Linux `.deb` installations are told about new versions but are updated by hand.
   for you in any project, the longest wait first, with the question and since
   when. Those that work or are idle are only counted until you open their line.
   Put one off for 30 minutes, and go back to where you were with **⌘⇧J**
-  (elsewhere Ctrl+Shift+K). On Windows only those that report themselves to the
-  terminal are listed so far.
+  (elsewhere Ctrl+Shift+K).
+- **What happens in a terminal** — point at the info mark above it to see what
+  the work is for, how far it is, and what you and Claude wrote last. It comes
+  from Claude Code's own records on your computer; nothing is sent. Click it to
+  keep it open.
 - **Claude Code sessions continue** — bring earlier sessions of a project into
   the list, also ones that are open in another terminal, and go on with the ones
   that ran before a restart. Find a session by name, or describe it and let your
-  own Claude pick it. Not available on Windows yet.
-- **Say which terminal you want** — press **⌃⌥⌘↩** (on Linux
+  own Claude pick it. On Windows this works in Command Prompt and PowerShell,
+  not inside WSL, and you close a session yourself where it is open elsewhere.
+- **Say which terminal you want** — press **⌃⌥⌘↩** (elsewhere
   Ctrl+Shift+Enter), write for example “the one with the VPN work”, and your own
   Claude finds it and Terminus goes there. When several fit, look through them
-  with the arrow keys or the mouse before you choose. Not available on Windows
-  yet.
+  with the arrow keys or the mouse before you choose.
 - **Ask how some work goes** — write “how is ABC-123 going?” in the same field.
   Terminus shows at once which terminals have to do with it, what they do, and
   what was said last; Enter lets your own Claude sum it up.
 - **Search in all terminals** — find a text in the output of every terminal and
-  in their Claude Code conversations (not on Windows yet), and go to the
-  terminal. Jump from command to command with **⌘⇧↑** and **⌘⇧↓**.
+  in their Claude Code conversations, and go to the terminal. Jump from command
+  to command with **⌘⇧↑** and **⌘⇧↓**.
 - **Open files from the output** — ⌘-click a path such as `src/app.ts:12` to
   open it at that line in VS Code, Cursor, Zed, PhpStorm, or WebStorm, or at the
   top in the text editor of macOS. Pictures open in Preview on a Mac; any other file is never
@@ -114,8 +117,9 @@ Linux `.deb` installations are told about new versions but are updated by hand.
 - **Unified workspace chrome** — see the active `Project › Workspace` path and
   reach terminal, split, Git, Tasks, Snippets, and tmux actions from one
   compact titlebar.
-- **Hold-to-navigate switcher** — hold **Control + Option + Shift**, use
-  up/down for projects and left/right for workspaces, then release to switch.
+- **Switch with Control + Tab** — a short press goes to the terminal you used
+  last, in any project. Keep Control down for the list, the last ones on top;
+  the selected terminal shows behind it, and letting go opens it.
 - **Split-pane terminal layouts** — split, resize, reorder, rename, and focus
   panes while keeping PTY output outside the application state store.
 - **Automatic agent CLI titles** — recognize foreground Codex, Claude Code,
@@ -123,7 +127,10 @@ Linux `.deb` installations are told about new versions but are updated by hand.
 - **Trusted shell profiles** — configure validated executables, ordered
   arguments, environment overrides, and working directories.
 - **Lightweight Git workbench** — inspect status and diffs; stage, unstage,
-  commit, switch or create local branches, and manage basic stashes.
+  commit, switch or create local branches, and manage basic stashes. It follows
+  the terminal you work in, also into the worktree of its Claude session.
+- **Everything with the mouse too** — the right mouse button on a terminal
+  copies, pastes, opens links and files, shows its folder, and moves it.
 - **Project-local tasks** — maintain a small board stored with the project.
 - **Reusable snippets** — manage snippets, discover optional Makefile targets,
   and insert text into the focused terminal.
@@ -148,12 +155,6 @@ Linux `.deb` installations are told about new versions but are updated by hand.
     <td align="center"><sub>Searchable command palette</sub></td>
   </tr>
 </table>
-
-<p align="center">
-  <img src=".github/assets/readme/terminus-workspace-navigator.png" width="1000" alt="Terminus workspace navigator opened with Control, Option, and Shift">
-  <br>
-  <sub>Hold Control + Option + Shift to preview projects and workspaces; release to switch.</sub>
-</p>
 
 ## Getting started
 
@@ -237,7 +238,9 @@ in [AGENTS.md](AGENTS.md) and [CLAUDE.md](CLAUDE.md).
 - SQL is parameterized, and PTY/OSC content is treated as untrusted input.
 - For Claude Code sessions Terminus reads, on this computer only, the ids,
   folders, dates, and titles of the open project's sessions. It types
-  `claude --resume` with a checked id, and only at an idle shell prompt.
+  `claude --resume` with a checked id, and only at an idle shell prompt. On
+  Windows it types nothing: it starts the shell of the terminal again with that
+  command, and asks first when you have typed something there.
   `--dangerously-skip-permissions` is added only if you turn it on.
 - Two things ask your own Claude Code, which then runs once without tools and
   keeps no record of it, and only when you press Enter or their button.

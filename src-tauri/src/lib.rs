@@ -1,5 +1,6 @@
 mod app_error;
 mod claude;
+mod clipboard;
 mod commands;
 mod files;
 mod fonts;
@@ -85,6 +86,7 @@ pub fn run() {
             commands::list_terminal_fonts,
             commands::resolve_terminal_font,
             commands::read_terminal_font_face,
+            commands::git_locate,
             commands::git_status,
             commands::git_diff_file,
             commands::git_read_file,
@@ -110,6 +112,7 @@ pub fn run() {
             commands::claude_list_sessions,
             commands::claude_resume,
             commands::claude_find_mentions,
+            commands::claude_recap,
             commands::claude_session_of,
             commands::claude_find_text,
             commands::claude_end_session,
@@ -120,6 +123,9 @@ pub fn run() {
             commands::find_files,
             commands::open_file,
             commands::list_editors,
+            commands::open_session_folder,
+            commands::read_clipboard_text,
+            commands::write_clipboard_text,
             commands::notify_terminal,
             commands::update_check,
             commands::update_download,
@@ -130,7 +136,9 @@ pub fn run() {
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
                 // It would go on by itself, for an answer nobody reads.
-                app.state::<SharedAppState>().claude_search().cancel_all();
+                let state = app.state::<SharedAppState>();
+                state.claude_search().cancel_all();
+                state.clipboard().close();
             }
         });
 }

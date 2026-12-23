@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use serde::Serialize;
 
 use crate::ErrorPayload;
@@ -8,6 +10,7 @@ pub enum PtyEvent {
     Started {
         #[serde(rename = "sessionId")]
         session_id: String,
+        cwd: PathBuf,
     },
     Output {
         #[serde(rename = "sessionId")]

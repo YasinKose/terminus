@@ -6,12 +6,21 @@ use std::time::Duration;
 use serde::Serialize;
 use tauri::{AppHandle, State};
 
+#[cfg(not(windows))]
+use crate::claude::resume_command;
 use crate::claude::{
     config_dir, end_session, find_mentions, find_quotes, find_terminals, is_running, list_sessions,
-    resume_command, search, session_of_process, ClaudeNow, ClaudeSessions, Mentions, OpenTerminal,
-    ProjectFolders, Quotes, Remark, SearchAnswer, SearchError, SearchMatch,
+    recap, search, session_of_process, ClaudeNow, ClaudeSessions, Mentions, OpenTerminal,
+    ProjectFolders, Quotes, Recap, Remark, SearchAnswer, SearchError, SearchMatch,
 };
-use crate::pty::{resolve_env, CommandRun, PromptState, PtySession};
+#[cfg(windows)]
+use crate::claude::{find_claude, first_command, folder_of, shell_of};
+use crate::platform::{env_value, HOME};
+use crate::pty::{resolve_env, PtySession};
+#[cfg(not(windows))]
+use crate::pty::{CommandRun, PromptState};
+#[cfg(windows)]
+use crate::pty::{SessionManager, TypedInput};
 use crate::state::SharedAppState;
 use crate::AppError;
 
@@ -74,7 +83,7 @@ fn project_folders(
         .iter()
         .map(|project| PathBuf::from(&project.canonical_path))
         .collect();
-    let home = from(env)("HOME").map(PathBuf::from);
+    let home = from(env)(HOME).map(PathBuf::from);
     let root = Path::new(&project.canonical_path);
     let folders = ProjectFolders::new(root, &folders, home.as_deref());
     Ok((folders, project.display_name.clone()))
@@ -93,7 +102,11 @@ fn default_env(
 }
 
 fn from(env: &HashMap<String, String>) -> impl Fn(&str) -> Option<String> + '_ {
-    |key| env.get(key).cloned().or_else(|| std::env::var(key).ok())
+    |key| {
+        env_value(env, key)
+            .cloned()
+            .or_else(|| std::env::var(key).ok())
+    }
 }
 
 /// Ends a session where it is open now, so that it can go on in Terminus.
@@ -186,7 +199,7 @@ fn env_to_ask(
     state: &SharedAppState,
 ) -> Result<HashMap<String, String>, AppError> {
     let mut env = default_env(app, state)?;
-    if let (false, Ok(path)) = (env.contains_key("PATH"), std::env::var("PATH")) {
+    if let (None, Ok(path)) = (env_value(&env, "PATH"), std::env::var("PATH")) {
         env.insert("PATH".into(), path);
     }
     Ok(env)
@@ -222,7 +235,11 @@ pub fn claude_cancel_search(state: State<'_, SharedAppState>, number: u64) {
     state.claude_search().cancel(number);
 }
 
-#[derive(Debug, Clone, Copy, Serialize)]
+/// `Unfinished` is not for Windows, and the last three only: the shell of the
+/// terminal is started anew there with the session, as nothing tells whether it
+/// waits for a command.
+#[allow(dead_code)]
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum ClaudeResume {
     Started,
@@ -234,10 +251,17 @@ pub enum ClaudeResume {
     Unfinished,
     /// Claude no longer has the session, or its folder is gone.
     Missing,
+    /// The user has typed something, which a new shell would forget.
+    Used,
+    /// Not known how this shell begins with a command, or it cannot go there.
+    WrongShell,
+    /// There is no `claude` program.
+    NoClaude,
 }
 
 /// Goes on with a Claude session in a terminal that waits at its prompt.
-/// `unasked`: the user only opened the terminal.
+/// `unasked`: the user only opened the terminal. `start_over`: they know that
+/// the shell begins anew.
 #[tauri::command]
 pub async fn claude_resume(
     app: AppHandle,
@@ -245,19 +269,107 @@ pub async fn claude_resume(
     session_id: String,
     claude_id: String,
     unasked: bool,
+    start_over: bool,
 ) -> Result<ClaudeResume, AppError> {
     let state = Arc::clone(state.inner());
     let session = state.sessions().get_session(&session_id)?;
     blocking(move || {
-        resume(&session, &claude_id, unasked, || {
+        let Some(claude_id) = crate::claude::canonical_id(&claude_id) else {
+            return Ok(ClaudeResume::Missing);
+        };
+        let Some(mut claim) = state.claude_starts().claim(&claude_id, &session_id) else {
+            return Ok(ClaudeResume::Running);
+        };
+        let skips_permissions = || {
             let setting = state.with_repository(&app, |repo| repo.setting(SKIP_PERMISSIONS))?;
             // Only when the user turned it on: Claude asks less with it.
             Ok(setting == Some(true.into()))
-        })
+        };
+        #[cfg(windows)]
+        let result = {
+            let is_agreed = start_over && !unasked;
+            resume(
+                state.sessions(),
+                &session,
+                &claude_id,
+                is_agreed,
+                skips_permissions,
+            )
+        };
+        #[cfg(not(windows))]
+        let result = {
+            let _ = start_over;
+            resume(&session, &claude_id, unasked, skips_permissions)
+        };
+        if matches!(result, Ok(ClaudeResume::Started)) {
+            claim.has_started();
+        }
+        result
     })
     .await
 }
 
+/// How long the start-up files of a shell may run programs.
+#[cfg(windows)]
+const START_PATIENCE: Duration = Duration::from_secs(8);
+
+/// `is_agreed`: the user knows that the terminal forgets what was typed.
+#[cfg(windows)]
+fn resume(
+    sessions: &SessionManager,
+    session: &Arc<PtySession>,
+    claude_id: &str,
+    is_agreed: bool,
+    skips_permissions: impl FnOnce() -> Result<bool, AppError>,
+) -> Result<ClaudeResume, AppError> {
+    let env = |key: &str| session.env(key);
+    let typed = session.typed();
+    let place = config_dir(env).and_then(|config| {
+        let folder = folder_of(&config, claude_id, &session.cwd)?;
+        Some((config, folder))
+    });
+    let Some((config, folder)) = place else {
+        return Ok(ClaudeResume::Missing);
+    };
+    let profile = session.profile();
+    let Some(shell) = shell_of(&profile.executable, &profile.args) else {
+        return Ok(ClaudeResume::WrongShell);
+    };
+    let Some(claude) = find_claude(env) else {
+        return Ok(ClaudeResume::NoClaude);
+    };
+    let skip_permissions = skips_permissions()?;
+    let Some(first) = first_command(shell, claude_id, &folder, &claude, skip_permissions) else {
+        return Ok(ClaudeResume::WrongShell);
+    };
+    let deadline = std::time::Instant::now() + START_PATIENCE;
+    while session.is_running() && !session.runs_nothing() {
+        if std::time::Instant::now() >= deadline {
+            return Ok(ClaudeResume::Busy);
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    if !session.is_running() {
+        return Ok(ClaudeResume::Busy);
+    }
+    // Asked last: waiting takes long enough to open it elsewhere.
+    if is_running(&config, claude_id) {
+        return Ok(ClaudeResume::Running);
+    }
+    if !is_agreed && typed != TypedInput::default() {
+        return Ok(ClaudeResume::Used);
+    }
+    let is_replaced = sessions.replace_shell(session, typed, &first, || session.runs_nothing())?;
+    Ok(if is_replaced {
+        ClaudeResume::Started
+    } else if session.typed() != typed {
+        ClaudeResume::Used
+    } else {
+        ClaudeResume::Busy
+    })
+}
+
+#[cfg(not(windows))]
 fn resume(
     session: &PtySession,
     claude_id: &str,
@@ -342,6 +454,31 @@ pub async fn claude_find_mentions(
     .await
 }
 
+/// What the work in the session `id`, which the terminal `session_id` has or
+/// had open, is. None when there is no record of it.
+#[tauri::command]
+pub async fn claude_recap(
+    app: AppHandle,
+    state: State<'_, SharedAppState>,
+    session_id: String,
+    id: String,
+) -> Result<Option<Recap>, AppError> {
+    let state = Arc::clone(state.inner());
+    blocking(move || {
+        // Its shell can have been started with another profile.
+        let config = match state.sessions().get_session(&session_id) {
+            Ok(session) => config_dir(|key| session.env(key)),
+            Err(_) => config_dir(from(&default_env(&app, &state)?)),
+        };
+        let Some(config) = config else {
+            return Ok(None);
+        };
+        recap(&config, &id)
+            .map_err(|error| AppError::Message(format!("record not readable: {error}")))
+    })
+    .await
+}
+
 /// The Claude session that a terminal has open now, and what it does.
 #[tauri::command(async)]
 pub fn claude_session_of(
@@ -349,7 +486,7 @@ pub fn claude_session_of(
     session_id: String,
 ) -> Result<Option<ClaudeNow>, AppError> {
     let session = state.sessions().get_session(&session_id)?;
-    Ok(session.foreground_process_group().and_then(|process_id| {
+    Ok(session.program_in_front().and_then(|process_id| {
         session_of_process(&config_dir(|key| session.env(key))?, process_id)
     }))
 }
@@ -382,5 +519,264 @@ mod tests {
             serde_json::to_value(ClaudeSearch::TimedOut).unwrap(),
             json!({ "state": "timedOut" })
         );
+    }
+
+    /// With real shells and a program in the place of `claude.exe`.
+    #[cfg(windows)]
+    mod on_windows {
+        use std::fs;
+        use std::time::Instant;
+
+        use tempfile::{tempdir, TempDir};
+
+        use super::*;
+        use crate::claude::stand_in;
+        use crate::platform::without_verbatim_prefix;
+        use crate::pty::{
+            process_name, OpenSessionRequest, PtyEvent, ResolvedProfile, SessionManager,
+        };
+
+        const A: &str = "0b9d6a52-6c1e-4a53-9d0a-0f0c6f4f1a01";
+        /// A console asks where its cursor is.
+        const WHERE: &str = "\x1b[6n";
+
+        struct Setup {
+            sessions: Arc<SessionManager>,
+            base: PathBuf,
+            _dir: TempDir,
+        }
+
+        fn setup() -> Setup {
+            let dir = tempdir().unwrap();
+            let base = without_verbatim_prefix(fs::canonicalize(dir.path()).unwrap());
+            for folder in ["config/projects/x", "config/sessions", "a bin"] {
+                fs::create_dir_all(base.join(folder)).unwrap();
+            }
+            fs::copy(stand_in::program(), base.join("a bin/claude.exe")).unwrap();
+            Setup {
+                sessions: Arc::new(SessionManager::new()),
+                base,
+                _dir: dir,
+            }
+        }
+
+        impl Setup {
+            /// A folder with session A.
+            fn folder(&self, name: &str) -> PathBuf {
+                let folder = self.base.join(name);
+                fs::create_dir_all(&folder).unwrap();
+                let line = json!({"type": "user", "cwd": folder, "entrypoint": "cli"});
+                let record = format!("config/projects/x/{A}.jsonl");
+                fs::write(self.base.join(record), line.to_string()).unwrap();
+                folder
+            }
+
+            /// A terminal that answers its shell as the page does.
+            fn open(&self, executable: &str, args: &[&str]) -> Arc<PtySession> {
+                let system = |key: &str| std::env::var(key).unwrap_or_default();
+                let path = format!("{};{}", self.base.join("a bin").display(), system("PATH"));
+                let text = |path: PathBuf| path.to_string_lossy().into_owned();
+                let env = HashMap::from([
+                    // As Windows itself spells it.
+                    ("Path".to_owned(), path),
+                    (
+                        "CLAUDE_CONFIG_DIR".to_owned(),
+                        text(self.base.join("config")),
+                    ),
+                    (stand_in::NOTES.to_owned(), text(self.notes())),
+                ]);
+                let (sender, events) = std::sync::mpsc::channel();
+                let sink = Arc::new(move |event: PtyEvent| {
+                    let _ = sender.send(event);
+                });
+                let id = uuid::Uuid::new_v4().to_string();
+                let request = OpenSessionRequest {
+                    session_id: id.clone(),
+                    profile: ResolvedProfile {
+                        executable: executable.to_owned(),
+                        args: args.iter().map(|arg| (*arg).to_owned()).collect(),
+                        env,
+                        cwd: self.base.clone(),
+                    },
+                    cols: 120,
+                    rows: 30,
+                };
+                let sessions = Arc::downgrade(&self.sessions);
+                let terminal = id.clone();
+                std::thread::spawn(move || {
+                    let mut said = String::new();
+                    for event in events {
+                        let PtyEvent::Output { data, .. } = event else {
+                            continue;
+                        };
+                        let Some(sessions) = sessions.upgrade() else {
+                            return;
+                        };
+                        // It can come in two parts.
+                        said.push_str(&data);
+                        while let Some(at) = said.find(WHERE) {
+                            said.drain(..at + WHERE.len());
+                            // Closed meanwhile, at the end of a test.
+                            let _ = sessions.write(&terminal, "\x1b[1;1R");
+                        }
+                    }
+                });
+                self.sessions.open(request, sink).unwrap();
+                self.sessions.get_session(&id).unwrap()
+            }
+
+            fn notes(&self) -> PathBuf {
+                self.base.join("notes.txt")
+            }
+
+            fn resume(&self, session: &Arc<PtySession>, is_agreed: bool) -> ClaudeResume {
+                resume(&self.sessions, session, A, is_agreed, || Ok(false)).unwrap()
+            }
+
+            /// Where `claude.exe` ran, and with what.
+            fn noted(&self) -> Vec<String> {
+                wait_for("claude.exe", || {
+                    let notes = fs::read_to_string(self.notes()).ok()?;
+                    let lines: Vec<_> = notes.lines().map(str::to_owned).collect();
+                    (lines.last()? == "end").then_some(lines)
+                })
+            }
+        }
+
+        fn wait_for<T>(what: &str, mut look: impl FnMut() -> Option<T>) -> T {
+            let started = Instant::now();
+            loop {
+                if let Some(found) = look() {
+                    return found;
+                }
+                assert!(started.elapsed() < Duration::from_secs(40), "no {what}");
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
+
+        fn goes_on_in(shell: &str, folders: &[&str]) {
+            let setup = setup();
+            for name in folders {
+                let folder = setup.folder(name);
+                // The shells look in the current folder, too.
+                let planted = format!("@echo planted> \"{}\"", setup.notes().display());
+                fs::write(folder.join("claude.cmd"), planted).unwrap();
+                let before = setup.open(shell, &[]);
+                assert_eq!(setup.resume(&before, false), ClaudeResume::Started);
+                assert_eq!(
+                    setup.noted(),
+                    [&*folder.to_string_lossy(), "--resume", A, "end"],
+                    "{shell} in {name}"
+                );
+                assert!(!before.is_running());
+                let id = &before.session_id;
+                let now = setup.sessions.get_session(id).unwrap();
+                let agent = wait_for("agent", || now.program_in_front());
+                assert_eq!(process_name(agent).as_deref(), Some("claude.exe"));
+                wait_for("title", || now.info().foreground_process_title);
+                assert!(!now.runs_nothing());
+                setup.sessions.close(id).unwrap();
+                wait_for("end of claude", || {
+                    process_name(agent).is_none().then_some(())
+                });
+                fs::remove_file(setup.notes()).unwrap();
+            }
+        }
+
+        const FOLDERS: [&str; 8] = [
+            "a b",
+            "a !b! c",
+            "x&y",
+            "100%TEMP%",
+            "it's $(1)",
+            "a^b (1)",
+            "Türkçe",
+            "日本 ‘x’",
+        ];
+
+        #[test]
+        fn goes_on_with_a_session_in_cmd() {
+            goes_on_in("cmd.exe", &FOLDERS);
+        }
+
+        #[test]
+        fn goes_on_with_a_session_in_powershell() {
+            goes_on_in("powershell.exe", &FOLDERS);
+        }
+
+        #[test]
+        fn asks_before_it_forgets_what_the_user_typed() {
+            let setup = setup();
+            setup.folder("shop");
+            let session = setup.open("cmd.exe", &[]);
+            let id = &session.session_id;
+            setup.sessions.write(id, "echo x").unwrap();
+            assert_eq!(setup.resume(&session, false), ClaudeResume::Used);
+            assert!(session.is_running());
+            assert_eq!(setup.resume(&session, true), ClaudeResume::Started);
+            assert_eq!(setup.noted()[1..3], ["--resume", A]);
+            setup.sessions.close(id).unwrap();
+        }
+
+        #[test]
+        fn does_not_go_on_in_a_shell_that_has_ended() {
+            let setup = setup();
+            setup.folder("shop");
+            let session = setup.open("cmd.exe", &[]);
+            let id = &session.session_id;
+            setup.sessions.write(id, "exit\r").unwrap();
+            wait_for("end", || (!session.is_running()).then_some(()));
+            assert_eq!(setup.resume(&session, true), ClaudeResume::Busy);
+            assert!(!setup.notes().exists());
+            setup.sessions.close(id).unwrap();
+        }
+
+        #[test]
+        fn leaves_a_program_alone() {
+            let setup = setup();
+            setup.folder("shop");
+            let session = setup.open("cmd.exe", &[]);
+            let id = &session.session_id;
+            let command = "ping -n 60 127.0.0.1 >nul\r";
+            setup.sessions.write(id, command).unwrap();
+            wait_for("ping", || (!session.runs_nothing()).then_some(()));
+            assert_eq!(setup.resume(&session, true), ClaudeResume::Busy);
+            assert!(session.is_running());
+            setup.sessions.close(id).unwrap();
+        }
+
+        #[test]
+        fn does_not_open_a_session_twice() {
+            let setup = setup();
+            setup.folder("shop");
+            let mut elsewhere = std::process::Command::new(setup.base.join("a bin/claude.exe"))
+                .env(stand_in::NOTES, setup.notes())
+                .spawn()
+                .unwrap();
+            setup.noted();
+            let file = format!("config/sessions/{}.json", elsewhere.id());
+            let entry = json!({"sessionId": A, "kind": "interactive"});
+            fs::write(setup.base.join(file), entry.to_string()).unwrap();
+            let session = setup.open("cmd.exe", &[]);
+            assert_eq!(setup.resume(&session, false), ClaudeResume::Running);
+            elsewhere.kill().unwrap();
+            elsewhere.wait().unwrap();
+            assert_eq!(setup.resume(&session, false), ClaudeResume::Started);
+            setup.sessions.close(&session.session_id).unwrap();
+        }
+
+        #[test]
+        fn says_what_is_missing() {
+            let setup = setup();
+            let session = setup.open("cmd.exe", &[]);
+            assert_eq!(setup.resume(&session, false), ClaudeResume::Missing);
+            setup.folder("shop");
+            let other = setup.open("cmd.exe", &["/K", "echo x"]);
+            assert_eq!(setup.resume(&other, false), ClaudeResume::WrongShell);
+            assert!(session.is_running() && other.is_running());
+            for session in [session, other] {
+                setup.sessions.close(&session.session_id).unwrap();
+            }
+        }
     }
 }

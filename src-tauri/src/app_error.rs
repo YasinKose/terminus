@@ -25,6 +25,8 @@ pub enum AppError {
     GitOpFailed(String),
     #[error("{0}")]
     GitPathDenied(String),
+    #[error("the repository has changed meanwhile")]
+    GitChanged,
     #[error("{0}")]
     TmuxUnavailable(String),
     #[error("{0}")]
@@ -114,6 +116,12 @@ impl AppError {
                 details: None,
                 recoverable: true,
             },
+            AppError::GitChanged => ErrorPayload {
+                code: "GIT_CHANGED",
+                message: self.to_string(),
+                details: None,
+                recoverable: true,
+            },
             AppError::TmuxUnavailable(message) => ErrorPayload {
                 code: "TMUX_UNAVAILABLE",
                 message,
@@ -176,6 +184,12 @@ impl AppError {
             AppError::GitPathDenied(message) => ErrorPayload {
                 code: "GIT_PATH_DENIED",
                 message: message.clone(),
+                details: None,
+                recoverable: true,
+            },
+            AppError::GitChanged => ErrorPayload {
+                code: "GIT_CHANGED",
+                message: self.to_string(),
                 details: None,
                 recoverable: true,
             },

@@ -7,9 +7,11 @@ use std::time::SystemTime;
 
 use parking_lot::Mutex;
 
-use super::ask::{ask, find_claude, read_answer, Question, SearchAnswer, SearchError, SearchRun};
+use super::ask::{ask, read_answer, Question, SearchAnswer, SearchError, SearchRun};
 use super::digest::{digest, fold, Digest};
+use super::program::find_claude;
 use super::{clean, listed, own_process, ClaudeSession, ProjectFolders};
+use crate::platform::{env_value, strip_root};
 
 pub(super) const MAX_REQUEST_CHARS: usize = 2_000;
 /// About 40 000 tokens for all conversations together.
@@ -59,7 +61,7 @@ pub fn search(
     if request.is_empty() || found.is_empty() {
         return Ok(SearchAnswer::default());
     }
-    let claude = find_claude(env.get("PATH").map(String::as_str)).ok_or(SearchError::NoClaude)?;
+    let claude = find_claude(|key| env_value(env, key).cloned()).ok_or(SearchError::NoClaude)?;
     let words = words_of(&request);
     let (mut sessions, records): (Vec<_>, Vec<_>) = found
         .into_iter()
@@ -69,7 +71,7 @@ pub fn search(
     let root = project.given.to_string_lossy();
     for session in &mut sessions {
         // Where the project is on this computer says nothing about them.
-        let inside = session.cwd.strip_prefix(&*root).unwrap_or_default();
+        let inside = strip_root(&session.cwd, &root).unwrap_or_default();
         session.cwd = clean(inside.trim_start_matches(['/', '\\'])).unwrap_or_else(|| ".".into());
     }
     let folder = project.given.file_name().unwrap_or_default();
@@ -160,6 +162,9 @@ fn question(
             session.title.as_deref().unwrap_or("(no title)"),
             match (session.running, session.movable) {
                 (true, true) => "OPEN in another terminal",
+                (true, false) if session.close_there => {
+                    "OPEN in another terminal, has to be closed there first"
+                }
                 (true, false) => "RUNNING in the background or open twice, cannot be moved here",
                 (false, _) => "closed",
             },
@@ -169,7 +174,10 @@ fn question(
         ));
         conversations.describe(digest, &mut list);
     }
-    let open = sessions.iter().filter(|session| session.movable).count();
+    let open = sessions
+        .iter()
+        .filter(|session| session.movable || session.close_there)
+        .count();
     format!(
         "<request>{}</request>\n\nProject: {}\n{} sessions, {open} of them open in another terminal:\n{}",
         plain(request),
@@ -557,6 +565,7 @@ mod tests {
             updated_at,
             running,
             movable: running,
+            close_there: false,
         }
     }
 
@@ -597,5 +606,14 @@ mod tests {
         assert!(text.contains("cannot be moved here | last used 4 days ago |"));
         assert!(text.contains("  closed | last used 5 hours ago |"));
         assert!(text.contains("  closed | last used 4 days ago |"));
+
+        let on_windows = [ClaudeSession {
+            movable: false,
+            close_there: true,
+            ..session(true, 0)
+        }];
+        let text = question("the open one", "shop", &on_windows, &digests, &[], now);
+        assert!(text.contains("1 sessions, 1 of them open in another terminal:"));
+        assert!(text.contains("  OPEN in another terminal, has to be closed there first |"));
     }
 }

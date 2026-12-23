@@ -7,15 +7,14 @@ pub fn recognized_process_title(process_name: &str) -> Option<&'static str> {
     let executable = Path::new(process_name)
         .file_name()
         .and_then(|name| name.to_str())?;
-    let normalized = executable
-        .strip_suffix(".exe")
-        .unwrap_or(executable)
-        .to_ascii_lowercase();
+    let normalized = executable.to_ascii_lowercase();
 
-    match normalized.as_str() {
+    match normalized.strip_suffix(".exe").unwrap_or(&normalized) {
         "codex" => Some("Codex"),
         "claude" => Some("Claude Code"),
         "opencode" => Some("OpenCode"),
+        // An update on Windows renames the program that runs.
+        name if name.starts_with("claude.exe.old.") => Some("Claude Code"),
         _ => None,
     }
 }
@@ -43,9 +42,21 @@ pub(crate) fn process_name(process_id: i32) -> Option<String> {
         .filter(|name| !name.is_empty())
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(windows)]
+use super::windows_processes::parent_process;
+#[cfg(windows)]
+pub(crate) use super::windows_processes::{hides_its_name, process_name, process_started_at};
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 pub(crate) fn process_name(_process_id: i32) -> Option<String> {
     None
+}
+
+/// A process that runs but may not be looked at; its name is never missing for
+/// another reason elsewhere.
+#[cfg(not(windows))]
+pub(crate) fn hides_its_name(_process_id: i32) -> bool {
+    false
 }
 
 #[cfg(target_os = "macos")]
@@ -91,7 +102,7 @@ fn parent_process(process_id: i32) -> Option<i32> {
     i32::try_from(stat_field(process_id, 4)?).ok()
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 fn parent_process(_process_id: i32) -> Option<i32> {
     None
 }
@@ -158,7 +169,7 @@ pub(crate) fn process_started_at(process_id: i32) -> Option<SystemTime> {
     Some(UNIX_EPOCH + Duration::from_secs(seconds))
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 pub(crate) fn process_started_at(_process_id: i32) -> Option<SystemTime> {
     None
 }

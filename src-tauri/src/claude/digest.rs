@@ -248,42 +248,53 @@ pub(super) fn messages_in(
     goes_on: impl Fn() -> bool,
     mut found: impl FnMut(Said),
 ) {
-    let _ = each_line(
-        BufReader::with_capacity(256 * 1024, record),
-        goes_on,
-        |line| {
-            let has = |text: &str| memmem::find(line, text.as_bytes()).is_some();
-            let from_user = has(r#""type":"user""#);
-            if has(r#""tool_result""#) || !(from_user || has(r#""type":"assistant""#)) {
-                return;
-            }
-            let Ok(entry) = serde_json::from_slice::<Entry>(line) else {
-                return;
-            };
-            let from_user = entry.kind.as_deref() == Some("user");
-            if entry.is_meta || entry.is_compact_summary || entry.is_sidechain {
-                return;
-            }
-            let texts = match entry.message.and_then(|message| message.content) {
-                Some(Content::Text(text)) => vec![text],
-                Some(Content::Parts(parts)) => parts
-                    .into_iter()
-                    .filter(|part| part.kind == "text")
-                    .filter_map(|part| part.text)
-                    .collect(),
-                None => return,
-            };
-            let text = texts.join("\n");
-            if !from_user && text.trim() == NOTHING_SAID {
-                return;
-            }
-            found(Said {
-                from_user,
-                text,
-                at: entry.timestamp.as_deref().and_then(milliseconds),
-            });
-        },
-    );
+    // As far as it can be read.
+    let _ = lines_in(record, goes_on, |line| {
+        if let Some(message) = message_in(line) {
+            found(message);
+        }
+    });
+}
+
+/// What either side wrote, if this line of a record holds that.
+pub(super) fn message_in(line: &[u8]) -> Option<Said> {
+    let has = |text: &str| memmem::find(line, text.as_bytes()).is_some();
+    let is_message = has(r#""type":"user""#) || has(r#""type":"assistant""#);
+    if !is_message || has(r#""tool_result""#) {
+        return None;
+    }
+    let entry = serde_json::from_slice::<Entry>(line).ok()?;
+    let from_user = match entry.kind.as_deref()? {
+        "user" => true,
+        "assistant" => false,
+        _ => return None,
+    };
+    if entry.is_meta || entry.is_compact_summary || entry.is_sidechain {
+        return None;
+    }
+    let texts = match entry.message?.content? {
+        Content::Text(text) => vec![text],
+        Content::Parts(parts) => parts
+            .into_iter()
+            .filter(|part| part.kind == "text")
+            .filter_map(|part| part.text)
+            .collect(),
+    };
+    let text = texts.join("\n");
+    (from_user || text.trim() != NOTHING_SAID).then(|| Said {
+        from_user,
+        text,
+        at: entry.timestamp.as_deref().and_then(milliseconds),
+    })
+}
+
+/// Every line of a record that is not too long, while `goes_on` is true.
+pub(super) fn lines_in(
+    record: impl Read,
+    goes_on: impl Fn() -> bool,
+    found: impl FnMut(&[u8]),
+) -> std::io::Result<()> {
+    each_line(BufReader::with_capacity(256 * 1024, record), goes_on, found)
 }
 
 /// Leaves out lines above the limit without keeping them in memory. Asks for
@@ -322,7 +333,7 @@ fn each_line(
 }
 
 /// Since 1970, of a time as Claude Code notes it: 2026-12-23T08:30:00.250Z
-fn milliseconds(time: &str) -> Option<u64> {
+pub(super) fn milliseconds(time: &str) -> Option<u64> {
     let number = |range: std::ops::Range<usize>| time.get(range)?.parse::<u64>().ok();
     let marks = [(4, b'-'), (7, b'-'), (10, b'T'), (13, b':'), (16, b':')];
     let is_utc = time.ends_with('Z')

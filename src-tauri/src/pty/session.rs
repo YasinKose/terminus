@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -14,10 +13,16 @@ use serde::Serialize;
 
 use super::events::PtyEvent;
 use super::output::{decode_utf8, FlowGate};
-use super::process_title::{process_name, recognized_process_title};
+use super::process_title::process_name;
+#[cfg(not(windows))]
+use super::process_title::recognized_process_title;
+use super::profile::ResolvedProfile;
 use super::prompt::TypedInput;
 #[cfg(unix)]
 use super::prompt::{edits_a_line, is_known_shell};
+#[cfg(windows)]
+use super::windows_processes::{all_processes, process_started_at, recent_processes};
+use crate::platform::env_value;
 use crate::AppError;
 
 const READ_BUFFER_BYTES: usize = 8 * 1024;
@@ -37,6 +42,8 @@ const PROMPT_WAIT: Duration = Duration::from_secs(2);
 /// Start-up files can take long, and nobody waits for the command.
 const UNASKED_PROMPT_WAIT: Duration = Duration::from_secs(15);
 
+/// Tells the page. It must not wait for the manager, which can hold its locks
+/// while it tells something itself.
 pub type EventSink = Arc<dyn Fn(PtyEvent) + Send + Sync>;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -78,15 +85,36 @@ pub enum CommandRun {
     Unwanted,
 }
 
+/// What has the terminal.
+struct Front {
+    /// Of a known agent.
+    title: Option<String>,
+    is_shell: bool,
+}
+
+/// How long after the last output a program can still begin or end.
+#[cfg(windows)]
+const LAST_CHANGE: Duration = Duration::from_millis(500);
+
+/// When to look again at what runs in a terminal.
+#[cfg(windows)]
+#[derive(Default)]
+struct Looked {
+    seq: Option<u64>,
+    due: Option<Instant>,
+}
+
 pub struct PtySession {
     pub session_id: String,
     pub cwd: PathBuf,
+    /// Where the shell itself has said that it is.
+    told_dir: Mutex<Option<PathBuf>>,
     master: Mutex<Option<Box<dyn MasterPty + Send>>>,
     writer: Mutex<Option<Sender<Vec<u8>>>>,
     write_failed: AtomicBool,
     input: Mutex<TypedInput>,
-    /// Set for the shell on top of what Terminus itself has.
-    env: HashMap<String, String>,
+    /// How the user wants the shell to be.
+    profile: ResolvedProfile,
     flow: FlowGate,
     child_killer: Mutex<Option<Box<dyn ChildKiller + Send + Sync>>>,
     child_process_id: Option<u32>,
@@ -96,6 +124,10 @@ pub struct PtySession {
     seq: AtomicU64,
     sink: RwLock<EventSink>,
     closing: AtomicBool,
+    /// Another shell takes its place.
+    is_replaced: AtomicBool,
+    /// Somebody gave it a size since it started.
+    has_own_size: AtomicBool,
     exit_emitted: AtomicBool,
     foreground_process_title: RwLock<Option<String>>,
     reader_join: Mutex<Option<JoinHandle<()>>>,
@@ -109,7 +141,7 @@ impl PtySession {
     pub fn new(
         session_id: String,
         cwd: PathBuf,
-        env: HashMap<String, String>,
+        profile: ResolvedProfile,
         master: Box<dyn MasterPty + Send>,
         mut writer: Box<dyn Write + Send>,
         child: Box<dyn Child + Send + Sync>,
@@ -124,11 +156,12 @@ impl PtySession {
         let session = Arc::new(Self {
             session_id: session_id.clone(),
             cwd,
+            told_dir: Mutex::new(None),
             master: Mutex::new(Some(master)),
             writer: Mutex::new(Some(write_tx)),
             write_failed: AtomicBool::new(false),
             input: Mutex::new(TypedInput::default()),
-            env,
+            profile,
             flow: FlowGate::default(),
             child_killer: Mutex::new(Some(child_killer)),
             child_process_id,
@@ -138,6 +171,8 @@ impl PtySession {
             seq: AtomicU64::new(0),
             sink: RwLock::new(sink),
             closing: AtomicBool::new(false),
+            is_replaced: AtomicBool::new(false),
+            has_own_size: AtomicBool::new(false),
             exit_emitted: AtomicBool::new(false),
             foreground_process_title: RwLock::new(None),
             reader_join: Mutex::new(None),
@@ -152,6 +187,7 @@ impl PtySession {
         }
         session.emit(PtyEvent::Started {
             session_id: session_id.clone(),
+            cwd: session.cwd.clone(),
         });
 
         let (read_tx, read_rx) = mpsc::sync_channel::<Vec<u8>>(READ_QUEUE_LEN);
@@ -220,26 +256,53 @@ impl PtySession {
             session_id: self.session_id.clone(),
             lifecycle: self.lifecycle.read().clone(),
             cwd: self.cwd.clone(),
-            cols: self.cols.load(Ordering::Relaxed) as u16,
-            rows: self.rows.load(Ordering::Relaxed) as u16,
+            cols: self.cols.load(Ordering::SeqCst) as u16,
+            rows: self.rows.load(Ordering::SeqCst) as u16,
             foreground_process_title: self.foreground_process_title.read().clone(),
         }
     }
 
     pub fn set_sink(&self, sink: EventSink) {
-        *self.sink.write() = sink;
+        self.swap_sink(sink);
+    }
+
+    fn swap_sink(&self, sink: EventSink) -> EventSink {
+        let before = std::mem::replace(&mut *self.sink.write(), sink);
         self.flow.reset();
+        before
+    }
+
+    /// Falls silent for a shell that takes its place, which gets the sink. None
+    /// when this one stays: it has ended, or the user has typed since `typed`.
+    pub(super) fn give_way(&self, typed: TypedInput) -> Option<EventSink> {
+        let input = self.input.lock().expect("input");
+        // Held as well, so it cannot end in between.
+        let lifecycle = self.lifecycle.read();
+        if *input != typed || *lifecycle != SessionLifecycle::Running {
+            return None;
+        }
+        self.is_replaced.store(true, Ordering::SeqCst);
+        Some(self.swap_sink(Arc::new(|_| {})))
+    }
+
+    /// What the user has typed since the shell started.
+    pub fn typed(&self) -> TypedInput {
+        *self.input.lock().expect("input")
     }
 
     pub fn ack_output(&self, seq: u64) {
         self.flow.ack(seq);
     }
 
-    pub(super) fn write_input(&self, data: &str) -> Result<(), AppError> {
+    /// False when another shell has taken its place, which should get it.
+    pub(super) fn write_input(&self, data: &str) -> Result<bool, AppError> {
         // Written under the lock, so nothing typed for the user comes between.
         let mut input = self.input.lock().expect("input");
+        if self.is_replaced.load(Ordering::SeqCst) {
+            return Ok(false);
+        }
         input.note(data);
-        self.write_data(data)
+        self.write_data(data).map(|()| true)
     }
 
     /// Waits until the shell can take a command that the user did not type.
@@ -365,9 +428,35 @@ impl PtySession {
             .map_err(|_| AppError::Message("write failed: PTY writer stopped".into()))
     }
 
-    pub fn resize(&self, rows: u16, cols: u16) -> Result<(), AppError> {
-        let guard = self.master.lock().expect("master");
-        let master = guard.as_ref().ok_or_else(|| {
+    /// False when another shell has taken its place, which may not know it.
+    pub(super) fn resize(&self, rows: u16, cols: u16) -> Result<bool, AppError> {
+        let result = {
+            let master = self.master.lock().expect("master");
+            self.has_own_size.store(true, Ordering::SeqCst);
+            self.resize_to(master.as_deref(), rows, cols)
+        };
+        if self.is_replaced.load(Ordering::SeqCst) {
+            return Ok(false);
+        }
+        result.map(|()| true)
+    }
+
+    /// Takes the size that the shell before it had last, unless it was given one
+    /// itself. Keeps the one it has when it cannot.
+    pub(super) fn catch_up(&self, rows: u16, cols: u16) {
+        let master = self.master.lock().expect("master");
+        if !self.has_own_size.load(Ordering::SeqCst) {
+            let _ = self.resize_to(master.as_deref(), rows, cols);
+        }
+    }
+
+    fn resize_to(
+        &self,
+        master: Option<&(dyn MasterPty + Send)>,
+        rows: u16,
+        cols: u16,
+    ) -> Result<(), AppError> {
+        let master = master.ok_or_else(|| {
             AppError::session_not_found(format!("session {} has no master", self.session_id))
         })?;
         master
@@ -378,8 +467,8 @@ impl PtySession {
                 pixel_height: 0,
             })
             .map_err(|e| AppError::Message(format!("resize failed: {e}")))?;
-        self.rows.store(rows as u64, Ordering::Relaxed);
-        self.cols.store(cols as u64, Ordering::Relaxed);
+        self.rows.store(rows as u64, Ordering::SeqCst);
+        self.cols.store(cols as u64, Ordering::SeqCst);
         Ok(())
     }
 
@@ -489,12 +578,15 @@ impl PtySession {
     }
 
     fn emit(&self, event: PtyEvent) {
-        let sink = self.sink.read().clone();
+        // Held meanwhile, so nothing comes after the sink was given away.
+        let sink = self.sink.read();
         sink(event);
     }
 
     fn monitor_foreground_process(&self) {
         let mut shell_was_in_front = true;
+        #[cfg(windows)]
+        let mut looked = Looked::default();
         loop {
             if self.closing.load(Ordering::Relaxed)
                 || !matches!(*self.lifecycle.read(), SessionLifecycle::Running)
@@ -502,14 +594,18 @@ impl PtySession {
                 break;
             }
 
-            let group = self.foreground_process_group();
-            let title = group
-                .and_then(process_name)
-                .as_deref()
-                .and_then(recognized_process_title)
-                .map(str::to_owned);
-            let shell_in_front = group.is_some()
-                && group == self.child_process_id.and_then(|id| i32::try_from(id).ok());
+            #[cfg(not(windows))]
+            let front = Some(self.front());
+            #[cfg(windows)]
+            let front = self.front(&mut looked);
+            let Some(Front {
+                title,
+                is_shell: shell_in_front,
+            }) = front
+            else {
+                thread::sleep(PROCESS_POLL_INTERVAL);
+                continue;
+            };
             let told = self.update_foreground_process_title(title);
             // A program without a known name has ended as well.
             if shell_in_front && !shell_was_in_front && !told {
@@ -518,6 +614,69 @@ impl PtySession {
             shell_was_in_front = shell_in_front;
             thread::sleep(PROCESS_POLL_INTERVAL);
         }
+    }
+
+    #[cfg(not(windows))]
+    fn front(&self) -> Front {
+        let group = self.foreground_process_group();
+        Front {
+            title: group
+                .and_then(process_name)
+                .as_deref()
+                .and_then(recognized_process_title)
+                .map(str::to_owned),
+            is_shell: group.is_some() && group == self.shell_process(),
+        }
+    }
+
+    /// None while nothing can have changed, or when Windows does not tell.
+    #[cfg(windows)]
+    fn front(&self, looked: &mut Looked) -> Option<Front> {
+        let seq = self.seq.load(Ordering::SeqCst);
+        if looked.seq != Some(seq) {
+            looked.seq = Some(seq);
+            looked.due = Some(Instant::now() + LAST_CHANGE);
+        }
+        // A program that begins or ends writes something, or its shell does.
+        let due = looked.due?;
+        let shell = self.shell_process()?;
+        let processes = recent_processes()?;
+        if processes.taken >= due {
+            looked.due = None;
+        }
+        Some(Front {
+            title: processes
+                .agent_in(shell, process_started_at)
+                .map(|(_, title)| title.to_owned()),
+            is_shell: !processes.runs_anything(shell, process_started_at),
+        })
+    }
+
+    fn shell_process(&self) -> Option<i32> {
+        i32::try_from(self.child_process_id?).ok()
+    }
+
+    /// The process of the agent that runs here, or of whatever has the terminal.
+    pub fn program_in_front(&self) -> Option<i32> {
+        #[cfg(not(windows))]
+        {
+            self.foreground_process_group()
+        }
+        #[cfg(windows)]
+        {
+            let (agent, _) =
+                recent_processes()?.agent_in(self.shell_process()?, process_started_at)?;
+            Some(agent)
+        }
+    }
+
+    /// Nothing runs in the shell. False when Windows does not tell.
+    #[cfg(windows)]
+    pub(crate) fn runs_nothing(&self) -> bool {
+        self.shell_process().is_some_and(|shell| {
+            all_processes()
+                .is_some_and(|processes| !processes.runs_anything(shell, process_started_at))
+        })
     }
 
     /// False when there is nothing new to tell.
@@ -563,33 +722,46 @@ impl PtySession {
         if !self.is_running() {
             return None;
         }
-        let process_id = i32::try_from(self.child_process_id?).ok()?;
-        super::process_cwd::process_cwd(process_id)
+        super::process_cwd::process_cwd(self.shell_process()?)
+    }
+
+    /// Notes where the shell says that it is.
+    pub fn told_dir(&self, folder: PathBuf) {
+        *self.told_dir.lock().expect("told dir") = Some(folder);
+    }
+
+    /// Where the shell is, as far as anybody knows. Windows does not tell that,
+    /// nor does a shell that has ended.
+    pub fn last_dir(&self) -> PathBuf {
+        self.current_dir()
+            .or_else(|| self.told_dir.lock().expect("told dir").clone())
+            .unwrap_or_else(|| self.cwd.clone())
     }
 
     /// What the shell was given for a variable when it started.
     pub fn env(&self, key: &str) -> Option<String> {
-        self.env
-            .get(key)
+        env_value(&self.profile.env, key)
             .cloned()
             .or_else(|| std::env::var(key).ok())
     }
 
-    fn is_running(&self) -> bool {
+    pub fn profile(&self) -> &ResolvedProfile {
+        &self.profile
+    }
+
+    pub(crate) fn is_running(&self) -> bool {
         matches!(*self.lifecycle.read(), SessionLifecycle::Running)
     }
 
     fn shell_name(&self) -> Option<String> {
-        process_name(i32::try_from(self.child_process_id?).ok()?)
+        process_name(self.shell_process()?)
     }
 
     /// Whether the shell itself waits for a command, with nothing in front.
     fn at_prompt(&self) -> bool {
         #[cfg(unix)]
         {
-            let shell = self
-                .child_process_id
-                .and_then(|process_id| i32::try_from(process_id).ok());
+            let shell = self.shell_process();
             shell.is_some()
                 && self.foreground_process_group() == shell
                 && self
@@ -676,10 +848,7 @@ impl PtySession {
         // portable-pty starts the shell as a session leader. Interactive
         // programs such as Codex may move into a separate foreground group,
         // so both groups must receive the shutdown signal.
-        let shell_process_group = self
-            .child_process_id
-            .and_then(|pid| i32::try_from(pid).ok());
-        for process_group in [foreground_process_group, shell_process_group]
+        for process_group in [foreground_process_group, self.shell_process()]
             .into_iter()
             .flatten()
         {

@@ -3,7 +3,9 @@ use std::sync::Arc;
 
 use tauri::{AppHandle, State};
 
-use crate::files::{chosen_editor, editors, find, open};
+use crate::files::{chosen_editor, editors, find, open, open_folder, Editor};
+use crate::platform::HOME;
+use crate::pty::SessionManager;
 use crate::state::SharedAppState;
 use crate::AppError;
 
@@ -12,7 +14,7 @@ const EDITOR: &str = "files.editor";
 /// More than one line of output can hold.
 const MAX_PATHS: usize = 64;
 
-async fn blocking<T: Send + 'static>(
+pub(super) async fn blocking<T: Send + 'static>(
     task: impl FnOnce() -> Result<T, AppError> + Send + 'static,
 ) -> Result<T, AppError> {
     tauri::async_runtime::spawn_blocking(task)
@@ -20,9 +22,13 @@ async fn blocking<T: Send + 'static>(
         .map_err(|error| AppError::Message(format!("file task failed: {error}")))?
 }
 
+/// Where the shell of a terminal is.
+fn folder_of(sessions: &SessionManager, session_id: &str) -> Option<PathBuf> {
+    Some(sessions.get_session(session_id).ok()?.last_dir())
+}
+
 fn home() -> Option<PathBuf> {
-    let key = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
-    std::env::var_os(key).map(PathBuf::from)
+    std::env::var_os(HOME).map(PathBuf::from)
 }
 
 /// For every text the file that it names, seen from the folder of a terminal.
@@ -34,12 +40,7 @@ pub async fn find_files(
 ) -> Result<Vec<Option<String>>, AppError> {
     let state = Arc::clone(state.inner());
     blocking(move || {
-        let sessions = state.sessions();
-        // Windows does not tell where a shell is, only where it began.
-        let folder = match sessions.current_dir(&session_id).ok().flatten() {
-            Some(folder) => Some(folder),
-            None => sessions.session_info(&session_id).map(|info| info.cwd),
-        };
+        let folder = folder_of(state.sessions(), &session_id);
         let home = home();
         Ok(paths
             .iter()
@@ -61,10 +62,32 @@ pub async fn open_file(
     column: Option<u32>,
 ) -> Result<(), AppError> {
     let state = Arc::clone(state.inner());
+    blocking(move || open(&path, line, column, editor_of_user(&app, &state)?)).await
+}
+
+fn editor_of_user(app: &AppHandle, state: &SharedAppState) -> Result<Editor, AppError> {
+    let saved = state.with_repository(app, |repo| repo.setting(EDITOR))?;
+    let id = saved.as_ref().and_then(|id| id.as_str());
+    Ok(chosen_editor(id, &editors()))
+}
+
+/// Shows the folder that a terminal is in, in the editor of the user or in the
+/// file manager.
+#[tauri::command]
+pub async fn open_session_folder(
+    app: AppHandle,
+    state: State<'_, SharedAppState>,
+    session_id: String,
+    in_editor: bool,
+) -> Result<(), AppError> {
+    let state = Arc::clone(state.inner());
     blocking(move || {
-        let saved = state.with_repository(&app, |repo| repo.setting(EDITOR))?;
-        let editor = chosen_editor(saved.as_ref().and_then(|id| id.as_str()), &editors());
-        open(&path, line, column, editor)
+        let folder = folder_of(state.sessions(), &session_id)
+            .ok_or_else(|| AppError::session_not_found("the terminal has no folder"))?;
+        let editor = in_editor
+            .then(|| editor_of_user(&app, &state))
+            .transpose()?;
+        open_folder(&folder, editor)
     })
     .await
 }

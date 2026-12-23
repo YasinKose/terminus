@@ -6,6 +6,7 @@ use tauri::ipc::Channel;
 use tauri::{AppHandle, State};
 
 use crate::persistence::ProfileRecord;
+use crate::platform::without_verbatim_prefix;
 use crate::pty::{
     resolve_profile, EventSink, OpenSessionRequest, PtyEvent, ResolveProfileInput, SessionInfo,
     SessionLifecycle,
@@ -218,9 +219,19 @@ pub fn session_cwd(
     Ok(cwd.and_then(|path| validate_cwd_path(&path.to_string_lossy())))
 }
 
+/// The shell of a terminal has said that it is in the folder `path`.
 #[tauri::command]
-pub fn validate_cwd(path: String) -> Result<Option<String>, AppError> {
-    Ok(validate_cwd_path(&path))
+pub fn validate_cwd(
+    state: State<'_, SharedAppState>,
+    session_id: String,
+    path: String,
+) -> Result<Option<String>, AppError> {
+    let folder = validate_cwd_path(&path);
+    if let Some(folder) = &folder {
+        let session = state.sessions().get_session(&session_id)?;
+        session.told_dir(PathBuf::from(folder));
+    }
+    Ok(folder)
 }
 
 pub fn validate_cwd_path(path: &str) -> Option<String> {
@@ -239,7 +250,7 @@ pub fn validate_cwd_path(path: &str) -> Option<String> {
     if !meta.is_dir() {
         return None;
     }
-    let canonical = std::fs::canonicalize(&candidate).ok()?;
+    let canonical = without_verbatim_prefix(std::fs::canonicalize(&candidate).ok()?);
     Some(canonical.to_string_lossy().to_string())
 }
 

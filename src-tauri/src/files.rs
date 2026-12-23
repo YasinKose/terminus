@@ -51,6 +51,13 @@ impl Editor {
         }
     }
 
+    /// Only where the maker of the editor says that a folder can be opened so.
+    fn folder_link(self, path: &str) -> Option<String> {
+        matches!(self, Self::VsCode | Self::Cursor | Self::Zed)
+            .then(|| self.link(path, None, None))
+            .flatten()
+    }
+
     fn link(self, path: &str, line: Option<u32>, column: Option<u32>) -> Option<String> {
         let id = self.id();
         // On Windows a path has no slash in front of the drive.
@@ -73,6 +80,25 @@ impl Editor {
             }
         }
     }
+}
+
+/// Shows a folder in the file manager, or in an editor that can open one.
+pub fn open_folder(folder: &Path, editor: Option<Editor>) -> Result<(), AppError> {
+    let found = existing(folder)
+        .filter(|folder| folder.is_dir())
+        .ok_or_else(|| AppError::Message(format!("folder not found: {}", folder.display())))?;
+    let link = editor
+        .zip(found.to_str())
+        .and_then(|(editor, path)| editor.folder_link(path));
+    match link {
+        Some(link) => open_link(link),
+        None => show_in_folder(&found),
+    }
+}
+
+fn open_link(link: String) -> Result<(), AppError> {
+    open::that_detached(link)
+        .map_err(|error| AppError::Message(format!("failed to open the editor: {error}")))
 }
 
 fn encode(path: &str) -> String {
@@ -300,8 +326,7 @@ pub fn open(
         .to_str()
         .and_then(|path| editor.link(path, line, column));
     match (way(&found, &metadata), link) {
-        (Way::Edit, Some(link)) => open::that_detached(link)
-            .map_err(|error| AppError::Message(format!("failed to open the editor: {error}"))),
+        (Way::Edit, Some(link)) => open_link(link),
         (Way::Edit, None) => with_system(&found, &["-t"]),
         (Way::View, _) => with_system(&found, &["-b", "com.apple.Preview"]),
         (Way::ShowInFolder, _) => show_in_folder(&found),
@@ -489,6 +514,9 @@ mod tests {
             "vscode://file/C:/a/b.ts"
         );
         assert_eq!(Editor::System.link(path, None, None), None);
+        assert_eq!(Editor::Zed.folder_link("/a b").unwrap(), "zed://file/a%20b");
+        assert_eq!(Editor::PhpStorm.folder_link("/a"), None);
+        assert_eq!(Editor::System.folder_link("/a"), None);
     }
 
     #[test]
@@ -505,6 +533,9 @@ mod tests {
     fn opens_only_what_exists() {
         for path in ["pay.ts", "/no/such/file.ts", "-a Calculator", ""] {
             assert!(open(path, None, None, Editor::System).is_err(), "{path}");
+            assert!(open_folder(Path::new(path), None).is_err(), "{path}");
         }
+        let file = tempfile::NamedTempFile::new().unwrap();
+        assert!(open_folder(file.path(), None).is_err());
     }
 }

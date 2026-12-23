@@ -8,10 +8,12 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Deserialize;
 
-use super::ask::{ask, find_claude, read_answer, Question, SearchAnswer, SearchError, SearchRun};
+use super::ask::{ask, read_answer, Question, SearchAnswer, SearchError, SearchRun};
 use super::digest::{excerpt_up_to, fold, names, Digest, Said};
+use super::program::find_claude;
 use super::search::{ago, plain, read_digests, words_of, Conversations, Hints, MAX_REQUEST_CHARS};
 use super::{clean, clean_up_to, records_of};
+use crate::platform::env_value;
 
 /// More than anybody has; the list must not grow without end.
 const MAX_TERMINALS: usize = 200;
@@ -161,7 +163,7 @@ pub fn find_terminals(
     if request.is_empty() || terminals.is_empty() {
         return Ok(SearchAnswer::default());
     }
-    let claude = find_claude(env.get("PATH").map(String::as_str)).ok_or(SearchError::NoClaude)?;
+    let claude = find_claude(|key| env_value(env, key).cloned()).ok_or(SearchError::NoClaude)?;
     let mut used = Vec::new();
     let mut records = Vec::new();
     for terminal in terminals {

@@ -4,7 +4,9 @@ use std::sync::{Arc, OnceLock};
 use parking_lot::Mutex;
 use tauri::{AppHandle, Manager};
 
-use crate::claude::{LatestSearch, SearchRuns};
+use crate::claude::{LatestSearch, SearchRuns, Starts};
+use crate::clipboard::SystemClipboard;
+use crate::commands::GitRoots;
 use crate::persistence::{
     backup_available, create_timestamped_backup, recovery_info_for, reset_database,
     reveal_database_path, try_open_repository, BackupResult, BootstrapOutcome, RecoveryInfo,
@@ -21,6 +23,9 @@ pub struct AppState {
     login_env: OnceLock<LoginEnvironment>,
     claude_search: SearchRuns,
     latest_find: LatestSearch,
+    claude_starts: Starts,
+    git_roots: GitRoots,
+    clipboard: SystemClipboard,
 }
 
 impl AppState {
@@ -33,6 +38,9 @@ impl AppState {
             login_env: OnceLock::new(),
             claude_search: SearchRuns::default(),
             latest_find: LatestSearch::default(),
+            claude_starts: Starts::default(),
+            git_roots: GitRoots::default(),
+            clipboard: SystemClipboard::default(),
         }
     }
 
@@ -47,6 +55,20 @@ impl AppState {
     /// The search through the terminals, which ends the one before.
     pub fn latest_find(&self) -> &LatestSearch {
         &self.latest_find
+    }
+
+    /// The sessions that were just started in a terminal.
+    pub fn claude_starts(&self) -> &Starts {
+        &self.claude_starts
+    }
+
+    pub fn clipboard(&self) -> &SystemClipboard {
+        &self.clipboard
+    }
+
+    /// The working trees that the page can name.
+    pub fn git_roots(&self) -> &GitRoots {
+        &self.git_roots
     }
 
     pub fn login_environment(&self) -> &LoginEnvironment {

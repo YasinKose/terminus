@@ -1,7 +1,8 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
 use crate::persistence::ProfileRecord;
+use crate::platform::{env_value, set_env_value, without_verbatim_prefix};
 use crate::AppError;
 
 #[derive(Debug, Clone)]
@@ -17,7 +18,7 @@ impl LoginEnvironment {
     }
 
     pub fn get(&self, key: &str) -> Option<&str> {
-        self.vars.get(key).map(String::as_str)
+        env_value(&self.vars, key).map(String::as_str)
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (&String, &String)> {
@@ -210,12 +211,13 @@ pub fn resolve_env(
     profile: &ProfileRecord,
     login_env: &LoginEnvironment,
 ) -> Result<HashMap<String, String>, AppError> {
-    let overrides: HashMap<String, String> = serde_json::from_str(&profile.env_json)
+    // In a fixed order, should Windows take two of the names for the same.
+    let overrides: BTreeMap<String, String> = serde_json::from_str(&profile.env_json)
         .map_err(|e| AppError::profile_invalid(format!("invalid profile env_json: {e}")))?;
 
     let mut env = login_env.as_map().clone();
     for (key, value) in overrides {
-        env.insert(key, value);
+        set_env_value(&mut env, key, value);
     }
     apply_term_defaults(&mut env);
     Ok(env)
@@ -243,27 +245,15 @@ fn resolve_cwd(profile: &ProfileRecord, project_root: &Path) -> Result<PathBuf, 
     let canonical = raw
         .canonicalize()
         .map_err(|e| AppError::profile_invalid(format!("cannot canonicalize cwd: {e}")))?;
-    Ok(normalize_windows_verbatim_cwd(canonical))
-}
-
-fn normalize_windows_verbatim_cwd(path: PathBuf) -> PathBuf {
-    let Some(raw) = path.to_str() else {
-        return path;
-    };
-    let Some(stripped) = raw.strip_prefix(r"\\?\") else {
-        return path;
-    };
-    if let Some(unc) = stripped.strip_prefix(r"UNC\") {
-        return PathBuf::from(format!(r"\\{unc}"));
-    }
-    PathBuf::from(stripped)
+    Ok(without_verbatim_prefix(canonical))
 }
 
 fn apply_term_defaults(vars: &mut HashMap<String, String>) {
-    vars.entry("TERM".to_string())
-        .or_insert_with(|| "xterm-256color".to_string());
-    vars.entry("COLORTERM".to_string())
-        .or_insert_with(|| "truecolor".to_string());
+    for (key, value) in [("TERM", "xterm-256color"), ("COLORTERM", "truecolor")] {
+        if env_value(vars, key).is_none() {
+            vars.insert(key.to_owned(), value.to_owned());
+        }
+    }
     // Claude Code only knows by name which terminals draw images. This is its
     // switch for others that do; a profile can set it to 0. The console of
     // Windows lets no image through.
@@ -275,9 +265,8 @@ fn apply_term_defaults(vars: &mut HashMap<String, String>) {
 
 #[cfg(test)]
 mod tests {
-    use super::{apply_term_defaults, normalize_windows_verbatim_cwd};
+    use super::apply_term_defaults;
     use std::collections::HashMap;
-    use std::path::PathBuf;
 
     #[test]
     fn tells_claude_that_images_can_be_drawn_unless_the_profile_says_no() {
@@ -289,19 +278,5 @@ mod tests {
         vars.insert(IMAGES.into(), "0".into());
         apply_term_defaults(&mut vars);
         assert_eq!(vars[IMAGES], "0");
-    }
-
-    #[test]
-    fn removes_the_windows_verbatim_prefix_before_spawning_a_shell() {
-        assert_eq!(
-            normalize_windows_verbatim_cwd(PathBuf::from(r"\\?\C:\Users\Public\PPL_ANTREMAN",)),
-            PathBuf::from(r"C:\Users\Public\PPL_ANTREMAN"),
-        );
-    }
-
-    #[test]
-    fn preserves_normal_paths() {
-        let path = PathBuf::from("/tmp/terminus");
-        assert_eq!(normalize_windows_verbatim_cwd(path.clone()), path);
     }
 }

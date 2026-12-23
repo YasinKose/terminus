@@ -9,6 +9,7 @@ use super::database::Database;
 use super::models::{
     BootstrapState, PaneNode, ProfileRecord, ProjectRecord, SettingValue, WorkspaceRecord,
 };
+use crate::platform::without_verbatim_prefix;
 use crate::AppError;
 
 pub const ACTIVE_PROJECT_SETTING_KEY: &str = "selection.activeProjectId";
@@ -62,7 +63,7 @@ impl Repository {
             }
 
             let now = now_ms();
-            let record = ProjectRecord {
+            let mut record = ProjectRecord {
                 id: Uuid::new_v4().to_string(),
                 canonical_path: canonical_str,
                 display_name: display_name.to_string(),
@@ -88,6 +89,7 @@ impl Repository {
             )
             .map_err(sql_err)?;
 
+            record.canonical_path = shown_path(record.canonical_path);
             Ok(record)
         })
     }
@@ -491,7 +493,7 @@ fn load_projects(conn: &Connection) -> Result<Vec<ProjectRecord>, AppError> {
         .query_map([], |row| {
             Ok(ProjectRecord {
                 id: row.get(0)?,
-                canonical_path: row.get(1)?,
+                canonical_path: shown_path(row.get(1)?),
                 display_name: row.get(2)?,
                 color: row.get(3)?,
                 last_active_workspace_id: row.get(4)?,
@@ -622,7 +624,7 @@ fn find_project_by_path(
         |row| {
             Ok(ProjectRecord {
                 id: row.get(0)?,
-                canonical_path: row.get(1)?,
+                canonical_path: shown_path(row.get(1)?),
                 display_name: row.get(2)?,
                 color: row.get(3)?,
                 last_active_workspace_id: row.get(4)?,
@@ -669,6 +671,14 @@ fn validate_root_json(json: &str) -> Result<(), AppError> {
     Ok(())
 }
 
+/// As the user and other programs write it. The stored one is what a folder is
+/// found by, so it stays as it is.
+fn shown_path(stored: String) -> String {
+    without_verbatim_prefix(PathBuf::from(stored))
+        .to_string_lossy()
+        .into_owned()
+}
+
 fn canonicalize_project_path(path: &Path) -> Result<PathBuf, AppError> {
     let canonical = path
         .canonicalize()
@@ -697,7 +707,7 @@ fn load_project_by_id(
         |row| {
             Ok(ProjectRecord {
                 id: row.get(0)?,
-                canonical_path: row.get(1)?,
+                canonical_path: shown_path(row.get(1)?),
                 display_name: row.get(2)?,
                 color: row.get(3)?,
                 last_active_workspace_id: row.get(4)?,

@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
@@ -73,7 +73,7 @@ struct Runs {
 #[derive(Default)]
 pub struct SearchRun {
     number: u64,
-    process: Mutex<Option<Child>>,
+    process: Mutex<Option<Asked>>,
     cancelled: AtomicBool,
 }
 
@@ -81,7 +81,7 @@ impl SearchRun {
     fn cancel(&self) {
         self.cancelled.store(true, Ordering::SeqCst);
         if let Some(process) = self.process.lock().as_mut() {
-            end_all(process);
+            process.end_all();
         }
     }
 
@@ -130,34 +130,37 @@ impl SearchRuns {
     }
 }
 
-/// Also what it started: `claude` can be a script that runs the real one.
-fn end_all(process: &mut Child) {
-    #[cfg(unix)]
-    if let Ok(group) = i32::try_from(process.id()) {
-        // SAFETY: kill() only takes numbers; the process was started as the
-        // first one of a group with its number.
-        unsafe { libc::kill(-group, libc::SIGKILL) };
-    }
-    // It can have ended by itself.
-    let _ = process.kill();
+/// The Claude that was asked.
+struct Asked {
+    child: Child,
+    #[cfg(windows)]
+    job: Option<crate::platform::Job>,
 }
 
-pub(super) fn find_claude(path: Option<&str>) -> Option<PathBuf> {
-    std::env::split_paths(path?)
-        .filter(|dir| dir.is_absolute())
-        .map(|dir| dir.join("claude"))
-        .find(|file| can_run(file))
-}
-
-fn can_run(file: &Path) -> bool {
-    let Ok(metadata) = file.metadata() else {
-        return false;
-    };
-    #[cfg(unix)]
-    if std::os::unix::fs::PermissionsExt::mode(&metadata.permissions()) & 0o111 == 0 {
-        return false;
+impl Asked {
+    fn new(child: Child) -> Self {
+        Self {
+            #[cfg(windows)]
+            job: crate::platform::Job::of(&child),
+            child,
+        }
     }
-    metadata.is_file()
+
+    /// Also what it started: `claude` can be a script that runs the real one.
+    fn end_all(&mut self) {
+        #[cfg(unix)]
+        if let Ok(group) = i32::try_from(self.child.id()) {
+            // SAFETY: kill() only takes numbers; the process was started as the
+            // first one of a group with its number.
+            unsafe { libc::kill(-group, libc::SIGKILL) };
+        }
+        #[cfg(windows)]
+        if let Some(job) = &self.job {
+            job.end_all();
+        }
+        // It can have ended by itself.
+        let _ = self.child.kill();
+    }
 }
 
 pub(super) struct Question {
@@ -184,7 +187,7 @@ pub(super) fn ask(
         let mut command = Command::new(claude);
         #[cfg(unix)]
         std::os::unix::process::CommandExt::process_group(&mut command, 0);
-        let mut child = command
+        command
             .args(["-p", "--model", MODEL])
             .args(["--output-format", "json"])
             .args(["--json-schema", question.schema])
@@ -209,11 +212,18 @@ pub(super) fn ask(
             .current_dir(std::env::temp_dir())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(failed)?;
+            .stderr(Stdio::null());
+        #[cfg(windows)]
+        {
+            use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
+            std::os::windows::process::CommandExt::creation_flags(&mut command, CREATE_NO_WINDOW);
+            // It is ended as soon as it has answered, which must not fall into
+            // an update: that takes the program away for a moment.
+            command.env("DISABLE_AUTOUPDATER", "1");
+        }
+        let mut child = command.spawn().map_err(failed)?;
         let pipes = (child.stdin.take(), child.stdout.take());
-        *place = Some(child);
+        *place = Some(Asked::new(child));
         pipes
     };
     let (Some(mut stdin), Some(stdout)) = pipes else {
@@ -234,10 +244,10 @@ pub(super) fn ask(
     let deadline = Instant::now() + PATIENCE;
     let ended = loop {
         let mut place = run.process.lock();
-        let Some(child) = place.as_mut() else {
+        let Some(asked) = place.as_mut() else {
             break Err(SearchError::Cancelled);
         };
-        let ended = match child.try_wait() {
+        let ended = match asked.child.try_wait() {
             Ok(None) if Instant::now() < deadline => None,
             Ok(None) => Some(Err(SearchError::TimedOut)),
             Ok(Some(_)) => Some(Ok(())),
@@ -245,8 +255,8 @@ pub(super) fn ask(
         };
         if let Some(ended) = ended {
             // Anything left would keep the pipes open.
-            end_all(child);
-            let _ = child.wait();
+            asked.end_all();
+            let _ = asked.child.wait();
             *place = None;
             break ended;
         }
@@ -340,4 +350,28 @@ pub(super) fn fake_claude(base: &Path, script: &str) -> HashMap<String, String> 
     std::fs::write(&claude, script).unwrap();
     std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
     HashMap::from([("PATH".into(), format!("{}:/usr/bin:/bin", bin.display()))])
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+    use crate::claude::stand_in;
+
+    #[test]
+    fn gives_claude_every_line_as_it_is() {
+        let text = "a \"quoted\" request\nwith & | %PATH% ğ".to_owned();
+        let question = Question {
+            instructions: "Say \"yes\".\nAnd 100% <no> more: ^ & |",
+            schema: r#"{"type":"object"}"#,
+            text: text.clone(),
+        };
+        let runs = SearchRuns::default();
+        let run = runs.begin(1);
+        let said = ask(&run, stand_in::program(), question, &HashMap::new()).unwrap();
+        let said = String::from_utf8(said).unwrap();
+        let parts: Vec<_> = said.split('\u{1f}').collect();
+        assert!(parts.contains(&"Say \"yes\".\nAnd 100% <no> more: ^ & |"));
+        assert!(parts.contains(&r#"{"type":"object"}"#));
+        assert_eq!(*parts.last().unwrap(), text);
+    }
 }

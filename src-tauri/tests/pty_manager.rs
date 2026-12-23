@@ -4,7 +4,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use terminus_lib::pty::{
-    OpenSessionRequest, PtyEvent, ResolvedProfile, SessionInfo, SessionLifecycle, SessionManager,
+    FirstCommand, OpenSessionRequest, PtyEvent, ResolvedProfile, SessionInfo, SessionLifecycle,
+    SessionManager, TypedInput,
 };
 
 fn cat_profile() -> ResolvedProfile {
@@ -124,7 +125,7 @@ fn open_cat(
     let started = wait_for_event(
         &events,
         Duration::from_secs(3),
-        |e| matches!(e, PtyEvent::Started { session_id: id } if id == session_id),
+        |e| matches!(e, PtyEvent::Started { session_id: id, .. } if id == session_id),
     );
     assert!(started.is_some(), "expected Started event");
     (info, events)
@@ -285,7 +286,7 @@ fn close_terminates_hup_resistant_child_tree_within_bound() {
     wait_for_event(
         &events,
         Duration::from_secs(3),
-        |event| matches!(event, PtyEvent::Started { session_id } if session_id == "s-stubborn"),
+        |event| matches!(event, PtyEvent::Started { session_id, .. } if session_id == "s-stubborn"),
     )
     .expect("Started event");
 
@@ -395,7 +396,7 @@ fn open_request_uses_profile_cwd() {
     let _ = wait_for_event(
         &events,
         Duration::from_secs(3),
-        |e| matches!(e, PtyEvent::Started { session_id } if session_id == "s-cwd"),
+        |e| matches!(e, PtyEvent::Started { session_id, .. } if session_id == "s-cwd"),
     )
     .expect("started");
 
@@ -403,4 +404,148 @@ fn open_request_uses_profile_cwd() {
     assert_eq!(info.cwd, cwd);
 
     manager.close("s-cwd").expect("close");
+}
+
+fn started_with(script: &str, cwd: &std::path::Path) -> FirstCommand {
+    FirstCommand {
+        args: vec!["-c".into(), script.into()],
+        env: vec![("TERMINUS_TEST_NAME".into(), "a & b".into())],
+        cwd: cwd.to_path_buf(),
+    }
+}
+
+fn open_shell(manager: &SessionManager, session_id: &str) -> EventLog {
+    let (sink, events) = collect_sink();
+    let profile = ResolvedProfile {
+        executable: "/bin/sh".into(),
+        ..cat_profile()
+    };
+    let request = OpenSessionRequest {
+        session_id: session_id.into(),
+        profile,
+        cols: 80,
+        rows: 24,
+    };
+    manager.open(request, sink).expect("open sh");
+    events
+}
+
+#[test]
+fn a_terminal_gets_another_shell_in_the_place_of_its_own() {
+    let manager = SessionManager::new();
+    let events = open_shell(&manager, "s-replace");
+    manager.resize("s-replace", 30, 100).expect("resize");
+    let old = manager.get_session("s-replace").expect("session");
+    let dir = tempfile::tempdir().expect("tempdir");
+    let folder = dir.path().canonicalize().expect("folder");
+    let script = "echo \"$PWD|$TERMINUS_TEST_NAME|\"; read x; stty size; exec cat";
+    let first = started_with(script, &folder);
+    let replace = |typed| manager.replace_shell(&old, typed, &first, || true);
+    // The window gets another size while the new one starts.
+    let is_done = manager.replace_shell(&old, old.typed(), &first, || {
+        manager.resize("s-replace", 40, 90).expect("resize");
+        true
+    });
+    assert!(is_done.expect("replace"));
+
+    let told = format!("{}|a & b|", folder.display());
+    let output = wait_for_output_containing(&events, &told, Duration::from_secs(5));
+    assert!(output.contains("\x1b[2J"), "{output:?}");
+    // Written to the new one.
+    manager.write("s-replace", "\n").expect("write");
+    wait_for_output_containing(&events, "40 90", Duration::from_secs(5));
+    assert_eq!(old.info().lifecycle, SessionLifecycle::Closing);
+    assert_eq!(manager.session_info("s-replace").expect("info").cwd, folder);
+    let mut starts = Vec::new();
+    for event in events.lock().expect("events").iter() {
+        match event {
+            PtyEvent::Started { cwd, .. } => starts.push(cwd.clone()),
+            PtyEvent::Exited { .. } => panic!("the page would show an end"),
+            _ => {}
+        }
+    }
+    assert_eq!(starts, [std::env::temp_dir(), folder.clone()]);
+
+    // Only the shell that is there now can be replaced.
+    assert!(!replace(old.typed()).expect("too late"));
+    manager.close("s-replace").expect("close");
+}
+
+#[test]
+fn a_terminal_keeps_its_shell_when_something_came_between() {
+    let manager = SessionManager::new();
+    let (_, events) = open_cat(&manager, "s-keep");
+    let old = manager.get_session("s-keep").expect("session");
+    let first = started_with("exec cat", &std::env::temp_dir());
+    let untouched = TypedInput::default();
+
+    let is_done = manager.replace_shell(&old, untouched, &first, || false);
+    assert!(!is_done.expect("a program began"));
+    let is_done = manager.replace_shell(&old, untouched, &first, || {
+        manager.write("s-keep", "MARKER-8\n").expect("write");
+        true
+    });
+    assert!(!is_done.expect("the user typed"));
+    let nothing = FirstCommand {
+        args: vec!["with a \0".into()],
+        ..FirstCommand::default()
+    };
+    let failed = manager.replace_shell(&old, old.typed(), &nothing, || true);
+    assert!(failed.is_err());
+
+    wait_for_output_containing(&events, "MARKER-8", Duration::from_secs(5));
+    assert!(Arc::ptr_eq(
+        &old,
+        &manager.get_session("s-keep").expect("session")
+    ));
+    manager.close("s-keep").expect("close");
+}
+
+#[test]
+fn nothing_that_is_typed_during_the_change_is_lost() {
+    let manager = SessionManager::new();
+    let events = open_shell(&manager, "s-typed");
+    let old = manager.get_session("s-typed").expect("session");
+    let first = started_with("stty -echo; exec cat", &std::env::temp_dir());
+    std::thread::scope(|scope| {
+        let (sender, is_done) = std::sync::mpsc::channel();
+        let manager = &manager;
+        scope.spawn(move || {
+            // Reports of the terminal, which do not call the change off.
+            while is_done.try_recv().is_err() {
+                manager.write("s-typed", "\x1b[1;1R").expect("write");
+                manager.resize("s-typed", 40, 90).expect("resize");
+                // A line that nobody reads holds only so much.
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            manager.write("s-typed", "\nMARKER-9\n").expect("write");
+        });
+        let is_replaced = manager.replace_shell(&old, old.typed(), &first, || true);
+        sender.send(()).expect("told");
+        assert!(is_replaced.expect("replace"));
+    });
+    wait_for_output_containing(&events, "MARKER-9", Duration::from_secs(5));
+    let now = manager.session_info("s-typed").expect("info");
+    assert_eq!((now.rows, now.cols), (40, 90));
+    manager.close("s-typed").expect("close");
+}
+
+#[test]
+fn a_shell_that_has_ended_is_not_replaced() {
+    let manager = SessionManager::new();
+    let (sink, events) = collect_sink();
+    let request = OpenSessionRequest {
+        session_id: "s-ended".into(),
+        profile: true_profile(),
+        cols: 80,
+        rows: 24,
+    };
+    manager.open(request, sink).expect("open");
+    let is_end = |event: &PtyEvent| matches!(event, PtyEvent::Exited { .. });
+    assert!(wait_for_event(&events, Duration::from_secs(5), is_end).is_some());
+    let old = manager.get_session("s-ended").expect("session");
+    let first = started_with("exec cat", &std::env::temp_dir());
+    let is_done = manager.replace_shell(&old, old.typed(), &first, || true);
+    assert!(!is_done.expect("replace"));
+    manager.close("s-ended").expect("close");
 }

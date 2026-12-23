@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -16,8 +17,15 @@ import {
 } from "@/features/projects/projectStore";
 import { useUiStore } from "@/features/ui/uiStore";
 import { useGitStore } from "@/features/git/gitStore";
+import {
+  resetClaudeResumeForTests,
+  setClaudeApi,
+} from "@/features/claude/resume";
+import { createTerminalLeaf } from "@/features/panes/model";
+import { useTerminalStore } from "@/features/terminal/terminalStore";
 import { useSourcePreviewStore } from "@/features/source-preview/sourcePreviewStore";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
+import type { ClaudeApi } from "@/lib/tauri/claude";
 import type { DialogApi } from "@/lib/tauri/dialog";
 import type {
   ProjectRecord,
@@ -383,6 +391,78 @@ describe("App shell", () => {
     });
   });
 
+  it("shows what Claude finds in another project, and comes back", async () => {
+    const withTerminal = (ws: WorkspaceRecord, id: string) => ({
+      ...ws,
+      rootJson: JSON.stringify(createTerminalLeaf(id, { titleOverride: id })),
+      activePaneId: id,
+    });
+    const api = createMockApi({
+      projects: [project("p1", "/a", "w1"), project("p2", "/b", "w2")],
+      workspaces: [
+        withTerminal(workspace("w1", "p1", "Alpha", 0), "here"),
+        withTerminal(workspace("w2", "p2", "Beta", 0), "vpn"),
+        withTerminal(workspace("w3", "p2", "Gamma", 1), "late"),
+      ],
+    });
+    resetStores(api);
+    await useProjectStore.getState().bootstrap();
+    await useProjectStore.getState().selectProject("p2");
+    await useProjectStore.getState().selectProject("p1");
+    const terminals = useTerminalStore.getState();
+    terminals.ensureSession("here", "p1");
+    terminals.ensureSession("vpn", "p2");
+    const findTerminals = vi.fn<ClaudeApi["findTerminals"]>().mockResolvedValue({
+      state: "found",
+      matches: ["vpn", "late"].map((id) => ({ id, why: null })),
+      reply: null,
+    });
+    setClaudeApi({
+      findTerminals,
+      cancelSearch: async () => undefined,
+      listSessions: async () => ({ available: false, sessions: [] }),
+    } as Partial<ClaudeApi> as ClaudeApi);
+    render(<AppShell workspaceApi={api} />);
+    expect(await screen.findByTestId("terminal-here")).toBeVisible();
+
+    const keys = { key: "Enter", ctrlKey: true, altKey: true, metaKey: true };
+    const find = async () => {
+      fireEvent.keyDown(window, keys);
+      const field = await screen.findByRole("combobox", {
+        name: "Find a terminal",
+      });
+      fireEvent.change(field, { target: { value: "vpn" } });
+      fireEvent.keyDown(field, { key: "Enter" });
+      expect(await screen.findByTestId("terminal-vpn")).toBeInTheDocument();
+      return field;
+    };
+    const isIn = () => [
+      useProjectStore.getState().activeProjectId,
+      useWorkspaceStore.getState().activeWorkspaceId,
+    ];
+
+    let field = await find();
+    expect(screen.queryByTestId("terminal-here")).toBeNull();
+    expect(isIn()).toEqual(["p1", "w1"]);
+    fireEvent.keyDown(field, { key: "ArrowDown" });
+    expect(
+      await screen.findByText("This terminal has not started yet"),
+    ).toBeInTheDocument();
+    fireEvent.keyDown(field, { key: "Escape" });
+    expect(await screen.findByTestId("terminal-here")).toBeInTheDocument();
+    expect(screen.queryByTestId("terminal-vpn")).toBeNull();
+    expect(isIn()).toEqual(["p1", "w1"]);
+
+    field = await find();
+    fireEvent.keyDown(field, { key: "Enter" });
+    await waitFor(() => expect(isIn()).toEqual(["p2", "w2"]));
+    await waitFor(() => expect(useUiStore.getState().previewed).toBeNull());
+    expect(screen.getByTestId("terminal-vpn")).toBeInTheDocument();
+    expect(findTerminals).toHaveBeenCalledTimes(2);
+    resetClaudeResumeForTests();
+    useTerminalStore.setState({ sessions: {} });
+  });
+
   it("persists workspace selection from the project tree", async () => {
     const p1 = project("p1", "/a", "w1");
     const w1 = workspace("w1", "p1", "One", 0);
@@ -475,9 +555,21 @@ describe("App shell", () => {
       await screen.findByRole("region", { name: "Source preview" }),
     ).toBeVisible();
     expect(sourceApi.read).toHaveBeenCalledWith("p1", "src/app.ts");
-    expect(screen.getByTestId("source-code-view")).toHaveTextContent(
-      "export const app = true;",
-    );
+    const view = screen.getByTestId("source-code-view");
+    expect(view).toHaveTextContent("export const app = true;");
+
+    // A look at a terminal leaves it where the user reads.
+    useWorkspaceStore.setState(({ workspaces }) => ({
+      workspaces: workspaces.map((ws) => ({
+        ...ws,
+        rootJson: JSON.stringify(createTerminalLeaf("beside")),
+      })),
+    }));
+    act(() => useUiStore.setState({ previewed: "beside" }));
+    expect(view.closest("[inert]")).not.toBeNull();
+    act(() => useUiStore.setState({ previewed: null }));
+    expect(view.closest("[inert]")).toBeNull();
+    expect(screen.getByTestId("source-code-view")).toBe(view);
 
     await user.click(screen.getByRole("button", { name: /^Main/ }));
 

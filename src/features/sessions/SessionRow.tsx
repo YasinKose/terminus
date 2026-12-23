@@ -79,6 +79,7 @@ export const SessionRow = memo(function SessionRow({
     (s) => s.activeWorkspaceId === workspace.id,
   );
   const maximised = useUiStore((s) => s.focusedPanes[workspace.id]);
+  const previewed = useUiStore((s) => s.previewed);
   const dragged = usePaneDragStore(
     (s) => s.drag.status === "dragging" && s.drag.source.paneId === id,
   );
@@ -99,7 +100,9 @@ export const SessionRow = memo(function SessionRow({
   const onScreenNow =
     workspaceActive && !leaf.hidden && (!maximised || maximised === id);
   const eyeOpen = view === "project" ? !leaf.hidden : onScreenNow;
-  const current = onScreenNow && workspace.activePaneId === id;
+  const current = previewed
+    ? previewed === id
+    : onScreenNow && workspace.activePaneId === id;
 
   const run = (action: Promise<void>) => {
     action.catch((error) => reportError(t("errors.changeLayout"), error));

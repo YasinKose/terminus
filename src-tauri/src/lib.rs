@@ -113,6 +113,7 @@ pub fn run() {
             commands::claude_find_text,
             commands::claude_end_session,
             commands::claude_search_sessions,
+            commands::claude_find_terminals,
             commands::claude_cancel_search,
             commands::open_web_url,
             commands::find_files,

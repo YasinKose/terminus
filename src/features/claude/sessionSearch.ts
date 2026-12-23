@@ -1,17 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import type { ClaudeMatch, ClaudeSession } from "@/lib/tauri/claude";
-import { errorMessage } from "@/lib/errors";
+import { useMemo, useState } from "react";
+import type { ClaudeSession } from "@/lib/tauri/claude";
+import { useClaudeQuestion, type Answer } from "./question";
 import { getClaudeApi } from "./resume";
-
-let lastNumber = 0;
-/** Also higher than those from before the page was loaded again. */
-export const nextNumber = () => (lastNumber = Math.max(lastNumber + 1, Date.now()));
-
-function endSearch(number: number): void {
-  getClaudeApi()
-    .cancelSearch(number)
-    .catch((error) => console.warn("could not end the search", error));
-}
 
 /** Alike for ı, i and İ, and with or without accents. */
 const fold = (text: string) =>
@@ -37,14 +27,6 @@ export function filterSessions(
   });
 }
 
-type Answer =
-  | { state: "none" }
-  | { state: "asking" }
-  | { state: "found"; matches: ClaudeMatch[]; reply: string | null }
-  | { state: "timedOut" }
-  | { state: "noClaude" }
-  | { state: "failed"; said: string };
-
 export type SessionSearch = {
   text: string;
   setText: (text: string) => void;
@@ -62,46 +44,7 @@ export function useSessionSearch(
   sessions: ClaudeSession[],
 ): SessionSearch {
   const [text, setText] = useState("");
-  const [answer, setAnswer] = useState<Answer>({ state: "none" });
-  /** The question whose answer still counts; 0 for none. */
-  const open = useRef(0);
-
-  const cancel = () => {
-    if (open.current === 0) return;
-    endSearch(open.current);
-    open.current = 0;
-    setAnswer({ state: "none" });
-  };
-
-  useEffect(
-    () => () => {
-      if (open.current !== 0) endSearch(open.current);
-      open.current = 0;
-    },
-    [],
-  );
-
-  const ask = async () => {
-    if (!text.trim()) return;
-    const question = nextNumber();
-    open.current = question;
-    setAnswer({ state: "asking" });
-    let next: Answer;
-    try {
-      const result = await getClaudeApi().searchSessions(
-        question,
-        projectId,
-        text,
-        sessions.map(({ id }) => id),
-      );
-      next = result.state === "cancelled" ? { state: "none" } : result;
-    } catch (error) {
-      next = { state: "failed", said: errorMessage(error) };
-    }
-    if (open.current !== question) return;
-    open.current = 0;
-    setAnswer(next);
-  };
+  const { answer, ask, cancel, reset } = useClaudeQuestion();
 
   const shown = useMemo(() => {
     if (answer.state === "found") {
@@ -121,12 +64,21 @@ export function useSessionSearch(
   return {
     text,
     setText: (next) => {
-      cancel();
-      setAnswer({ state: "none" });
+      reset();
       setText(next);
     },
     answer,
-    ask: () => void ask(),
+    ask: () => {
+      if (!text.trim()) return;
+      void ask((number) =>
+        getClaudeApi().searchSessions(
+          number,
+          projectId,
+          text,
+          sessions.map(({ id }) => id),
+        ),
+      );
+    },
     cancel,
     shown,
   };

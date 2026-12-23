@@ -60,6 +60,7 @@ beforeEach(() => {
     listSessions: async () => ({ available: true, sessions: [] }),
     endSession: async () => true,
     searchSessions: async () => ({ state: "cancelled" }),
+    findTerminals: async () => ({ state: "cancelled" }),
     cancelSearch: async () => undefined,
     findText: async () => ({}),
   });

@@ -1,14 +1,18 @@
 //! Reads which Claude Code sessions exist, so that they can be continued in a
 //! terminal. Only the id, name, folder and branch are taken from the records,
-//! and nothing is written. What was said is read only by [`search`] and
-//! [`find_quotes`].
+//! and nothing is written. What was said is read only by [`search`],
+//! [`find_terminals`] and [`find_quotes`].
 
+mod ask;
 mod digest;
 mod quotes;
 mod search;
+mod terminals;
 
+pub use ask::{SearchAnswer, SearchError, SearchMatch, SearchRuns};
 pub use quotes::{find_quotes, LatestSearch, Quotes};
-pub use search::{search, SearchAnswer, SearchError, SearchMatch, SearchRuns};
+pub use search::search;
+pub use terminals::{find_terminals, OpenTerminal};
 
 use std::collections::HashSet;
 use std::fs::{self, File};

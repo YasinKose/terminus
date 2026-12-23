@@ -37,6 +37,7 @@ function ShortcutHarness() {
       nextWaiting: () => undefined,
       findInTerminal: () => undefined,
       findInTerminals: () => undefined,
+      askForTerminal: () => undefined,
       goToCommand: () => undefined,
       focusNeighborPane: () => undefined,
       nextWorkspace: () => undefined,

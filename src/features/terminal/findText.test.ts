@@ -1,7 +1,7 @@
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { Terminal } from "@xterm/xterm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { findText, revealText } from "./findText";
+import { countWords, findText, revealText } from "./findText";
 
 describe("text in the output", () => {
   let term: Terminal;
@@ -44,6 +44,23 @@ describe("text in the output", () => {
     expect(found.matches.map(({ line }) => line)).toEqual(["ıade 3", "IADE 2"]);
     expect(found.wholeScreen).toBe(false);
     expect(findText(term, "nothing", 2)).toMatchObject({ count: 0, matches: [] });
+  });
+
+  it("is counted by word, one for each line", async () => {
+    await write("VPN vpn\r\nvpn sunucu\r\nSUNUCU ile İade\r\n");
+    expect(countWords(term, ["vpn", "sunucu", "iade", "none"])).toEqual([
+      2, 2, 1, 0,
+    ]);
+    // As the file names of a Mac come.
+    await write("s\u0327irket\r\n");
+    expect(countWords(term, ["şirket"])).toEqual([1]);
+  });
+
+  it("is counted in a line that is longer than what is looked through", async () => {
+    term.options.scrollback = 5000;
+    await write(`${"x".repeat(20 * 3100)} vpn`);
+    expect(countWords(term, ["vpn"])).toEqual([1]);
+    expect(countWords(term, [])).toEqual([]);
   });
 
   it("is found across the end of a row", async () => {

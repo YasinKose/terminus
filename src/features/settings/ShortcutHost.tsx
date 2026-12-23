@@ -80,6 +80,9 @@ function runCommand(id: ShortcutCommandId, ctx: CommandContext): void {
     case "findInTerminals":
       ctx.findInTerminals();
       break;
+    case "askForTerminal":
+      ctx.askForTerminal();
+      break;
     case "prevCommand":
       ctx.goToCommand("previous");
       break;

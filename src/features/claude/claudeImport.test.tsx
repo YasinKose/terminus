@@ -79,6 +79,7 @@ beforeEach(() => {
     sessionOf: async () => null,
     endSession,
     searchSessions,
+    findTerminals: async () => ({ state: "cancelled" }),
     cancelSearch,
     findText: async () => ({}),
   });

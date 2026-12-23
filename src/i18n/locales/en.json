@@ -299,7 +299,8 @@
     "toggleWaiting": "Waiting for you",
     "findInTerminals": "Search in all terminals",
     "prevCommand": "Go to the previous command",
-    "nextCommand": "Go to the next command"
+    "nextCommand": "Go to the next command",
+    "askForTerminal": "Ask Claude for a terminal"
   },
   "commandPalette": {
     "title": "Command palette",
@@ -876,5 +877,22 @@
       "user": "You",
       "claude": "Claude"
     }
+  },
+  "terminalFinder": {
+    "title": "Find a terminal",
+    "description": "Write which terminal you want; Claude finds it and Terminus goes there.",
+    "placeholder": "Which terminal do you want? For example: the one with the VPN work",
+    "note": "Sent with your own account: names, folders, programs and state of the terminals, what a program asks you, pieces of what you wrote to Claude, and how often your words occur. The output itself is not sent.",
+    "notOnWindows": "Finding a terminal with Claude is not available on Windows yet.",
+    "asking_one": "Claude looks through {{count}} terminal…",
+    "asking_other": "Claude looks through {{count}} terminals…",
+    "several": "It can be more than one terminal.",
+    "nothing": "Claude found no terminal that fits.",
+    "results": "Terminals that were found",
+    "ask": "Ask Claude",
+    "open": "Go to terminal",
+    "alreadyHere": "You are already in this terminal: {{name}}",
+    "notStartedTitle": "This terminal has not started yet",
+    "notStartedDescription": "Enter opens it and starts its shell."
   }
 }

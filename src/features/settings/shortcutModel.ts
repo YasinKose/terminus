@@ -19,6 +19,7 @@ export type ShortcutCommandId =
   | "openSettings"
   | "findInTerminal"
   | "findInTerminals"
+  | "askForTerminal"
   | "prevCommand"
   | "nextCommand"
   | "focusPaneLeft"
@@ -74,6 +75,7 @@ export const SHORTCUT_COMMANDS: {
   { id: "openSettings", label: "Open settings" },
   { id: "findInTerminal", label: "Find in terminal" },
   { id: "findInTerminals", label: "Search in all terminals" },
+  { id: "askForTerminal", label: "Ask Claude for a terminal" },
   { id: "prevCommand", label: "Go to the previous command" },
   { id: "nextCommand", label: "Go to the next command" },
   { id: "focusPaneLeft", label: "Focus pane on the left" },
@@ -100,6 +102,7 @@ export const DEFAULT_SHORTCUTS: ShortcutMap = {
   openSettings: { key: ",", meta: true, ctrl: false, alt: false, shift: false },
   findInTerminal: { key: "f", meta: true, ctrl: false, alt: false, shift: false },
   findInTerminals: { key: "s", meta: true, ctrl: false, alt: false, shift: true },
+  askForTerminal: { key: "enter", meta: true, ctrl: true, alt: true, shift: false },
   prevCommand: { key: "arrowup", meta: true, ctrl: false, alt: false, shift: true },
   nextCommand: { key: "arrowdown", meta: true, ctrl: false, alt: false, shift: true },
   focusPaneLeft: { key: "arrowleft", meta: true, ctrl: false, alt: true, shift: false },
@@ -237,6 +240,7 @@ export function defaultShortcutsForPlatform(
       shift: false,
     },
     findInTerminals: { key: "s", meta: false, ctrl: true, alt: false, shift: true },
+    askForTerminal: { key: "enter", meta: false, ctrl: true, alt: false, shift: true },
     prevCommand: { key: "arrowup", meta: false, ctrl: true, alt: false, shift: true },
     nextCommand: { key: "arrowdown", meta: false, ctrl: true, alt: false, shift: true },
     focusPaneLeft: { key: "arrowleft", meta: false, ctrl: false, alt: true, shift: false },

@@ -14,6 +14,14 @@
 - **Settings → Claude Code** has an option to continue sessions with
   `--dangerously-skip-permissions`. It is off by default.
 - Images attached in Claude Code are shown in the terminal, except inside tmux.
+- **Find a terminal with Claude** (⌃⌥⌘↩, on Linux Ctrl+Shift+Enter): write
+  which terminal you want, for example “the one with the VPN work”, and Terminus
+  goes there. When several fit, they are listed, and the terminal behind the
+  list changes as you move through it with the arrow keys or the mouse; Enter
+  stays there, Esc brings you back. Your own Claude gets the names, folders,
+  programs and state of your terminals, what a program asks you, pieces of what
+  you wrote to Claude Code in them, and how often your words occur in the
+  output, but not the output itself. Not available on Windows yet.
 - **Search in all terminals** (⌘⇧S, elsewhere Ctrl+Shift+S) looks through the
   output of every terminal and through their conversations with Claude Code, and
   goes to the place you choose.

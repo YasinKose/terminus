@@ -18,6 +18,7 @@ import { useUiStore } from "@/features/ui/uiStore";
 import { activatePane, currentPane } from "@/features/workspaces/layout";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import type { WorkspaceRecord } from "@/lib/tauri/contracts";
+import { detectDesktopPlatform } from "@/platform/detection";
 import type { CommandContext } from "./commandRegistry";
 import { useTranslation } from "react-i18next";
 
@@ -49,6 +50,8 @@ export function useCommandActions(options: {
 
   const toggleSidebar = useUiStore((s) => s.toggleSidebar);
   const toggleWaiting = useUiStore((s) => s.toggleWaiting);
+  const setFinderOpen = useUiStore((s) => s.setFinderOpen);
+  const closeTerminalSearch = useUiStore((s) => s.closeTerminalSearch);
   const toggleGitPanel = useUiStore((s) => s.toggleGitPanel);
   const toggleSnippetsPanel = useUiStore((s) => s.toggleSnippetsPanel);
   const toggleTasksPanel = useUiStore((s) => s.toggleTasksPanel);
@@ -205,6 +208,15 @@ export function useCommandActions(options: {
       nextWaiting,
       findInTerminal,
       findInTerminals: openTerminalsSearch,
+      askForTerminal: () => {
+        if (detectDesktopPlatform() === "windows") {
+          toast.info(t("terminalFinder.notOnWindows"));
+          return;
+        }
+        // Its field would take the keyboard when the terminals come back.
+        closeTerminalSearch();
+        setFinderOpen(true);
+      },
       goToCommand,
       focusNeighborPane,
       nextWorkspace,
@@ -232,6 +244,8 @@ export function useCommandActions(options: {
       findInTerminal,
       goToCommand,
       openTerminalsSearch,
+      setFinderOpen,
+      closeTerminalSearch,
       focusNeighborPane,
       hidePane,
       newWorkspace,

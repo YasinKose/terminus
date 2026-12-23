@@ -1,4 +1,11 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import { Titlebar } from "@/app/Titlebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { CommandPalette } from "@/features/command-palette/CommandPalette";
@@ -6,12 +13,14 @@ import { useCommandActions } from "@/features/command-palette/useCommandActions"
 import { ProjectSidebar } from "@/features/projects/ProjectSidebar";
 import { WorkspaceNavigatorHost } from "@/features/navigation/WorkspaceNavigatorHost";
 import type { NavigatorSelection } from "@/features/navigation/workspaceNavigatorModel";
+import { findTerminal } from "@/features/notifications/findTerminal";
 import { openProjectFolder } from "@/features/projects/openProjectFolder";
 import { useProjectStore } from "@/features/projects/projectStore";
 import { SettingsSheet } from "@/features/settings/SettingsSheet";
 import { ShortcutHost } from "@/features/settings/ShortcutHost";
 import { useSettingsStore } from "@/features/settings/settingsStore";
 import { useSourcePreviewStore } from "@/features/source-preview/sourcePreviewStore";
+import { TerminalFinder } from "@/features/terminal-finder/TerminalFinder";
 import { TerminalsSearchDialog } from "@/features/terminal-search/TerminalsSearchDialog";
 import { useUiStore } from "@/features/ui/uiStore";
 import { parseRoot } from "@/features/panes/parseRoot";
@@ -96,22 +105,31 @@ export function AppShell({
     () => setTerminalsSearchOpen(true),
     [],
   );
+  const previewedId = useUiStore((s) => s.previewed);
   const commandContext = useCommandActions({
     setPaletteOpen,
     openTerminalsSearch,
   });
 
-  const projectWorkspaces = activeProjectId
-    ? listForProject(activeProjectId)
+  // Only what is drawn follows a preview; what the user is in stays the same.
+  const previewed = useMemo(
+    () => (previewedId ? findTerminal(workspaces, previewedId) : null),
+    [previewedId, workspaces],
+  );
+  const shownProjectId = previewed?.workspace.projectId ?? activeProjectId;
+  const shownWorkspaceId = previewed?.workspace.id ?? activeWorkspaceId;
+  const projectWorkspaces = shownProjectId
+    ? listForProject(shownProjectId)
     : [];
-  const activeProject =
-    projects.find((project) => project.id === activeProjectId) ?? null;
-  const activeWorkspace =
-    workspaces.find((workspace) => workspace.id === activeWorkspaceId) ?? null;
-  const sourceVisible =
+  const shownProject =
+    projects.find((project) => project.id === shownProjectId) ?? null;
+  const shownWorkspace =
+    workspaces.find((workspace) => workspace.id === shownWorkspaceId) ?? null;
+  const sourceOpen =
     sourceActive &&
     sourceProjectId !== null &&
     sourceProjectId === activeProjectId;
+  const sourceVisible = sourceOpen && !previewed;
 
   useEffect(() => {
     if (sourceActive && sourceProjectId !== activeProjectId) {
@@ -234,8 +252,8 @@ export function AppShell({
         <Titlebar
           onOpenSettings={() => commandContext.openSettings()}
           onOpenPalette={() => commandContext.openPalette()}
-          projectName={activeProject?.displayName}
-          workspaceName={activeWorkspace?.name}
+          projectName={shownProject?.displayName}
+          workspaceName={shownWorkspace?.name}
           onNewTerminal={
             activeProjectId
               ? () => {
@@ -267,8 +285,8 @@ export function AppShell({
             <ProjectSidebar
               projects={projects}
               workspaces={workspaces}
-              activeProjectId={activeProjectId}
-              activeWorkspaceId={activeWorkspaceId}
+              activeProjectId={shownProjectId}
+              activeWorkspaceId={shownWorkspaceId}
               collapsed={sidebarCollapsed}
               width={sidebarWidth}
               onWidthChange={setSidebarWidth}
@@ -309,7 +327,7 @@ export function AppShell({
             />
           )}
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-            {activeProjectId ? (
+            {shownProjectId ? (
               <>
                 <main
                   id="workspace-main"
@@ -326,20 +344,28 @@ export function AppShell({
                       inert={sourceVisible || undefined}
                     >
                       <WorkspaceArea
-                        projectId={activeProjectId}
+                        projectId={shownProjectId}
                         workspaces={projectWorkspaces}
-                        activeWorkspaceId={activeWorkspaceId}
+                        activeWorkspaceId={shownWorkspaceId}
+                        previewed={previewed}
                       />
                     </div>
-                    {sourceVisible ? (
-                      <div className="absolute inset-0">
+                    {sourceOpen ? (
+                      <div
+                        className={cn(
+                          "absolute inset-0",
+                          !sourceVisible && "invisible pointer-events-none",
+                        )}
+                        aria-hidden={!sourceVisible || undefined}
+                        inert={!sourceVisible || undefined}
+                      >
                         <Suspense fallback={<SourcePreviewFallback />}>
                           <SourcePreviewWorkspace />
                         </Suspense>
                       </div>
                     ) : null}
                   </div>
-                  {sidePanel ? (
+                  {sidePanel && activeProjectId ? (
                     <Suspense fallback={<SidePanelFallback />}>
                       {sidePanel === "git" ? (
                         <GitPanel
@@ -421,6 +447,7 @@ export function AppShell({
           open={terminalsSearchOpen}
           onOpenChange={setTerminalsSearchOpen}
         />
+        <TerminalFinder />
         <ShortcutHost context={commandContext} />
         <WorkspaceNavigatorHost
           projects={projects}

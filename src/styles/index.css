@@ -508,6 +508,12 @@ html[data-active-pane-highlight="on"] .terminus-pane[data-active-pane="true"] {
     0 1px 0 rgb(255 255 255 / 0.035) inset;
 }
 
+/* Also without the highlight: it tells which of the panes was found. */
+.terminus-pane[data-previewed] {
+  border-color: var(--ring);
+  box-shadow: 0 0 0 2px color-mix(in oklab, var(--ring) 45%, transparent);
+}
+
 html[data-active-pane-highlight="on"]
   .terminus-pane[data-active-pane="true"]::before {
   opacity: 1;

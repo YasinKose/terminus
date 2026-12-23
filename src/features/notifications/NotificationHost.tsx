@@ -52,6 +52,8 @@ export function NotificationHost() {
         );
         keep(
           await win.listen<string>("notification-opened", ({ payload }) => {
+            // What is being looked for no longer counts, nor what it shows.
+            useUiStore.setState({ finderOpen: false, previewed: null });
             openTerminal(payload).catch((error) =>
               reportError(t("errors.openTerminal"), error),
             );

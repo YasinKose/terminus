@@ -30,6 +30,7 @@ export type CommandContext = {
   nextWaiting: () => void | Promise<void>;
   findInTerminal: () => void;
   findInTerminals: () => void;
+  askForTerminal: () => void;
   goToCommand: (direction: "previous" | "next") => void;
   focusNeighborPane: (side: Edge) => void | Promise<void>;
   nextWorkspace: () => void | Promise<void>;
@@ -128,6 +129,12 @@ export function buildCommands(
       label: t("commands.findInTerminals"),
       keywords: ["search", "everywhere"],
       run: () => ctx.findInTerminals(),
+    },
+    {
+      id: "askForTerminal",
+      label: t("commands.askForTerminal"),
+      keywords: ["claude", "find", "go to"],
+      run: () => ctx.askForTerminal(),
     },
     {
       id: "prevCommand",

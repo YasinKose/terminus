@@ -34,6 +34,7 @@ function SettingsWithShortcutHost() {
       nextWaiting: () => undefined,
       findInTerminal: () => undefined,
       findInTerminals: () => undefined,
+      askForTerminal: () => undefined,
       goToCommand: () => undefined,
       focusNeighborPane: () => undefined,
       nextWorkspace: () => undefined,

@@ -90,6 +90,11 @@ Linux `.deb` installations are told about new versions but are updated by hand.
   the list, also ones that are open in another terminal, and go on with the ones
   that ran before a restart. Find a session by name, or describe it and let your
   own Claude pick it. Not available on Windows yet.
+- **Say which terminal you want** — press **⌃⌥⌘↩** (on Linux
+  Ctrl+Shift+Enter), write for example “the one with the VPN work”, and your own
+  Claude finds it and Terminus goes there. When several fit, look through them
+  with the arrow keys or the mouse before you choose. Not available on Windows
+  yet.
 - **Search in all terminals** — find a text in the output of every terminal and
   in their Claude Code conversations, and go to it. Jump from command to command
   with **⌘⇧↑** and **⌘⇧↓**.
@@ -227,11 +232,18 @@ in [AGENTS.md](AGENTS.md) and [CLAUDE.md](CLAUDE.md).
   folders, dates, and titles of the open project's sessions. It types
   `claude --resume` with a checked id, and only at an idle shell prompt.
   `--dangerously-skip-permissions` is added only if you turn it on.
-- **Ask Claude** in the import dialog is the one exception: when you use it, the
-  names of the project and its folder, the names, folders (inside the project),
-  branches, dates and state of its sessions, pieces of what you wrote in them,
-  and how often the words of your question occur in them go to your own Claude
-  Code, which runs once without tools and keeps no record of it.
+- Two things ask your own Claude Code, which then runs once without tools and
+  keeps no record of it, and only when you press Enter or their button.
+- **Ask Claude** in the import dialog sends the names of the project and its
+  folder, the names, folders (inside the project), branches, dates and state of
+  its sessions, pieces of what you wrote in them, and how often the words of
+  your question occur in them.
+- **Find a terminal with Claude** sends the names of your terminals (also those
+  that a shell or program gives them), their projects, workspaces, folders
+  (inside the project; of another one only its name), programs and state, what a
+  program asks you, when their Claude Code conversations were last used, pieces
+  of what you wrote in them, and how often the words of your request occur there
+  and in the output. The output itself is not sent.
 - Searching in all terminals also reads what was said in the Claude Code
   sessions of these terminals. It stays on this computer.
 - A file in terminal output opens only when you click it, in an editor that

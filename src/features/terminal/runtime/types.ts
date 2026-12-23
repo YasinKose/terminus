@@ -33,6 +33,7 @@ export type TerminalAdapter = {
   ) => void;
   goToCommand?: (direction: TerminalSearchDirection) => boolean;
   findText?: (text: string, limit: number) => TextFindings;
+  countWords?: (words: string[]) => number[];
   reveal?: (match: TextMatch) => void;
   getProposedSize?: () => { cols: number; rows: number };
   applyTheme?: (theme: Record<string, string>) => void;
@@ -80,6 +81,8 @@ export type TerminalRuntimeHandle = {
   goToCommand: (direction: TerminalSearchDirection) => boolean;
   /** The newest lines that have `text`, or null when it is closed. */
   findText: (text: string, limit: number) => TextFindings | null;
+  /** How many of the newest lines have each word, or null when it is closed. */
+  countWords: (words: string[]) => number[] | null;
   /** Selects a match and brings it into view. */
   reveal: (match: TextMatch) => void;
   getProposedSize: () => { cols: number; rows: number };

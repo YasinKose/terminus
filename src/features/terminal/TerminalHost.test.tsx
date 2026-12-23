@@ -183,6 +183,34 @@ describe("TerminalHost lifecycle", () => {
     document.body.innerHTML = "";
   });
 
+  it("starts nothing for a look, but does once the user stays", async () => {
+    const host = (
+      <TerminalHost
+        sessionId="t1"
+        projectId="p1"
+        registry={registry}
+        ptyApi={pty.api}
+      />
+    );
+    useUiStore.setState({ previewed: "beside" });
+    const look = render(host);
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    expect(adapters.get("t1")?.openCalls).toBe(1);
+    look.unmount();
+    act(() => useUiStore.setState({ previewed: null }));
+    expect(pty.openCalls).toEqual([]);
+
+    useUiStore.setState({ previewed: "t1" });
+    render(host);
+    expect(pty.openCalls).toEqual([]);
+    act(() => useUiStore.setState({ previewed: null }));
+    await waitFor(() => expect(pty.openCalls).toHaveLength(1));
+    // Later looks change nothing for one that runs.
+    act(() => useUiStore.setState({ previewed: "t1" }));
+    act(() => useUiStore.setState({ previewed: null }));
+    expect(pty.openCalls).toHaveLength(1);
+  });
+
   it("mount acquires and attaches the runtime", async () => {
     render(
       <TerminalHost

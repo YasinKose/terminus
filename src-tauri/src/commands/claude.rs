@@ -7,9 +7,9 @@ use serde::Serialize;
 use tauri::{AppHandle, State};
 
 use crate::claude::{
-    config_dir, end_session, find_quotes, is_running, list_sessions, resume_command, search,
-    session_of_process, ClaudeSessions, ProjectFolders, Quotes, SearchAnswer, SearchError,
-    SearchMatch,
+    config_dir, end_session, find_quotes, find_terminals, is_running, list_sessions,
+    resume_command, search, session_of_process, ClaudeSessions, OpenTerminal, ProjectFolders,
+    Quotes, SearchAnswer, SearchError, SearchMatch,
 };
 use crate::pty::{resolve_env, CommandRun, PromptState, PtySession};
 use crate::state::SharedAppState;
@@ -130,6 +130,18 @@ pub enum ClaudeSearch {
     },
 }
 
+impl From<Result<SearchAnswer, SearchError>> for ClaudeSearch {
+    fn from(answer: Result<SearchAnswer, SearchError>) -> Self {
+        match answer {
+            Ok(SearchAnswer { matches, reply }) => Self::Found { matches, reply },
+            Err(SearchError::Cancelled) => Self::Cancelled,
+            Err(SearchError::TimedOut) => Self::TimedOut,
+            Err(SearchError::NoClaude) => Self::NoClaude,
+            Err(SearchError::Failed(said)) => Self::Failed { said },
+        }
+    }
+}
+
 /// Asks the user's own Claude which of the sessions `among` fit `request`.
 /// Sends their names, folders, branches and dates, and pieces of what the user
 /// wrote in them. `number` is higher than that of any search before.
@@ -145,23 +157,45 @@ pub async fn claude_search_sessions(
     let state = Arc::clone(state.inner());
     let run = state.claude_search().begin(number);
     blocking(move || {
-        let mut env = default_env(&app, &state)?;
+        let env = env_to_ask(&app, &state)?;
         let (project, name) = project_folders(&app, &state, &project_id, &env)?;
-        if let (false, Ok(path)) = (env.contains_key("PATH"), std::env::var("PATH")) {
-            env.insert("PATH".into(), path);
-        }
         let Some(config) = config_dir(from(&env)) else {
             return Ok(ClaudeSearch::NoClaude);
         };
-        Ok(
-            match search(&run, &config, &project, &name, &among, &request, &env) {
-                Ok(SearchAnswer { matches, reply }) => ClaudeSearch::Found { matches, reply },
-                Err(SearchError::Cancelled) => ClaudeSearch::Cancelled,
-                Err(SearchError::TimedOut) => ClaudeSearch::TimedOut,
-                Err(SearchError::NoClaude) => ClaudeSearch::NoClaude,
-                Err(SearchError::Failed(said)) => ClaudeSearch::Failed { said },
-            },
-        )
+        Ok(search(&run, &config, &project, &name, &among, &request, &env).into())
+    })
+    .await
+}
+
+fn env_to_ask(
+    app: &AppHandle,
+    state: &SharedAppState,
+) -> Result<HashMap<String, String>, AppError> {
+    let mut env = default_env(app, state)?;
+    if let (false, Ok(path)) = (env.contains_key("PATH"), std::env::var("PATH")) {
+        env.insert("PATH".into(), path);
+    }
+    Ok(env)
+}
+
+/// Asks the user's own Claude which of `terminals` fit `request`. Sends what
+/// they hold about each, and pieces of what the user wrote to the Claude in it.
+/// `words` are those that their `hits` count. `number` is as for a search.
+#[tauri::command]
+pub async fn claude_find_terminals(
+    app: AppHandle,
+    state: State<'_, SharedAppState>,
+    number: u64,
+    request: String,
+    words: Vec<String>,
+    terminals: Vec<OpenTerminal>,
+) -> Result<ClaudeSearch, AppError> {
+    let state = Arc::clone(state.inner());
+    let run = state.claude_search().begin(number);
+    blocking(move || {
+        let env = env_to_ask(&app, &state)?;
+        let config = config_dir(from(&env));
+        Ok(find_terminals(&run, config.as_deref(), &request, &words, &terminals, &env).into())
     })
     .await
 }

@@ -299,7 +299,8 @@
     "toggleWaiting": "Sizi bekleyenler",
     "findInTerminals": "Tüm terminallerde ara",
     "prevCommand": "Önceki komuta git",
-    "nextCommand": "Sonraki komuta git"
+    "nextCommand": "Sonraki komuta git",
+    "askForTerminal": "Claude'a terminal buldur"
   },
   "commandPalette": {
     "title": "Komut paleti",
@@ -875,5 +876,22 @@
       "user": "Siz",
       "claude": "Claude"
     }
+  },
+  "terminalFinder": {
+    "title": "Terminal bul",
+    "description": "Hangi terminali istediğinizi yazın; Claude bulur ve o terminale geçilir.",
+    "placeholder": "Hangi terminali istiyorsunuz? Örneğin: VPN işinin yürütüldüğü terminal",
+    "note": "Kendi hesabınızla gönderilenler: terminallerin adı, klasörü, programı ve durumu, bir programın size sorduğu soru, Claude'a yazdıklarınızdan parçalar ve kelimelerinizin kaç kez geçtiği. Çıktının kendisi gönderilmez.",
+    "notOnWindows": "Claude ile terminal bulma Windows'ta henüz kullanılamıyor.",
+    "asking_one": "Claude {{count}} terminale bakıyor…",
+    "asking_other": "Claude {{count}} terminale bakıyor…",
+    "several": "Birden fazla terminal olabilir.",
+    "nothing": "Claude uygun terminal bulamadı.",
+    "results": "Bulunan terminaller",
+    "ask": "Claude'a sor",
+    "open": "Terminale git",
+    "alreadyHere": "Zaten bu terminaldesiniz: {{name}}",
+    "notStartedTitle": "Bu terminal henüz başlamadı",
+    "notStartedDescription": "Enter'a basınca açılır ve kabuğu başlar."
   }
 }

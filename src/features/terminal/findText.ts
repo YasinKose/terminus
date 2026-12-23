@@ -21,18 +21,19 @@ export type TextFindings = {
 /** The size of a terminal that is shown again changes a little later. */
 const SETTLE_MS = 1000;
 
-/** The lines that have `text`, whatever its case. */
-export function findText(
+/** What comes up in the output now, not what was there long ago. */
+const COUNTED_ROWS = 3000;
+
+/** Goes through the lines of the last `rows` rows, the newest first. */
+function eachLine(
   term: Terminal,
-  text: string,
-  limit: number,
-): TextFindings {
-  const wanted = foldCase(text);
+  rows: number,
+  visit: (line: string, row: number) => void,
+): void {
   const buffer = term.buffer.active;
-  const matches: TextMatch[] = [];
-  let count = 0;
+  const first = Math.max(0, buffer.length - rows);
   let below = "";
-  for (let row = buffer.length - 1; row >= 0; row -= 1) {
+  for (let row = buffer.length - 1; row >= first; row -= 1) {
     const cells = buffer.getLine(row);
     if (!cells) continue;
     // The end of a row is only empty when the line ends there.
@@ -42,14 +43,46 @@ export function findText(
       continue;
     }
     below = "";
+    visit(line, row);
+  }
+  // The line that goes on above the oldest of these rows.
+  if (below) visit(below, first);
+}
+
+/** The lines that have `text`, whatever its case. */
+export function findText(
+  term: Terminal,
+  text: string,
+  limit: number,
+): TextFindings {
+  const wanted = foldCase(text);
+  const matches: TextMatch[] = [];
+  let count = 0;
+  eachLine(term, Infinity, (line, row) => {
     const start = foldCase(line).indexOf(wanted);
-    if (start < 0) continue;
+    if (start < 0) return;
     count += 1;
     if (matches.length < limit) {
       matches.push({ line, start, length: text.length, row });
     }
-  }
-  return { count, matches, wholeScreen: buffer.type === "alternate" };
+  });
+  const wholeScreen = term.buffer.active.type === "alternate";
+  return { count, matches, wholeScreen };
+}
+
+/** How many of the newest lines have each of the words, whatever their case. */
+export function countWords(term: Terminal, words: string[]): number[] {
+  const wanted = words.map(foldCase);
+  const counts = words.map(() => 0);
+  if (words.length === 0) return counts;
+  eachLine(term, COUNTED_ROWS, (line) => {
+    // File names on a Mac can have their accents as separate characters.
+    const folded = foldCase(line.normalize("NFC"));
+    wanted.forEach((word, index) => {
+      if (folded.includes(word)) counts[index]! += 1;
+    });
+  });
+  return counts;
 }
 
 /** Selects a match and brings it into view. */

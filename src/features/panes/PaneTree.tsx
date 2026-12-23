@@ -18,6 +18,7 @@ import {
   useAttentionStore,
 } from "@/features/notifications/attention";
 import { useTerminalStore } from "@/features/terminal/terminalStore";
+import { useUiStore } from "@/features/ui/uiStore";
 import { useProfileStore } from "@/features/profiles/profileStore";
 import { paneProfileLabel } from "@/features/profiles/profileModel";
 import type { ProfileRecord } from "@/lib/tauri/contracts";
@@ -99,6 +100,8 @@ function TerminalLeafView({
   const endDrag = usePaneDragStore((s) => s.endDrag);
   const session = useTerminalStore((s) => s.sessions[leaf.id]);
   const attention = useAttentionStore((s) => s.waiting[leaf.id] ?? null);
+  const finderOpen = useUiStore((s) => s.finderOpen);
+  const previewed = useUiStore((s) => s.previewed === leaf.id);
   const focused = activePaneId === leaf.id;
   const isFocused = focusedLeafId === leaf.id;
   const memory = useSessionMemory((s) => s.entries[leaf.id]);
@@ -210,6 +213,7 @@ function TerminalLeafView({
           data-testid={`pane-leaf-${leaf.id}`}
           data-pane-id={leaf.id}
           data-active-pane={focused ? "true" : "false"}
+          data-previewed={previewed || undefined}
           className="terminus-pane group/pane relative h-full min-h-0 w-full min-w-0"
           onMouseDown={() => {
             markPaneSeen(leaf.id);
@@ -361,7 +365,8 @@ function TerminalLeafView({
                 initialCwd={leaf.initialCwd || null}
                 tmuxSession={leaf.tmuxSession}
                 title={displayTitle}
-                focused={focused}
+                // The user writes in the field that finds terminals.
+                focused={focused && !finderOpen}
                 showChrome={false}
               />
             </div>

@@ -41,6 +41,7 @@ const ctx = {
   nextWaiting: vi.fn(),
   findInTerminal: vi.fn(),
   findInTerminals: vi.fn(),
+  askForTerminal: vi.fn(),
   goToCommand: vi.fn(),
   focusNeighborPane: vi.fn(),
   nextWorkspace: vi.fn(),

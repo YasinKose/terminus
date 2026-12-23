@@ -21,6 +21,12 @@ export interface UiStoreState {
   terminalSearch: { sessionId: string; requestId: number } | null;
   openTerminalSearch: (sessionId: string) => void;
   closeTerminalSearch: () => void;
+  /** The field that finds a terminal is open and has the keyboard. */
+  finderOpen: boolean;
+  setFinderOpen: (open: boolean) => void;
+  /** Terminal on screen only while the user looks through what was found. */
+  previewed: string | null;
+  setPreviewed: (sessionId: string | null) => void;
   focusedPanes: Record<string, string | null>;
   setFocusedPane: (workspaceId: string, paneId: string | null) => void;
   toggleFocusedPane: (workspaceId: string, paneId: string) => void;
@@ -79,6 +85,10 @@ export const useUiStore = create<UiStoreState>((set, get) => ({
       },
     })),
   closeTerminalSearch: () => set({ terminalSearch: null }),
+  finderOpen: false,
+  setFinderOpen: (open) => set({ finderOpen: open }),
+  previewed: null,
+  setPreviewed: (sessionId) => set({ previewed: sessionId }),
   focusedPanes: {},
   setFocusedPane: (workspaceId, paneId) =>
     set((s) => ({

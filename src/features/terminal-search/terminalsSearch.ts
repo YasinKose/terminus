@@ -1,15 +1,13 @@
 import { useEffect, useState } from "react";
 import { getClaudeApi } from "@/features/claude/resume";
-import { nextNumber } from "@/features/claude/sessionSearch";
-import { parseRoot } from "@/features/panes/parseRoot";
-import { collectTerminals } from "@/features/panes/tree";
-import { useProjectStore } from "@/features/projects/projectStore";
+import { nextNumber } from "@/features/claude/question";
+import {
+  listTerminals,
+  type KnownTerminal,
+} from "@/features/sessions/everyTerminal";
 import { showSession } from "@/features/sessions/sessionActions";
-import { useSessionMemory } from "@/features/sessions/sessionMemory";
-import { currentSessionTitle } from "@/features/sessions/sessionTitle";
 import type { TextFindings, TextMatch } from "@/features/terminal/findText";
 import { getDefaultTerminalRuntimeRegistryIfInitialized } from "@/features/terminal/runtime";
-import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import type { ClaudeQuotes } from "@/lib/tauri/claude";
 
 const MIN_LENGTH = 2;
@@ -45,29 +43,6 @@ export type TerminalsSearch = {
   found: FoundTerminal[];
 };
 
-type Candidate = Pick<FoundTerminal, "sessionId" | "title" | "place"> & {
-  claude?: string;
-};
-
-/** Every terminal, those of the open project first. */
-function listTerminals(): Candidate[] {
-  const { projects, activeProjectId } = useProjectStore.getState();
-  const memory = useSessionMemory.getState().entries;
-  const isElsewhere = (projectId: string) =>
-    Number(projectId !== activeProjectId);
-  return [...useWorkspaceStore.getState().workspaces]
-    .sort((a, b) => isElsewhere(a.projectId) - isElsewhere(b.projectId))
-    .flatMap(({ name, projectId, rootJson }) => {
-      const project = projects.find(({ id }) => id === projectId);
-      return collectTerminals(parseRoot(rootJson)).map((leaf) => ({
-        sessionId: leaf.id,
-        title: currentSessionTitle(leaf),
-        place: [project?.displayName, name].filter(Boolean).join(" › "),
-        claude: memory[leaf.id]?.claude,
-      }));
-    });
-}
-
 /** A part of a long line, with the match in it. */
 function shorten({ line, start }: TextMatch): string {
   const from = Math.max(0, start - TEXT_BEFORE);
@@ -76,7 +51,7 @@ function shorten({ line, start }: TextMatch): string {
 }
 
 function describe(
-  { sessionId, title, place }: Candidate,
+  { sessionId, title, place }: KnownTerminal,
   screen: TextFindings | null | undefined,
   said: ClaudeQuotes | undefined,
 ): FoundTerminal | null {

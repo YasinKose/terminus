@@ -213,6 +213,13 @@ export class TerminalRuntime implements TerminalRuntimeHandle {
     return this.adapter.findText?.(text, limit) ?? null;
   }
 
+  countWords(words: string[]): number[] | null {
+    if (this.disposed) {
+      return null;
+    }
+    return this.adapter.countWords?.(words) ?? null;
+  }
+
   reveal(match: TextMatch): void {
     if (this.disposed) {
       return;

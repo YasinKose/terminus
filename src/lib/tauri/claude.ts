@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { RowState } from "@/features/sessions/rowState";
 
 export type ClaudeSession = {
   id: string;
@@ -31,7 +32,7 @@ export type ClaudeResume =
   | "unfinished"
   | "missing";
 
-/** Why a session fits what the user asked for, in Claude's words. */
+/** Why a session or terminal fits the request, in Claude's words. */
 export type ClaudeMatch = { id: string; why: string | null };
 
 export type ClaudeSearch =
@@ -43,6 +44,26 @@ export type ClaudeSearch =
   | { state: "noClaude" }
   /** What Claude said instead of an answer. */
   | { state: "failed"; said: string };
+
+/** What Claude is told about a terminal, to find the one that is meant. */
+export type OpenTerminal = {
+  id: string;
+  title: string;
+  project: string;
+  workspace: string;
+  /** Inside the project; of one outside only the name. */
+  folder: string | null;
+  program: string | null;
+  state: RowState;
+  /** What its program asks or says. */
+  message: string | null;
+  hidden: boolean;
+  /** The one that the user looks at. */
+  current: boolean;
+  claudeId: string | null;
+  /** How many lines of its output have each of the words, never the lines. */
+  hits: number[];
+};
 
 /** What was said with a text in it; the newest messages first. */
 export type ClaudeQuotes = {
@@ -72,6 +93,16 @@ export type ClaudeApi = {
     request: string,
     among: string[],
   ) => Promise<ClaudeSearch>;
+  /**
+   * Asks the user's own Claude which terminal is meant, as `searchSessions`
+   * does. The `hits` of the terminals count the `words`.
+   */
+  findTerminals: (
+    number: number,
+    request: string,
+    words: string[],
+    terminals: OpenTerminal[],
+  ) => Promise<ClaudeSearch>;
   /** Ends the search with this number, and those before it. */
   cancelSearch: (number: number) => Promise<void>;
   /**
@@ -100,6 +131,13 @@ export const tauriClaudeApi: ClaudeApi = {
       projectId,
       request,
       among,
+    }),
+  findTerminals: (number, request, words, terminals) =>
+    invoke<ClaudeSearch>("claude_find_terminals", {
+      number,
+      request,
+      words,
+      terminals,
     }),
   cancelSearch: (number) => invoke<void>("claude_cancel_search", { number }),
   findText: (number, ids, text) =>

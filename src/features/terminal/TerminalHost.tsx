@@ -14,6 +14,7 @@ import {
 import { useTerminalStore } from "./terminalStore";
 import { useAppearanceStore } from "@/features/appearance/appearanceStore";
 import { useSettingsStore } from "@/features/settings/settingsStore";
+import { useUiStore } from "@/features/ui/uiStore";
 import { terminalPresentationFromAppearance } from "@/features/appearance/presets";
 
 const RESIZE_DEBOUNCE_MS = 80;
@@ -68,6 +69,8 @@ export function TerminalHost({
   // Only read when a shell starts, so a change never remounts the terminal.
   const launchRef = useRef<LaunchOptions>({ projectId });
   const initialSizeRef = useRef({ cols, rows });
+  const isPreview = useUiStore((s) => s.previewed !== null);
+  const waitsRef = useRef(false);
 
   useEffect(() => {
     launchRef.current = { projectId, profileId, initialCwd, tmuxSession };
@@ -91,7 +94,9 @@ export function TerminalHost({
     live.setFocused(focusedRef.current);
     runtime.attach(host);
     if (focusedRef.current) runtime.focus();
-    void live.open(launchRef.current);
+    // A look at terminals starts none of them; that waits until one is chosen.
+    waitsRef.current = useUiStore.getState().previewed !== null;
+    if (!waitsRef.current) void live.open(launchRef.current);
 
     const restart = () => {
       runtime.focus();
@@ -134,6 +139,12 @@ export function TerminalHost({
       registry.release(sessionId);
     };
   }, [ptyApi, registry, restartRef, sessionId]);
+
+  useEffect(() => {
+    if (isPreview || !waitsRef.current) return;
+    waitsRef.current = false;
+    void liveRef.current?.open(launchRef.current);
+  }, [isPreview]);
 
   return (
     <div

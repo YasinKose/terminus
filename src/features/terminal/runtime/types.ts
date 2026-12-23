@@ -1,5 +1,6 @@
 import type { ProgramStatusEvent } from "@/features/notifications/programStatus";
 import type { TerminalPresentation } from "@/features/appearance/presets";
+import type { TextFindings, TextMatch } from "../findText";
 
 export type TerminalSearchDirection = "next" | "previous";
 /** `index` is -1 when there are more matches than the terminal highlights. */
@@ -30,6 +31,9 @@ export type TerminalAdapter = {
   setOnSearchResults?: (
     handler: (results: TerminalSearchResults) => void,
   ) => void;
+  goToCommand?: (direction: TerminalSearchDirection) => boolean;
+  findText?: (text: string, limit: number) => TextFindings;
+  reveal?: (match: TextMatch) => void;
   getProposedSize?: () => { cols: number; rows: number };
   applyTheme?: (theme: Record<string, string>) => void;
   applyAppearance?: (appearance: TerminalPresentation) => void;
@@ -69,6 +73,15 @@ export type TerminalRuntimeHandle = {
   setOnSearchResults: (
     handler: (results: TerminalSearchResults) => void,
   ) => void;
+  /**
+   * Shows what was entered before or after what is on top. False while a
+   * program draws on the whole screen.
+   */
+  goToCommand: (direction: TerminalSearchDirection) => boolean;
+  /** The newest lines that have `text`, or null when it is closed. */
+  findText: (text: string, limit: number) => TextFindings | null;
+  /** Selects a match and brings it into view. */
+  reveal: (match: TextMatch) => void;
   getProposedSize: () => { cols: number; rows: number };
   applyTheme: (theme: Record<string, string>) => void;
   applyAppearance: (appearance: TerminalPresentation) => void;

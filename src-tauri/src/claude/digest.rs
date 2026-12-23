@@ -59,41 +59,15 @@ pub(super) fn digest(path: &Path, words: &[String]) -> Digest {
         hits: vec![0; words.len()],
         ..Digest::default()
     };
-    let Ok(file) = File::open(path) else {
-        return digest;
-    };
-    let _ = each_line(BufReader::with_capacity(256 * 1024, file), |line| {
-        let has = |text: &str| memmem::find(line, text.as_bytes()).is_some();
-        let from_user = has(r#""type":"user""#);
-        // What programs answered is much longer than the conversation itself.
-        if has(r#""tool_result""#) || !(from_user || has(r#""type":"assistant""#)) {
-            return;
-        }
-        let Ok(entry) = serde_json::from_slice::<Entry>(line) else {
-            return;
-        };
-        let from_user = entry.kind.as_deref() == Some("user");
-        if entry.is_meta || entry.is_compact_summary {
-            return;
-        }
-        let texts = match entry.message.and_then(|message| message.content) {
-            Some(Content::Text(text)) => vec![text],
-            Some(Content::Parts(parts)) => parts
-                .into_iter()
-                .filter(|part| part.kind == "text")
-                .filter_map(|part| part.text)
-                .collect(),
-            None => return,
-        };
-        let text = texts.join("\n");
+    let always = || true;
+    each_message(path, always, |from_user, text| {
         if !words.is_empty() {
             let folded = fold(&text);
             for (hits, word) in digest.hits.iter_mut().zip(words) {
                 *hits += usize::from(folded.contains(word.as_str()));
             }
         }
-        // Commands, pasted text and notices stand between tags.
-        if from_user && !text.trim_start().starts_with(['<', '[']) {
+        if from_user && !is_notice(&text) {
             let start: String = text.chars().take(1_000).collect();
             let words: Vec<&str> = start.split_whitespace().collect();
             digest.said.extend(clean(&words.join(" ")));
@@ -102,17 +76,69 @@ pub(super) fn digest(path: &Path, words: &[String]) -> Digest {
     digest
 }
 
-/// Leaves out lines above the limit without keeping them in memory.
-fn each_line(mut reader: impl BufRead, mut found: impl FnMut(&[u8])) -> std::io::Result<()> {
+/// Commands, pasted text and notices stand between tags. Pictures are named in
+/// front of what the user wrote about them.
+pub(super) fn is_notice(text: &str) -> bool {
+    let text = text.trim_start();
+    text.starts_with(['<', '[']) && !text.starts_with("[Image #")
+}
+
+/// What either side wrote, while `goes_on` is true. What programs answered is
+/// left out: it is much longer than the conversation itself.
+pub(super) fn each_message(
+    path: &Path,
+    goes_on: impl Fn() -> bool,
+    mut found: impl FnMut(bool, String),
+) {
+    let Ok(file) = File::open(path) else {
+        return;
+    };
+    let _ = each_line(
+        BufReader::with_capacity(256 * 1024, file),
+        goes_on,
+        |line| {
+            let has = |text: &str| memmem::find(line, text.as_bytes()).is_some();
+            let from_user = has(r#""type":"user""#);
+            if has(r#""tool_result""#) || !(from_user || has(r#""type":"assistant""#)) {
+                return;
+            }
+            let Ok(entry) = serde_json::from_slice::<Entry>(line) else {
+                return;
+            };
+            let from_user = entry.kind.as_deref() == Some("user");
+            if entry.is_meta || entry.is_compact_summary {
+                return;
+            }
+            let texts = match entry.message.and_then(|message| message.content) {
+                Some(Content::Text(text)) => vec![text],
+                Some(Content::Parts(parts)) => parts
+                    .into_iter()
+                    .filter(|part| part.kind == "text")
+                    .filter_map(|part| part.text)
+                    .collect(),
+                None => return,
+            };
+            found(from_user, texts.join("\n"));
+        },
+    );
+}
+
+/// Leaves out lines above the limit without keeping them in memory. Asks for
+/// them too whether it `goes_on`.
+fn each_line(
+    mut reader: impl BufRead,
+    goes_on: impl Fn() -> bool,
+    mut found: impl FnMut(&[u8]),
+) -> std::io::Result<()> {
     let mut line = Vec::new();
     let mut too_long = false;
-    loop {
+    while goes_on() {
         let part = reader.fill_buf()?;
         if part.is_empty() {
             if !too_long {
                 found(&line);
             }
-            return Ok(());
+            break;
         }
         let end = memchr::memchr(b'\n', part);
         let used = end.unwrap_or(part.len());
@@ -129,6 +155,7 @@ fn each_line(mut reader: impl BufRead, mut found: impl FnMut(&[u8])) -> std::io:
             too_long = false;
         }
     }
+    Ok(())
 }
 
 /// Upper and lower case alike, also for the Turkish ı and İ.
@@ -173,6 +200,8 @@ mod tests {
                 answer.to_string(),
                 user(json!([{"type": "tool_result", "content": "a file"}])),
                 user(json!("<command-name>/clear</command-name>")),
+                user(json!("[Request interrupted by user]")),
+                user(json!("[Image #2] is wrong")),
                 "not json".into(),
                 user(
                     json!([{"type": "image", "source": {}}, {"type": "text", "text": "see this"}]),
@@ -180,7 +209,10 @@ mod tests {
             ],
             &[],
         );
-        assert_eq!(found.said, ["Refunds are broken", "see this"]);
+        assert_eq!(
+            found.said,
+            ["Refunds are broken", "[Image #2] is wrong", "see this"]
+        );
     }
 
     #[test]

@@ -7,8 +7,8 @@ use serde::Serialize;
 use tauri::{AppHandle, State};
 
 use crate::claude::{
-    config_dir, end_session, is_running, list_sessions, resume_command, search, session_of_process,
-    ClaudeSessions, SearchError, SearchMatch,
+    config_dir, end_session, find_quotes, is_running, list_sessions, resume_command, search,
+    session_of_process, ClaudeSessions, Quotes, SearchError, SearchMatch,
 };
 use crate::pty::{resolve_env, CommandRun, PromptState, PtySession};
 use crate::state::SharedAppState;
@@ -230,6 +230,27 @@ fn resume(
             CommandRun::Unwanted => ClaudeResume::Running,
         },
     )
+}
+
+/// What was said with `text` in it, for each of the sessions `ids` that has it.
+/// `number` is higher than that of any search before, which ends.
+#[tauri::command]
+pub async fn claude_find_text(
+    app: AppHandle,
+    state: State<'_, SharedAppState>,
+    number: u64,
+    ids: HashSet<String>,
+    text: String,
+) -> Result<HashMap<String, Quotes>, AppError> {
+    let state = Arc::clone(state.inner());
+    blocking(move || {
+        let goes_on = state.latest_find().begin(number);
+        let config = config_dir(from(&default_env(&app, &state)?));
+        Ok(config.map_or_else(HashMap::new, |config| {
+            find_quotes(&config, &ids, &text, goes_on)
+        }))
+    })
+    .await
 }
 
 /// The Claude session that a terminal has open now.

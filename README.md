@@ -90,6 +90,13 @@ Linux `.deb` installations are told about new versions but are updated by hand.
   the list, also ones that are open in another terminal, and go on with the ones
   that ran before a restart. Find a session by name, or describe it and let your
   own Claude pick it. Not available on Windows yet.
+- **Search in all terminals** — find a text in the output of every terminal and
+  in their Claude Code conversations, and go to it. Jump from command to command
+  with **⌘⇧↑** and **⌘⇧↓**.
+- **Open files from the output** — ⌘-click a path such as `src/app.ts:12` to
+  open it at that line in VS Code, Cursor, Zed, PhpStorm, WebStorm, or the text
+  editor of macOS. Pictures open in Preview on a Mac; any other file is never
+  run, only shown in its folder.
 - **Images of Claude Code** — pictures you attach are shown in the terminal,
   except inside tmux.
 - **Unified workspace chrome** — see the active `Project › Workspace` path and
@@ -224,6 +231,10 @@ in [AGENTS.md](AGENTS.md) and [CLAUDE.md](CLAUDE.md).
   folders (inside the project), branches and dates of the sessions and pieces of
   what you wrote in them go to your own Claude Code, which runs once without
   tools and keeps no record of it.
+- Searching in all terminals also reads what was said in the Claude Code
+  sessions of these terminals. It stays on this computer.
+- A file in terminal output opens only when you click it, in an editor that
+  Terminus knows. Terminus never runs it or asks its default program.
 - A Claude Code session in another terminal is ended only after you confirm it.
 - Images in terminal output are drawn from the output itself; a program cannot
   make Terminus open a file for them.

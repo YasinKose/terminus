@@ -1,10 +1,15 @@
 import { act, renderHook } from "@testing-library/react";
+import { toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createTerminalLeaf } from "@/features/panes/model";
 import {
   setProjectStoreWorkspaceBridge,
   useProjectStore,
 } from "@/features/projects/projectStore";
+import {
+  getDefaultTerminalRuntimeRegistry,
+  resetDefaultTerminalRuntimeRegistryForTests,
+} from "@/features/terminal/runtime";
 import { useTerminalStore } from "@/features/terminal/terminalStore";
 import { useUiStore } from "@/features/ui/uiStore";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
@@ -35,6 +40,8 @@ const ctx = {
   toggleWaiting: vi.fn(),
   nextWaiting: vi.fn(),
   findInTerminal: vi.fn(),
+  findInTerminals: vi.fn(),
+  goToCommand: vi.fn(),
   focusNeighborPane: vi.fn(),
   nextWorkspace: vi.fn(),
   prevWorkspace: vi.fn(),
@@ -152,7 +159,10 @@ describe("useCommandActions workspace persistence", () => {
     await useWorkspaceStore.getState().activateWorkspace("w1");
     const persistSelection = vi.spyOn(api, "setLastActiveWorkspace");
     const { result } = renderHook(() =>
-      useCommandActions({ setPaletteOpen: vi.fn() }),
+      useCommandActions({
+        setPaletteOpen: vi.fn(),
+        openTerminalsSearch: vi.fn(),
+      }),
     );
 
     await act(async () => {
@@ -167,7 +177,10 @@ describe("useCommandActions workspace persistence", () => {
     await useWorkspaceStore.getState().activateWorkspace("w1");
     const persistSelection = vi.spyOn(api, "setLastActiveWorkspace");
     const { result } = renderHook(() =>
-      useCommandActions({ setPaletteOpen: vi.fn() }),
+      useCommandActions({
+        setPaletteOpen: vi.fn(),
+        openTerminalsSearch: vi.fn(),
+      }),
     );
 
     await act(async () => {
@@ -179,6 +192,43 @@ describe("useCommandActions workspace persistence", () => {
       await result.current.prevWorkspace();
     });
     expect(persistSelection).toHaveBeenCalledWith("p1", "w1");
+  });
+
+  it("says how to go back in a program that uses the whole screen", async () => {
+    setup();
+    const hint = vi.spyOn(toast, "info");
+    useWorkspaceStore.setState((state) => ({
+      activeWorkspaceId: "w1",
+      workspaces: state.workspaces.map((item) => ({
+        ...item,
+        rootJson: JSON.stringify(createTerminalLeaf("t-a")),
+        activePaneId: "t-a",
+      })),
+    }));
+    let wholeScreen = false;
+    const goToCommand = vi.fn(() => !wholeScreen);
+    getDefaultTerminalRuntimeRegistry(() => ({
+      open: vi.fn(),
+      write: vi.fn(),
+      focus: vi.fn(),
+      fit: vi.fn(),
+      dispose: vi.fn(),
+      goToCommand,
+    })).acquire("t-a");
+    const { result } = renderHook(() =>
+      useCommandActions({
+        setPaletteOpen: vi.fn(),
+        openTerminalsSearch: vi.fn(),
+      }),
+    );
+
+    result.current.goToCommand("previous");
+    expect(goToCommand).toHaveBeenCalledWith("previous");
+    expect(hint).not.toHaveBeenCalled();
+    wholeScreen = true;
+    result.current.goToCommand("next");
+    expect(hint).toHaveBeenCalledOnce();
+    resetDefaultTerminalRuntimeRegistryForTests();
   });
 
   it("clears per-pane focus when splitting via command actions", async () => {
@@ -219,7 +269,10 @@ describe("useCommandActions workspace persistence", () => {
     });
 
     const { result } = renderHook(() =>
-      useCommandActions({ setPaletteOpen: vi.fn() }),
+      useCommandActions({
+        setPaletteOpen: vi.fn(),
+        openTerminalsSearch: vi.fn(),
+      }),
     );
 
     await act(async () => {
@@ -248,7 +301,10 @@ describe("useCommandActions workspace persistence", () => {
     useTerminalStore.getState().setCwd("t-a", "/work/sub");
 
     const { result } = renderHook(() =>
-      useCommandActions({ setPaletteOpen: vi.fn() }),
+      useCommandActions({
+        setPaletteOpen: vi.fn(),
+        openTerminalsSearch: vi.fn(),
+      }),
     );
     act(() => result.current.findInTerminal());
     expect(useUiStore.getState().terminalSearch?.sessionId).toBe("t-a");

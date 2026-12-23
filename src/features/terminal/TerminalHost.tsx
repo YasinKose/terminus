@@ -13,6 +13,7 @@ import {
 } from "./liveSession";
 import { useTerminalStore } from "./terminalStore";
 import { useAppearanceStore } from "@/features/appearance/appearanceStore";
+import { useSettingsStore } from "@/features/settings/settingsStore";
 import { terminalPresentationFromAppearance } from "@/features/appearance/presets";
 
 const RESIZE_DEBOUNCE_MS = 80;
@@ -41,6 +42,7 @@ function ensureDefaultRegistry(): TerminalRuntimeRegistry {
       appearance: terminalPresentationFromAppearance(
         useAppearanceStore.getState().appearance,
       ),
+      optionAsMeta: () => useSettingsStore.getState().optionAsMeta,
     }),
   );
 }

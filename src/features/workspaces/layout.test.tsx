@@ -59,7 +59,10 @@ beforeEach(() => {
 
 it("closes the pane the user went to, while that waits to be saved", async () => {
   const { result } = renderHook(() =>
-    useCommandActions({ setPaletteOpen: () => {} }),
+    useCommandActions({
+      setPaletteOpen: () => {},
+      openTerminalsSearch: () => {},
+    }),
   );
   await vi.waitFor(() => expect(currentPane("w1")).toBe("a"));
   const done = busy();
@@ -108,7 +111,10 @@ it("takes the keyboard along when it goes back before that is saved", async () =
       get: (id: string) => ({ focus: () => focus(id) }),
     } as never);
   const { result } = renderHook(() =>
-    useCommandActions({ setPaletteOpen: () => {} }),
+    useCommandActions({
+      setPaletteOpen: () => {},
+      openTerminalsSearch: () => {},
+    }),
   );
   const done = busy();
   await Promise.resolve();

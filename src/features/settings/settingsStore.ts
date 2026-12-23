@@ -19,6 +19,11 @@ import {
   type ShortcutCommandId,
   type ShortcutMap,
 } from "./shortcutModel";
+import {
+  OPTION_AS_META,
+  type OptionAsMeta,
+} from "@/features/terminal/optionKey";
+import { EDITORS, type EditorId } from "@/lib/tauri/files";
 import { detectDesktopPlatform } from "@/platform/detection";
 import {
   default as i18n,
@@ -38,6 +43,8 @@ const NOTIFICATION_MODE_KEY = "notifications.mode";
 const NOTIFY_BLOCKED_KEY = "notifications.blocked";
 const NOTIFY_FINISHED_KEY = "notifications.finished";
 const CLAUDE_SKIP_PERMISSIONS_KEY = "claude.skipPermissions";
+const OPTION_AS_META_KEY = "terminal.optionAsMeta";
+const EDITOR_KEY = "files.editor";
 
 /** `unfocused`: only about panes the user is not working in. */
 export const NOTIFICATION_MODES = ["unfocused", "always", "off"] as const;
@@ -54,6 +61,7 @@ export interface SettingsStoreState {
     | "confirmations"
     | "appearance"
     | "notifications"
+    | "terminal"
     | "claude"
     | "updates";
   zenMode: boolean;
@@ -65,6 +73,9 @@ export interface SettingsStoreState {
   notifyFinished: boolean;
   /** Claude sessions go on without asking before they do something. */
   claudeSkipPermissions: boolean;
+  optionAsMeta: OptionAsMeta;
+  /** What opens files of the output; null until the user chose one. */
+  editor: EditorId | null;
   language: SupportedLanguage;
   setApi: (api: SettingsApi) => void;
   setShortcutRecording: (recording: boolean) => void;
@@ -80,6 +91,8 @@ export interface SettingsStoreState {
   setNotifyBlocked: (notify: boolean) => Promise<void>;
   setNotifyFinished: (notify: boolean) => Promise<void>;
   setClaudeSkipPermissions: (skip: boolean) => Promise<void>;
+  setOptionAsMeta: (which: OptionAsMeta) => Promise<void>;
+  setEditor: (editor: EditorId) => Promise<void>;
   setLanguage: (language: SupportedLanguage) => Promise<void>;
   setShortcut: (
     id: ShortcutCommandId,
@@ -107,6 +120,8 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
   notifyBlocked: true,
   notifyFinished: true,
   claudeSkipPermissions: false,
+  optionAsMeta: "off",
+  editor: null,
   language: detectSystemLanguage(),
 
   setApi: (next) => {
@@ -155,6 +170,10 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
       notifyBlocked: settings[NOTIFY_BLOCKED_KEY] !== false,
       notifyFinished: settings[NOTIFY_FINISHED_KEY] !== false,
       claudeSkipPermissions: settings[CLAUDE_SKIP_PERMISSIONS_KEY] === true,
+      optionAsMeta:
+        OPTION_AS_META.find((which) => which === settings[OPTION_AS_META_KEY]) ??
+        "off",
+      editor: EDITORS.find((editor) => editor === settings[EDITOR_KEY]) ?? null,
       language,
     });
   },
@@ -190,6 +209,14 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
   setClaudeSkipPermissions: async (skip) => {
     await api.saveSetting(CLAUDE_SKIP_PERMISSIONS_KEY, skip);
     set({ claudeSkipPermissions: skip });
+  },
+  setOptionAsMeta: async (which) => {
+    await api.saveSetting(OPTION_AS_META_KEY, which);
+    set({ optionAsMeta: which });
+  },
+  setEditor: async (editor) => {
+    await api.saveSetting(EDITOR_KEY, editor);
+    set({ editor });
   },
   setLanguage: async (language) => {
     await api.saveSetting(LANGUAGE_KEY, language);

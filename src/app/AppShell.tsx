@@ -12,6 +12,7 @@ import { SettingsSheet } from "@/features/settings/SettingsSheet";
 import { ShortcutHost } from "@/features/settings/ShortcutHost";
 import { useSettingsStore } from "@/features/settings/settingsStore";
 import { useSourcePreviewStore } from "@/features/source-preview/sourcePreviewStore";
+import { TerminalsSearchDialog } from "@/features/terminal-search/TerminalsSearchDialog";
 import { useUiStore } from "@/features/ui/uiStore";
 import { parseRoot } from "@/features/panes/parseRoot";
 import { WorkspaceArea } from "@/features/workspaces/WorkspaceArea";
@@ -90,7 +91,15 @@ export function AppShell({
   const closeSource = useSourcePreviewStore((s) => s.close);
   const zenMode = useSettingsStore((s) => s.zenMode);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const commandContext = useCommandActions({ setPaletteOpen });
+  const [terminalsSearchOpen, setTerminalsSearchOpen] = useState(false);
+  const openTerminalsSearch = useCallback(
+    () => setTerminalsSearchOpen(true),
+    [],
+  );
+  const commandContext = useCommandActions({
+    setPaletteOpen,
+    openTerminalsSearch,
+  });
 
   const projectWorkspaces = activeProjectId
     ? listForProject(activeProjectId)
@@ -407,6 +416,10 @@ export function AppShell({
           open={paletteOpen}
           onOpenChange={setPaletteOpen}
           context={commandContext}
+        />
+        <TerminalsSearchDialog
+          open={terminalsSearchOpen}
+          onOpenChange={setTerminalsSearchOpen}
         />
         <ShortcutHost context={commandContext} />
         <WorkspaceNavigatorHost

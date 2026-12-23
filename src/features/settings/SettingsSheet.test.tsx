@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SettingsApi } from "@/lib/tauri/settings";
 import { SettingsSheet } from "./SettingsSheet";
 import { useSettingsStore } from "./settingsStore";
@@ -17,6 +17,12 @@ vi.mock("@/lib/tauri/fonts", () => ({
         : null,
     readTerminalFontFace: async () => new ArrayBuffer(0),
   },
+}));
+
+const listEditors = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/tauri/files", async (original) => ({
+  ...(await original<typeof import("@/lib/tauri/files")>()),
+  listEditors,
 }));
 
 describe("SettingsSheet confirmations", () => {
@@ -322,5 +328,55 @@ describe("SettingsSheet notifications", () => {
     expect(
       screen.getByRole("group", { name: /which events/i }),
     ).toHaveProperty("disabled", true);
+  });
+});
+
+describe("SettingsSheet terminal", () => {
+  const saveSetting = vi.fn(async () => {});
+
+  beforeEach(async () => {
+    await i18n.changeLanguage("en");
+    saveSetting.mockClear();
+    listEditors.mockReset().mockResolvedValue(["phpstorm", "vscode", "system"]);
+    useSettingsStore.getState().setApi({
+      saveProfile: vi.fn(async (profile) => profile),
+      deleteProfile: vi.fn(async () => {}),
+      saveSetting,
+    });
+    vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Macintosh");
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  const show = (settings: Record<string, unknown>) => {
+    useSettingsStore.getState().hydrateFromBootstrap(settings);
+    useSettingsStore.setState({ settingsOpen: true, settingsTab: "terminal" });
+    render(<SettingsSheet />);
+  };
+
+  it("stores what opens files and what the Option key does", async () => {
+    show({ "terminal.optionAsMeta": "right", "files.editor": "notepad" });
+    const user = userEvent.setup();
+    const editor = await screen.findByRole("combobox", { name: /open files/i });
+    // Unknown values fall back to the first editor and to typing characters.
+    await waitFor(() => expect(editor).toHaveValue("vscode"));
+    expect(
+      screen.getByRole("radio", { name: /types characters/i }),
+    ).toHaveProperty("checked", true);
+
+    await user.selectOptions(editor, "PhpStorm");
+    await user.click(screen.getByRole("radio", { name: /the left one/i }));
+    expect(saveSetting.mock.calls).toEqual([
+      ["files.editor", "phpstorm"],
+      ["terminal.optionAsMeta", "left"],
+    ]);
+    expect(editor).toHaveValue("phpstorm");
+  });
+
+  it("uses what is installed when the chosen editor is gone", async () => {
+    show({ "files.editor": "zed" });
+    const editor = await screen.findByRole("combobox", { name: /open files/i });
+    await waitFor(() => expect(editor).toHaveValue("vscode"));
+    expect(screen.queryByRole("option", { name: "Zed" })).toBeNull();
   });
 });

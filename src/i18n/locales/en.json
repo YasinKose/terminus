@@ -97,6 +97,10 @@
         "label": "Notifications",
         "description": "Waiting terminals"
       },
+      "terminal": {
+        "label": "Terminal",
+        "description": "Files and the Option key"
+      },
       "claude": {
         "label": "Claude Code",
         "description": "Continued sessions"
@@ -292,7 +296,10 @@
     "goToWorkspace": "Go to workspace: {{name}}",
     "hidePane": "Hide terminal",
     "nextWaiting": "Go to the next waiting terminal",
-    "toggleWaiting": "Waiting for you"
+    "toggleWaiting": "Waiting for you",
+    "findInTerminals": "Search in all terminals",
+    "prevCommand": "Go to the previous command",
+    "nextCommand": "Go to the next command"
   },
   "commandPalette": {
     "title": "Command palette",
@@ -400,6 +407,45 @@
       "unread": "Terminal has unread output",
       "active": "Terminal is producing output",
       "error": "Terminal encountered an error"
+    },
+    "wholeScreen": {
+      "title": "This program uses the whole screen and keeps older lines itself",
+      "commands": "In Claude Code press Ctrl+O, then { for your previous question and } for the next one.",
+      "search": "In Claude Code press Ctrl+O, then / to search in the conversation."
+    },
+    "settings": {
+      "title": "Terminal",
+      "description": "Files that you click in a terminal, and the keyboard.",
+      "editor": {
+        "title": "Open files with",
+        "descriptionMac": "Click a file name in the output with ⌘ held; it opens at the named line. Pictures and PDFs open in Preview. Other files are never run, only shown in Finder.",
+        "description": "Click a file name in the output with Ctrl held; it opens at the named line. Files that are not text are never run, only shown in their folder.",
+        "names": {
+          "vscode": "Visual Studio Code",
+          "cursor": "Cursor",
+          "zed": "Zed",
+          "phpstorm": "PhpStorm",
+          "webstorm": "WebStorm",
+          "systemMac": "Text editor of macOS",
+          "system": "Only show in its folder"
+        }
+      },
+      "option": {
+        "title": "Option (⌥) key",
+        "description": "As Meta, ⌥B and ⌥F move by words and ⌥P changes the model in Claude Code.",
+        "off": {
+          "label": "Types characters",
+          "description": "Both keys type characters such as @, # and {."
+        },
+        "left": {
+          "label": "The left one is Meta",
+          "description": "The right Option key goes on typing characters."
+        },
+        "both": {
+          "label": "Both are Meta",
+          "description": "Characters that need Option, such as @ on some keyboards, cannot be typed in a terminal."
+        }
+      }
     }
   },
   "panes": {
@@ -641,7 +687,8 @@
     "notify": "Could not send the notification",
     "notifications": "Could not start notifications",
     "openTerminal": "Could not open the terminal",
-    "changeLayout": "Could not change the layout"
+    "changeLayout": "Could not change the layout",
+    "openFile": "Could not open the file"
   },
   "updates": {
     "titlebar": "Update {{version}}",
@@ -812,6 +859,22 @@
         "label": "Continue without asking for permission",
         "description": "When on, this option is added to every session that is continued. Claude does not ask before it runs commands or changes files. Use it only in projects you trust."
       }
+    }
+  },
+  "terminalSearch": {
+    "title": "Search in all terminals",
+    "description": "Searches the output of open terminals and conversations with Claude.",
+    "placeholder": "Search in all terminals…",
+    "results": "Results",
+    "none": "Not found in any terminal.",
+    "count_one": "{{count}} match",
+    "count_other": "{{count}} matches",
+    "terminals_one": "{{count}} terminal",
+    "terminals_other": "{{count}} terminals",
+    "open": "Open",
+    "by": {
+      "user": "You",
+      "claude": "Claude"
     }
   }
 }

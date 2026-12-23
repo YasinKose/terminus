@@ -97,6 +97,10 @@
         "label": "Bildirimler",
         "description": "Bekleyen terminaller"
       },
+      "terminal": {
+        "label": "Terminal",
+        "description": "Dosyalar ve Option tuşu"
+      },
       "claude": {
         "label": "Claude Code",
         "description": "Devam ettirilen oturumlar"
@@ -292,7 +296,10 @@
     "goToWorkspace": "Çalışma alanına git: {{name}}",
     "hidePane": "Oturumu gizle",
     "nextWaiting": "Sonraki bekleyen oturuma git",
-    "toggleWaiting": "Sizi bekleyenler"
+    "toggleWaiting": "Sizi bekleyenler",
+    "findInTerminals": "Tüm terminallerde ara",
+    "prevCommand": "Önceki komuta git",
+    "nextCommand": "Sonraki komuta git"
   },
   "commandPalette": {
     "title": "Komut paleti",
@@ -400,6 +407,45 @@
       "unread": "Terminalde okunmamış çıktı var",
       "active": "Terminal çıktı üretiyor",
       "error": "Terminal bir hatayla karşılaştı"
+    },
+    "wholeScreen": {
+      "title": "Bu program tam ekran çalışıyor ve eski satırları kendisi tutuyor",
+      "commands": "Claude Code'da Ctrl+O, ardından { ile önceki, } ile sonraki sorunuza gidin.",
+      "search": "Claude Code'da Ctrl+O, ardından / ile konuşmanın içinde arayın."
+    },
+    "settings": {
+      "title": "Terminal",
+      "description": "Terminalde tıklanan dosyalar ve klavye.",
+      "editor": {
+        "title": "Dosyaları şununla aç",
+        "descriptionMac": "Çıktıdaki bir dosya adına ⌘ ile tıklayın; varsa satırına gidilir. Resimler ve PDF’ler Önizleme’de açılır. Diğer dosyalar çalıştırılmaz, Finder’da gösterilir.",
+        "description": "Çıktıdaki bir dosya adına Ctrl ile tıklayın; varsa satırına gidilir. Metin olmayan dosyalar çalıştırılmaz, klasöründe gösterilir.",
+        "names": {
+          "vscode": "Visual Studio Code",
+          "cursor": "Cursor",
+          "zed": "Zed",
+          "phpstorm": "PhpStorm",
+          "webstorm": "WebStorm",
+          "systemMac": "macOS metin düzenleyicisi",
+          "system": "Yalnızca klasöründe göster"
+        }
+      },
+      "option": {
+        "title": "Option (⌥) tuşu",
+        "description": "Meta olarak kullanıldığında ⌥B ve ⌥F kelime kelime ilerler, ⌥P Claude Code’da modeli değiştirir.",
+        "off": {
+          "label": "Karakter yazar",
+          "description": "@, # ve { gibi karakterler her iki tuşla yazılır."
+        },
+        "left": {
+          "label": "Soldaki Meta olur",
+          "description": "Karakterleri sağdaki Option ile yazmaya devam edersiniz."
+        },
+        "both": {
+          "label": "İkisi de Meta olur",
+          "description": "Türkçe klavyede @, # ve { karakterleri terminalde yazılamaz."
+        }
+      }
     }
   },
   "panes": {
@@ -641,7 +687,8 @@
     "notify": "Bildirim gönderilemedi",
     "notifications": "Bildirimler başlatılamadı",
     "openTerminal": "Terminal açılamadı",
-    "changeLayout": "Yerleşim değiştirilemedi"
+    "changeLayout": "Yerleşim değiştirilemedi",
+    "openFile": "Dosya açılamadı"
   },
   "updates": {
     "titlebar": "{{version}} sürümüne güncelle",
@@ -811,6 +858,22 @@
         "label": "İzin sormadan devam et",
         "description": "Açıkken bu seçenek devam ettirilen her oturuma eklenir. Claude, komut çalıştırmadan veya dosya değiştirmeden önce size sormaz. Yalnızca güvendiğiniz projelerde kullanın."
       }
+    }
+  },
+  "terminalSearch": {
+    "title": "Tüm terminallerde ara",
+    "description": "Açık terminallerin çıktısında ve Claude konuşmalarında arar.",
+    "placeholder": "Tüm terminallerde ara…",
+    "results": "Sonuçlar",
+    "none": "Hiçbir terminalde bulunamadı.",
+    "count_one": "{{count}} eşleşme",
+    "count_other": "{{count}} eşleşme",
+    "terminals_one": "{{count}} terminal",
+    "terminals_other": "{{count}} terminal",
+    "open": "Aç",
+    "by": {
+      "user": "Siz",
+      "claude": "Claude"
     }
   }
 }

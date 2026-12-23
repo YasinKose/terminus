@@ -18,6 +18,9 @@ export type ShortcutCommandId =
   | "prevWorkspace"
   | "openSettings"
   | "findInTerminal"
+  | "findInTerminals"
+  | "prevCommand"
+  | "nextCommand"
   | "focusPaneLeft"
   | "focusPaneRight"
   | "focusPaneUp"
@@ -70,6 +73,9 @@ export const SHORTCUT_COMMANDS: {
   { id: "prevWorkspace", label: "Previous workspace" },
   { id: "openSettings", label: "Open settings" },
   { id: "findInTerminal", label: "Find in terminal" },
+  { id: "findInTerminals", label: "Search in all terminals" },
+  { id: "prevCommand", label: "Go to the previous command" },
+  { id: "nextCommand", label: "Go to the next command" },
   { id: "focusPaneLeft", label: "Focus pane on the left" },
   { id: "focusPaneRight", label: "Focus pane on the right" },
   { id: "focusPaneUp", label: "Focus pane above" },
@@ -93,6 +99,9 @@ export const DEFAULT_SHORTCUTS: ShortcutMap = {
   prevWorkspace: { key: "[", meta: true, ctrl: false, alt: false, shift: false },
   openSettings: { key: ",", meta: true, ctrl: false, alt: false, shift: false },
   findInTerminal: { key: "f", meta: true, ctrl: false, alt: false, shift: false },
+  findInTerminals: { key: "s", meta: true, ctrl: false, alt: false, shift: true },
+  prevCommand: { key: "arrowup", meta: true, ctrl: false, alt: false, shift: true },
+  nextCommand: { key: "arrowdown", meta: true, ctrl: false, alt: false, shift: true },
   focusPaneLeft: { key: "arrowleft", meta: true, ctrl: false, alt: true, shift: false },
   focusPaneRight: { key: "arrowright", meta: true, ctrl: false, alt: true, shift: false },
   focusPaneUp: { key: "arrowup", meta: true, ctrl: false, alt: true, shift: false },
@@ -227,6 +236,9 @@ export function defaultShortcutsForPlatform(
       alt: true,
       shift: false,
     },
+    findInTerminals: { key: "s", meta: false, ctrl: true, alt: false, shift: true },
+    prevCommand: { key: "arrowup", meta: false, ctrl: true, alt: false, shift: true },
+    nextCommand: { key: "arrowdown", meta: false, ctrl: true, alt: false, shift: true },
     focusPaneLeft: { key: "arrowleft", meta: false, ctrl: false, alt: true, shift: false },
     focusPaneRight: { key: "arrowright", meta: false, ctrl: false, alt: true, shift: false },
     focusPaneUp: { key: "arrowup", meta: false, ctrl: false, alt: true, shift: false },

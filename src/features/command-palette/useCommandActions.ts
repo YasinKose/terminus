@@ -32,8 +32,9 @@ async function goToPane(workspaceId: string, paneId: string): Promise<void> {
 
 export function useCommandActions(options: {
   setPaletteOpen: (open: boolean) => void;
+  openTerminalsSearch: () => void;
 }): CommandContext {
-  const { setPaletteOpen } = options;
+  const { setPaletteOpen, openTerminalsSearch } = options;
   const { t } = useTranslation();
 
   const projects = useProjectStore((s) => s.projects);
@@ -114,6 +115,22 @@ export function useCommandActions(options: {
     if (paneId) useUiStore.getState().openTerminalSearch(paneId);
   }, [findCurrent]);
 
+  const goToCommand = useCallback(
+    (direction: "previous" | "next") => {
+      const paneId = findCurrent();
+      const runtime = paneId
+        ? getDefaultTerminalRuntimeRegistryIfInitialized()?.get(paneId)
+        : null;
+      if (runtime && !runtime.goToCommand(direction)) {
+        toast.info(t("terminal.wholeScreen.title"), {
+          id: "whole-screen",
+          description: t("terminal.wholeScreen.commands"),
+        });
+      }
+    },
+    [findCurrent, t],
+  );
+
   const focusNeighborPane = useCallback(
     async (side: Edge) => {
       const current = findCurrent();
@@ -187,6 +204,8 @@ export function useCommandActions(options: {
       toggleWaiting,
       nextWaiting,
       findInTerminal,
+      findInTerminals: openTerminalsSearch,
+      goToCommand,
       focusNeighborPane,
       nextWorkspace,
       prevWorkspace,
@@ -211,6 +230,8 @@ export function useCommandActions(options: {
       addToActive,
       closePane,
       findInTerminal,
+      goToCommand,
+      openTerminalsSearch,
       focusNeighborPane,
       hidePane,
       newWorkspace,

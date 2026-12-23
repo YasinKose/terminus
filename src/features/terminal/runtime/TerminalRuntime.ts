@@ -1,6 +1,7 @@
 import { getParkingContainer } from "./parking";
 import type { ProgramStatusEvent } from "@/features/notifications/programStatus";
 import type { TerminalPresentation } from "@/features/appearance/presets";
+import type { TextFindings, TextMatch } from "../findText";
 import type {
   RuntimeLifecycle,
   TerminalAdapter,
@@ -196,6 +197,27 @@ export class TerminalRuntime implements TerminalRuntimeHandle {
       return;
     }
     this.adapter.setOnSearchResults?.(handler);
+  }
+
+  goToCommand(direction: TerminalSearchDirection): boolean {
+    if (this.disposed) {
+      return true;
+    }
+    return this.adapter.goToCommand?.(direction) ?? true;
+  }
+
+  findText(text: string, limit: number): TextFindings | null {
+    if (this.disposed) {
+      return null;
+    }
+    return this.adapter.findText?.(text, limit) ?? null;
+  }
+
+  reveal(match: TextMatch): void {
+    if (this.disposed) {
+      return;
+    }
+    this.adapter.reveal?.(match);
   }
 
   getProposedSize(): { cols: number; rows: number } {

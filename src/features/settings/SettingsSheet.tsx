@@ -9,6 +9,7 @@ import { AppearanceSettings } from "@/features/appearance/AppearanceSettings";
 import { ClaudeSettings } from "@/features/claude/ClaudeSettings";
 import { NotificationSettings } from "@/features/notifications/NotificationSettings";
 import { ProfileSettings } from "@/features/profiles/ProfileSettings";
+import { TerminalSettings } from "@/features/terminal/TerminalSettings";
 import { UpdateSettings } from "@/features/updates/UpdateSettings";
 import { ConfirmationSettings } from "./ConfirmationSettings";
 import { ShortcutSettings } from "./ShortcutSettings";
@@ -20,6 +21,7 @@ import {
   Keyboard,
   Palette,
   ShieldCheck,
+  SquareTerminal,
   UserRound,
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
@@ -55,6 +57,12 @@ const SETTINGS_TABS = [
     labelKey: "settings.tabs.notifications.label",
     descriptionKey: "settings.tabs.notifications.description",
     icon: Bell,
+  },
+  {
+    id: "terminal",
+    labelKey: "settings.tabs.terminal.label",
+    descriptionKey: "settings.tabs.terminal.description",
+    icon: SquareTerminal,
   },
   {
     id: "claude",
@@ -135,6 +143,7 @@ export function SettingsSheet() {
             {tab === "confirmations" && <ConfirmationSettings />}
             {tab === "appearance" && <AppearanceSettings />}
             {tab === "notifications" && <NotificationSettings />}
+            {tab === "terminal" && <TerminalSettings />}
             {tab === "claude" && <ClaudeSettings />}
             {tab === "updates" && <UpdateSettings />}
           </div>

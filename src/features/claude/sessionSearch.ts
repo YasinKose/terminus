@@ -5,7 +5,7 @@ import { getClaudeApi } from "./resume";
 
 let lastNumber = 0;
 /** Also higher than those from before the page was loaded again. */
-const nextNumber = () => (lastNumber = Math.max(lastNumber + 1, Date.now()));
+export const nextNumber = () => (lastNumber = Math.max(lastNumber + 1, Date.now()));
 
 function endSearch(number: number): void {
   getClaudeApi()

@@ -1,6 +1,7 @@
 mod app_error;
 mod claude;
 mod commands;
+mod files;
 mod fonts;
 pub mod git;
 mod notifier;
@@ -109,10 +110,14 @@ pub fn run() {
             commands::claude_list_sessions,
             commands::claude_resume,
             commands::claude_session_of,
+            commands::claude_find_text,
             commands::claude_end_session,
             commands::claude_search_sessions,
             commands::claude_cancel_search,
             commands::open_web_url,
+            commands::find_files,
+            commands::open_file,
+            commands::list_editors,
             commands::notify_terminal,
             commands::update_check,
             commands::update_download,

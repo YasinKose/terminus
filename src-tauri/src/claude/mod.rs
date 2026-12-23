@@ -1,10 +1,13 @@
 //! Reads which Claude Code sessions exist, so that they can be continued in a
 //! terminal. Only the id, name, folder and branch are taken from the records,
-//! and nothing is written. What the user wrote is read only by [`search`].
+//! and nothing is written. What was said is read only by [`search`] and
+//! [`find_quotes`].
 
 mod digest;
+mod quotes;
 mod search;
 
+pub use quotes::{find_quotes, LatestSearch, Quotes};
 pub use search::{search, SearchError, SearchMatch, SearchRuns};
 
 use std::collections::HashSet;
@@ -179,20 +182,7 @@ pub fn resume_command(
     skip_permissions: bool,
 ) -> Option<String> {
     let id = canonical_id(session_id)?;
-    let mut records: Vec<Record> = entries(&config.join("projects"))
-        .filter(|folder| folder.file_type().is_ok_and(|kind| kind.is_dir()))
-        .filter_map(|folder| {
-            let path = folder.path().join(format!("{id}.jsonl"));
-            let metadata = fs::symlink_metadata(&path).ok()?;
-            metadata.is_file().then(|| Record {
-                id: id.clone(),
-                path,
-                folder: folder.file_name().to_string_lossy().into_owned(),
-                modified: metadata.modified().unwrap_or(UNIX_EPOCH),
-            })
-        })
-        .collect();
-    records.sort_by_key(|record| std::cmp::Reverse(record.modified));
+    let records = records_of(config, &id)?;
     let is_here = |cwd: &PathBuf| {
         current_dir
             .is_some_and(|dir| dir == cwd || fs::canonicalize(cwd).is_ok_and(|real| dir == real))
@@ -215,6 +205,26 @@ pub fn resume_command(
     } else {
         format!("cd {} && {resume}", shell_quoted(&cwd.to_string_lossy()))
     })
+}
+
+/// More than one folder can have a record of a session; the newest comes first.
+fn records_of(config: &Path, session_id: &str) -> Option<Vec<Record>> {
+    let id = canonical_id(session_id)?;
+    let mut records: Vec<Record> = entries(&config.join("projects"))
+        .filter(|folder| folder.file_type().is_ok_and(|kind| kind.is_dir()))
+        .filter_map(|folder| {
+            let path = folder.path().join(format!("{id}.jsonl"));
+            let metadata = fs::symlink_metadata(&path).ok()?;
+            metadata.is_file().then(|| Record {
+                id: id.clone(),
+                path,
+                folder: folder.file_name().to_string_lossy().into_owned(),
+                modified: metadata.modified().unwrap_or(UNIX_EPOCH),
+            })
+        })
+        .collect();
+    records.sort_by_key(|record| std::cmp::Reverse(record.modified));
+    Some(records)
 }
 
 /// One word for sh, bash, zsh and fish alike.

@@ -19,7 +19,10 @@ const xtermHarness = vi.hoisted(() => ({
   fitCalls: 0,
   inputs: [] as string[],
   openWebUrl: vi.fn(),
+  openFile: vi.fn(),
   clickLink: null as null | ((event: MouseEvent, url: string) => void),
+  hoverLink: null as null | ((event: MouseEvent, url: string) => void),
+  leaveLink: null as null | (() => void),
   findNext: vi.fn(),
   findPrevious: vi.fn(),
   oscHandlers: new Map<number, (data: string) => boolean>(),
@@ -55,7 +58,12 @@ vi.mock("@xterm/xterm", () => ({
     }
 
     loadAddon() {}
-    open() {}
+    element?: HTMLElement;
+    open(parent: HTMLElement) {
+      this.element = document.createElement("div");
+      this.element.innerHTML = '<div class="xterm-screen"></div>';
+      parent.append(this.element);
+    }
     write() {}
     focus() {}
     input(data: string) {
@@ -69,6 +77,9 @@ vi.mock("@xterm/xterm", () => ({
       return { dispose: vi.fn() };
     }
     onBell() {
+      return { dispose: vi.fn() };
+    }
+    registerLinkProvider() {
       return { dispose: vi.fn() };
     }
     attachCustomKeyEventHandler(handler: (event: KeyboardEvent) => boolean) {
@@ -92,11 +103,23 @@ vi.mock("@xterm/addon-fit", () => ({
 }));
 
 vi.mock("@/lib/tauri/links", () => ({ openWebUrl: xtermHarness.openWebUrl }));
+vi.mock("@/lib/tauri/files", async (original) => ({
+  ...(await original<typeof import("@/lib/tauri/files")>()),
+  openFile: xtermHarness.openFile,
+}));
 
 vi.mock("@xterm/addon-web-links", () => ({
   WebLinksAddon: class {
-    constructor(handler: (event: MouseEvent, url: string) => void) {
+    constructor(
+      handler: (event: MouseEvent, url: string) => void,
+      options: {
+        hover: (event: MouseEvent, url: string) => void;
+        leave: () => void;
+      },
+    ) {
       xtermHarness.clickLink = handler;
+      xtermHarness.hoverLink = options.hover;
+      xtermHarness.leaveLink = options.leave;
     }
   },
 }));
@@ -215,6 +238,75 @@ describe("createLiveXtermAdapter appearance", () => {
     expect(click("macos", { metaKey: true })).toBe(1);
     expect(click("linux", { metaKey: true })).toBe(0);
     expect(click("linux", { ctrlKey: true })).toBe(1);
+  });
+
+  it("opens files and web pages, but no other kind of link", () => {
+    createLiveXtermAdapter("terminal-1", {
+      enableWebgl: false,
+      platform: "macos",
+    }).open(document.createElement("div"));
+    xtermHarness.openWebUrl.mockClear();
+    xtermHarness.openFile.mockClear();
+    const click = (url: string) =>
+      xtermHarness.clickLink?.(
+        new MouseEvent("mouseup", { metaKey: true }),
+        url,
+      );
+    click("file:///shop/a.ts#L3");
+    click("vscode://file/shop/a.ts");
+    click("x-apple.systempreferences:");
+    expect(xtermHarness.openFile.mock.calls).toEqual([
+      [{ path: "/shop/a.ts", line: 3 }],
+    ]);
+    expect(xtermHarness.openWebUrl).not.toHaveBeenCalled();
+  });
+
+  it("keeps the click on a link from the program that uses the mouse", () => {
+    const parent = document.createElement("div");
+    createLiveXtermAdapter("terminal-1", {
+      enableWebgl: false,
+      platform: "macos",
+    }).open(parent);
+    const program = vi.fn();
+    parent.addEventListener("mousedown", program);
+    const press = (init: MouseEventInit) => {
+      const event = new MouseEvent("mousedown", {
+        ...init,
+        bubbles: true,
+        cancelable: true,
+      });
+      parent.querySelector(".xterm-screen")!.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    press({ metaKey: true });
+    xtermHarness.hoverLink?.(new MouseEvent("mousemove"), "https://a.b");
+    press({});
+    expect(program).toHaveBeenCalledTimes(2);
+    expect(press({ metaKey: true })).toBe(true);
+    expect(program).toHaveBeenCalledTimes(2);
+    xtermHarness.leaveLink?.();
+    press({ metaKey: true });
+    expect(program).toHaveBeenCalledTimes(3);
+  });
+
+  it("makes the Option key Meta only on a Mac and as the user chose", () => {
+    const isMeta = (platform: "macos" | "linux", code: string) => {
+      createLiveXtermAdapter("terminal-1", {
+        enableWebgl: false,
+        platform,
+        optionAsMeta: () => "left",
+      }).open(document.createElement("div"));
+      const terminal = xtermHarness.terminals.at(-1)!;
+      for (const key of [code, "KeyB"]) {
+        const event = new KeyboardEvent("keydown", { code: key, altKey: true });
+        window.dispatchEvent(event);
+        terminal.keyHandler?.(event);
+      }
+      return terminal.options.macOptionIsMeta;
+    };
+    expect(isMeta("macos", "AltLeft")).toBe(true);
+    expect(isMeta("macos", "AltRight")).toBe(false);
+    expect(isMeta("linux", "AltLeft")).toBeUndefined();
   });
 
   it("announces and forwards the program status protocol", () => {

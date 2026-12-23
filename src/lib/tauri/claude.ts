@@ -43,6 +43,13 @@ export type ClaudeSearch =
   /** What Claude said instead of an answer. */
   | { state: "failed"; said: string };
 
+/** What was said with a text in it; the newest messages first. */
+export type ClaudeQuotes = {
+  /** How many messages have it. */
+  count: number;
+  quotes: { text: string; fromUser: boolean }[];
+};
+
 export type ClaudeApi = {
   listSessions: (projectId: string) => Promise<ClaudeSessions>;
   /** `unasked`: the user did not press anything for it right now. */
@@ -66,6 +73,15 @@ export type ClaudeApi = {
   ) => Promise<ClaudeSearch>;
   /** Ends the search with this number, and those before it. */
   cancelSearch: (number: number) => Promise<void>;
+  /**
+   * What was said with `text` in these sessions, by session. Ends the one
+   * before; `number` is higher than that of any earlier one.
+   */
+  findText: (
+    number: number,
+    ids: string[],
+    text: string,
+  ) => Promise<Record<string, ClaudeQuotes>>;
 };
 
 export const tauriClaudeApi: ClaudeApi = {
@@ -85,4 +101,10 @@ export const tauriClaudeApi: ClaudeApi = {
       among,
     }),
   cancelSearch: (number) => invoke<void>("claude_cancel_search", { number }),
+  findText: (number, ids, text) =>
+    invoke<Record<string, ClaudeQuotes>>("claude_find_text", {
+      number,
+      ids,
+      text,
+    }),
 };

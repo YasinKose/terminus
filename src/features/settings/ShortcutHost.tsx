@@ -77,6 +77,15 @@ function runCommand(id: ShortcutCommandId, ctx: CommandContext): void {
     case "findInTerminal":
       ctx.findInTerminal();
       break;
+    case "findInTerminals":
+      ctx.findInTerminals();
+      break;
+    case "prevCommand":
+      ctx.goToCommand("previous");
+      break;
+    case "nextCommand":
+      ctx.goToCommand("next");
+      break;
     case "focusPaneLeft":
       void ctx.focusNeighborPane("left");
       break;

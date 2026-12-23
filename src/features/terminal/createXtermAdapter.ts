@@ -13,8 +13,13 @@ import {
   PROGRAM_STATUS_REPLY,
   type ProgramStatusEvent,
 } from "@/features/notifications/programStatus";
+import { findFiles, openFile } from "@/lib/tauri/files";
 import { openWebUrl } from "@/lib/tauri/links";
+import { createCommandMarks, type CommandMarks } from "./commandMarks";
+import { findText, revealText, type TextMatch } from "./findText";
 import { createImageLayer, type ImageLayer } from "./images/imageLayer";
+import { createFileLinks, parseFileUrl } from "./links/fileLinks";
+import { isOptionMeta, type OptionAsMeta } from "./optionKey";
 import { isSupportedOscNotification, parseOsc7Cwd } from "./osc";
 import { resolveClipboardKeyAction } from "./clipboardKeys";
 import { isNewLineKey, NEW_LINE_INPUT } from "./newLineKey";
@@ -61,12 +66,13 @@ export type LiveXtermHandle = TerminalAdapter & {
 };
 
 export function createLiveXtermAdapter(
-  _sessionId: string,
+  sessionId: string,
   options: XtermAdapterHooks & {
     scrollback?: number;
     enableWebgl?: boolean;
     appearance?: TerminalPresentation;
     platform?: DesktopPlatform;
+    optionAsMeta?: () => OptionAsMeta;
   } = {},
 ): LiveXtermHandle {
   const scrollback = options.scrollback ?? 10000;
@@ -79,6 +85,7 @@ export function createLiveXtermAdapter(
   let onSearchResults: ((results: TerminalSearchResults) => void) | null =
     null;
   let imageLayer: ImageLayer | null = null;
+  let commandMarks: CommandMarks | null = null;
   let webglAddon: { dispose: () => void } | null = null;
   let webglWanted = false;
   let parentElement: HTMLElement | null = null;
@@ -101,19 +108,35 @@ export function createLiveXtermAdapter(
 
   // Links need the modifier, so plain clicks keep selecting text and reaching
   // apps that use the mouse.
+  const opensLinks = (event: MouseEvent) =>
+    platform === "macos" ? event.metaKey : event.ctrlKey;
+  let overLink = false;
   const linkHandler = {
+    // Programs link to files too; anything else than those is ignored.
+    allowNonHttpProtocols: true,
     activate(event: MouseEvent, url: string) {
-      if (platform === "macos" ? event.metaKey : event.ctrlKey) {
-        openWebUrl(url);
-      }
+      if (!opensLinks(event)) return;
+      const file = parseFileUrl(url);
+      if (file) openFile(file);
+      else if (/^https?:/i.test(url)) openWebUrl(url);
     },
     // An OSC 8 link can show any text, so reveal where it really goes.
     hover(_event: MouseEvent, url: string) {
+      overLink = true;
       if (parentElement) parentElement.title = url;
     },
     leave() {
+      overLink = false;
       parentElement?.removeAttribute("title");
     },
+  };
+
+  // A program that uses the mouse would take it for a click on what it shows.
+  // xterm's own listener for links comes first and still gets it.
+  const keepLinkClicks = (event: MouseEvent) => {
+    if (!overLink || !opensLinks(event)) return;
+    event.preventDefault();
+    event.stopPropagation();
   };
 
   const alignedFontSize = (): number => {
@@ -178,7 +201,25 @@ export function createLiveXtermAdapter(
       term.unicode.activeVersion = "11";
 
       const t = term;
+      commandMarks = createCommandMarks(t);
+      disposables.push(
+        commandMarks,
+        t.registerLinkProvider(
+          createFileLinks(t, {
+            find: (paths) => findFiles(sessionId, paths),
+            activate: (event, place) => {
+              if (opensLinks(event)) openFile(place);
+            },
+            hover: linkHandler.hover,
+            leave: linkHandler.leave,
+          }),
+        ),
+      );
       t.attachCustomKeyEventHandler((event) => {
+        // xterm reads it right after this, for the same key.
+        if (platform === "macos" && options.optionAsMeta) {
+          t.options.macOptionIsMeta = isOptionMeta(options.optionAsMeta());
+        }
         if (isNewLineKey(event) && !event.isComposing) {
           event.preventDefault();
           if (event.type === "keydown") t.input(NEW_LINE_INPUT);
@@ -317,6 +358,9 @@ export function createLiveXtermAdapter(
       parentElement = parent;
       const t = ensure();
       t.open(parent);
+      t.element
+        ?.querySelector<HTMLElement>(".xterm-screen")
+        ?.addEventListener("mousedown", keepLinkClicks);
       fitAddon?.fit();
       refitAfterFontLoad();
       watchPixelRatio();
@@ -357,6 +401,7 @@ export function createLiveXtermAdapter(
       }
       term = null;
       imageLayer = null;
+      commandMarks = null;
       fitAddon = null;
       searchAddon = null;
       onSearchResults = null;
@@ -395,6 +440,15 @@ export function createLiveXtermAdapter(
     },
     setOnSearchResults(handler: (results: TerminalSearchResults) => void) {
       onSearchResults = handler;
+    },
+    goToCommand(direction: TerminalSearchDirection) {
+      return commandMarks?.goTo(direction) ?? true;
+    },
+    findText(text: string, limit: number) {
+      return findText(ensure(), text, limit);
+    },
+    reveal(match: TextMatch) {
+      if (term) revealText(term, match);
     },
     getProposedSize() {
       if (!term) return { cols: 80, rows: 24 };

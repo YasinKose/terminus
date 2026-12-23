@@ -12,6 +12,17 @@
 - **Settings → Claude Code** has an option to continue sessions with
   `--dangerously-skip-permissions`. It is off by default.
 - Images attached in Claude Code are shown in the terminal, except inside tmux.
+- **Search in all terminals** (⌘⇧S, elsewhere Ctrl+Shift+S) looks through the
+  output of every terminal and through their conversations with Claude Code, and
+  goes to the place you choose.
+- ⌘-click (elsewhere Ctrl-click) a file name in the output to open it in your
+  editor, at the line that is named. Choose the editor in **Settings →
+  Terminal**. Pictures open in Preview on a Mac; any other file is only shown in
+  its folder.
+- ⌘⇧↑ and ⌘⇧↓ (elsewhere Ctrl+Shift) go to the previous and next command in a
+  terminal.
+- On a Mac the Option key can work as Meta, only the left one or both. It types
+  characters as before until you change it in **Settings → Terminal**.
 
 ### Fixed
 

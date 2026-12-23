@@ -33,6 +33,8 @@ function SettingsWithShortcutHost() {
       toggleWaiting: () => undefined,
       nextWaiting: () => undefined,
       findInTerminal: () => undefined,
+      findInTerminals: () => undefined,
+      goToCommand: () => undefined,
       focusNeighborPane: () => undefined,
       nextWorkspace: () => undefined,
       prevWorkspace: () => undefined,

@@ -80,6 +80,7 @@ beforeEach(() => {
     endSession,
     searchSessions,
     cancelSearch,
+    findText: async () => ({}),
   });
   endSession.mockReset().mockResolvedValue(true);
   searchSessions.mockReset();

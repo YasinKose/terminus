@@ -1,0 +1,121 @@
+import type { Terminal } from "@xterm/xterm";
+import { foldCase } from "@/lib/utils/foldCase";
+
+/** A place in the output. Lines move as output comes, so it keeps the text. */
+export type TextMatch = {
+  line: string;
+  start: number;
+  length: number;
+  row: number;
+};
+
+export type TextFindings = {
+  /** How many lines have it. */
+  count: number;
+  /** The newest ones first. */
+  matches: TextMatch[];
+  /** A program draws on the whole screen, so older output is not here. */
+  wholeScreen: boolean;
+};
+
+/** The size of a terminal that is shown again changes a little later. */
+const SETTLE_MS = 1000;
+
+/** The lines that have `text`, whatever its case. */
+export function findText(
+  term: Terminal,
+  text: string,
+  limit: number,
+): TextFindings {
+  const wanted = foldCase(text);
+  const buffer = term.buffer.active;
+  const matches: TextMatch[] = [];
+  let count = 0;
+  let below = "";
+  for (let row = buffer.length - 1; row >= 0; row -= 1) {
+    const cells = buffer.getLine(row);
+    if (!cells) continue;
+    // The end of a row is only empty when the line ends there.
+    const line = cells.translateToString(below === "") + below;
+    if (cells.isWrapped) {
+      below = line;
+      continue;
+    }
+    below = "";
+    const start = foldCase(line).indexOf(wanted);
+    if (start < 0) continue;
+    count += 1;
+    if (matches.length < limit) {
+      matches.push({ line, start, length: text.length, row });
+    }
+  }
+  return { count, matches, wholeScreen: buffer.type === "alternate" };
+}
+
+/** Selects a match and brings it into view. */
+export function revealText(term: Terminal, match: TextMatch): void {
+  const show = () => {
+    const buffer = term.buffer.active;
+    let nearest: number | null = null;
+    const isNearer = (row: number) =>
+      nearest === null ||
+      Math.abs(row - match.row) < Math.abs(nearest - match.row);
+    for (let row = 0; row < buffer.length; row += 1) {
+      if (buffer.getLine(row)?.isWrapped || !isNearer(row)) continue;
+      if (textFrom(term, row) === match.line) nearest = row;
+    }
+    if (nearest === null) return;
+    const start = cellOf(term, nearest, match.start);
+    const last = cellOf(term, nearest, match.start + match.length - 1);
+    term.select(
+      start.x,
+      start.y,
+      (last.y - start.y) * term.cols + last.x + last.width - start.x,
+    );
+    term.scrollToLine(Math.max(0, start.y - Math.floor(term.rows / 2)));
+  };
+  show();
+  // xterm itself takes the selection away right after it tells the new size.
+  const resized = term.onResize(() => queueMicrotask(show));
+  setTimeout(() => resized.dispose(), SETTLE_MS);
+}
+
+/** The text of one row; its end is only empty when the line ends there. */
+function rowText(term: Terminal, row: number) {
+  const buffer = term.buffer.active;
+  const goesOn = buffer.getLine(row + 1)?.isWrapped === true;
+  return { goesOn, text: buffer.getLine(row)?.translateToString(!goesOn) ?? "" };
+}
+
+/** The text of the line that begins at `row`. */
+function textFrom(term: Terminal, row: number): string {
+  let line = "";
+  for (let y = row; ; y += 1) {
+    const { goesOn, text } = rowText(term, y);
+    line += text;
+    if (!goesOn) return line;
+  }
+}
+
+/** The cell with the character at `offset` of the line that begins at `row`. */
+function cellOf(term: Terminal, row: number, offset: number) {
+  let left = offset;
+  let y = row;
+  for (;;) {
+    const { goesOn, text } = rowText(term, y);
+    if (left < text.length || !goesOn) break;
+    left -= text.length;
+    y += 1;
+  }
+  const line = term.buffer.active.getLine(y);
+  let x = 0;
+  for (; x < term.cols; x += 1) {
+    const cell = line?.getCell(x);
+    // The second half of a wide character has no text of its own.
+    if (cell?.getWidth() === 0) continue;
+    const { length } = cell?.getChars() || " ";
+    if (left < length) return { x, y, width: cell?.getWidth() ?? 1 };
+    left -= length;
+  }
+  return { x, y, width: 1 };
+}

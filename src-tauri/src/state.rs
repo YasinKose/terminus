@@ -4,7 +4,7 @@ use std::sync::{Arc, OnceLock};
 use parking_lot::Mutex;
 use tauri::{AppHandle, Manager};
 
-use crate::claude::SearchRuns;
+use crate::claude::{LatestSearch, SearchRuns};
 use crate::persistence::{
     backup_available, create_timestamped_backup, recovery_info_for, reset_database,
     reveal_database_path, try_open_repository, BackupResult, BootstrapOutcome, RecoveryInfo,
@@ -20,6 +20,7 @@ pub struct AppState {
     sessions: SessionManager,
     login_env: OnceLock<LoginEnvironment>,
     claude_search: SearchRuns,
+    latest_find: LatestSearch,
 }
 
 impl AppState {
@@ -31,6 +32,7 @@ impl AppState {
             sessions: SessionManager::new(),
             login_env: OnceLock::new(),
             claude_search: SearchRuns::default(),
+            latest_find: LatestSearch::default(),
         }
     }
 
@@ -40,6 +42,11 @@ impl AppState {
 
     pub fn claude_search(&self) -> &SearchRuns {
         &self.claude_search
+    }
+
+    /// The search through the terminals, which ends the one before.
+    pub fn latest_find(&self) -> &LatestSearch {
+        &self.latest_find
     }
 
     pub fn login_environment(&self) -> &LoginEnvironment {

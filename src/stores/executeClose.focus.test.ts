@@ -398,6 +398,25 @@ describe("closing what the user agreed to", () => {
     await quitting;
   });
 
+  it("leaves the question about another terminal open", async () => {
+    const store = useCloseRequestStore.getState();
+    const first = workspaceRequest(["t-1"]);
+    store.requestClose(first);
+    const closing = executeClose(first, deps);
+    const second: CloseRequest = {
+      kind: "terminal",
+      sessionId: "t-9",
+      title: "Other",
+      projectId: "p1",
+      workspaceId: "ws-2",
+      terminalCount: 1,
+    };
+    store.requestClose(second);
+    await closing;
+    expect(useCloseRequestStore.getState().request).toBe(second);
+    store.clear();
+  });
+
   it("goes on as before when the window cannot be closed", async () => {
     useTerminalStore.getState().ensureSession("t-1", "p1");
     const request: CloseRequest = {

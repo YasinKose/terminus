@@ -35,6 +35,8 @@
   output.
 - Shortcuts no longer act on the terminal behind an open dialog or menu.
 - A terminal can be restarted when removing it could not be saved.
+- A question about closing one thing no longer disappears when something else is
+  done closing.
 
 ## 0.2.7 — 2026-12-22
 

@@ -272,5 +272,7 @@ export async function executeClose(
     }
   }
 
-  useCloseRequestStore.getState().clear();
+  // The user can have been asked about something else meanwhile.
+  const { request: asked, clear } = useCloseRequestStore.getState();
+  if (asked === request) clear();
 }

@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { OverlayMark } from "@/components/ui/overlay-mark";
 import type { ProjectRecord, WorkspaceRecord } from "@/lib/tauri/contracts";
 import {
   DEFAULT_NAVIGATOR_MODIFIERS,
@@ -71,6 +72,16 @@ function renderHost(onCommit = vi.fn()) {
   );
   return onCommit;
 }
+
+it("stays closed behind a dialog", () => {
+  renderHost();
+  const dialog = render(<OverlayMark />);
+  holdDefaultTrigger();
+  expect(screen.queryByRole("region", { name: "Workspace navigator" })).toBeNull();
+  dialog.unmount();
+  holdDefaultTrigger();
+  expect(screen.getByRole("region", { name: "Workspace navigator" })).toBeInTheDocument();
+});
 
 function holdDefaultTrigger(target: Window | HTMLElement = window) {
   fireEvent.keyDown(target, { key: "Control", ctrlKey: true });

@@ -3,6 +3,13 @@ import { useMemo, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { CommandContext } from "@/features/command-palette/commandRegistry";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { useOverlays } from "@/components/ui/overlay-mark";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+} from "@/components/ui/select";
 import { ShortcutHost } from "./ShortcutHost";
 import { DEFAULT_SHORTCUTS } from "./shortcutModel";
 import { useSettingsStore } from "./settingsStore";
@@ -142,6 +149,23 @@ describe("ShortcutHost", () => {
     dialog.unmount();
     press();
     expect(command()).toHaveTextContent("horizontal");
+  });
+
+  it("counts a list of choices as open only while it is", () => {
+    render(
+      <Select>
+        <SelectTrigger aria-label="Branch" />
+        <SelectContent>
+          <SelectItem value="main">main</SelectItem>
+        </SelectContent>
+      </Select>,
+    );
+    expect(useOverlays.getState().open).toBe(0);
+    fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter" });
+    expect(screen.getByRole("listbox")).toBeVisible();
+    expect(useOverlays.getState().open).toBe(1);
+    fireEvent.keyDown(screen.getByRole("listbox"), { key: "Escape" });
+    expect(useOverlays.getState().open).toBe(0);
   });
 
   it("leaves Control+D to the shell as end of input", () => {

@@ -1,7 +1,7 @@
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OverlayMark } from "@/components/ui/overlay-mark";
-import { useProjectStore } from "@/features/projects/projectStore";
+import { noteSelection, useProjectStore } from "@/features/projects/projectStore";
 import { useSettingsStore } from "@/features/settings/settingsStore";
 import { useSourcePreviewStore } from "@/features/source-preview/sourcePreviewStore";
 import { useUiStore } from "@/features/ui/uiStore";
@@ -353,10 +353,44 @@ describe("openTerminal", () => {
     useProjectStore.setState({ selectWorkspace });
     await openTerminal("b");
     expect(selectWorkspace).toHaveBeenLastCalledWith("p1", "w2");
-    expect(saveWorkspace).toHaveBeenCalledOnce();
+    expect(saveWorkspace).toHaveBeenLastCalledWith(
+      expect.objectContaining({ id: "w2", activePaneId: "b" }),
+    );
   });
 
-  it("does not select a pane that is closed while its workspace opens", async () => {
+  it("selects the pane before its workspace gets the keyboard", async () => {
+    const order: string[] = [];
+    useWorkspaceStore.setState({
+      activeWorkspaceId: "w2",
+      saveWorkspace: vi.fn(async (record) => {
+        order.push(`pane ${record.activePaneId}`);
+        return record as never;
+      }),
+    });
+    useProjectStore.setState({
+      selectWorkspace: vi.fn(async (_project: string, id: string) => {
+        order.push(`workspace ${id}`);
+      }),
+    });
+    await openTerminal("b");
+    expect(order).toEqual(["pane b", "workspace w1"]);
+  });
+
+  it("gives way to where the user went meanwhile", async () => {
+    const saveWorkspace = vi.fn(async (record) => record as never);
+    useWorkspaceStore.setState({ activeWorkspaceId: "w2", saveWorkspace });
+    let done = () => {};
+    const busy = new Promise<void>((resolve) => (done = resolve));
+    void changeLayout(() => busy);
+    const opening = openTerminal("b");
+    noteSelection();
+    done();
+    await opening;
+    expect(saveWorkspace).not.toHaveBeenCalled();
+    expect(useWorkspaceStore.getState().activeWorkspaceId).toBe("w2");
+  });
+
+  it("does not come back to a terminal that was closed meanwhile", async () => {
     const saveWorkspace = vi.fn(async (record) => record);
     useWorkspaceStore.setState({ saveWorkspace });
     useProjectStore.setState({
@@ -371,6 +405,6 @@ describe("openTerminal", () => {
       }),
     });
     await openTerminal("b");
-    expect(saveWorkspace).not.toHaveBeenCalled();
+    expect(saveWorkspace).toHaveBeenCalledOnce();
   });
 });

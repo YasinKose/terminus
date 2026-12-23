@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useOverlays } from "@/components/ui/overlay-mark";
 import type { ProjectRecord, WorkspaceRecord } from "@/lib/tauri/contracts";
 import {
   isModifierKey,
@@ -120,6 +121,7 @@ export function WorkspaceNavigatorHost({
       const current = sessionRef.current;
       if (!current) {
         if (blockedUntilReleaseRef.current || !isModifierKey(event.key)) return;
+        if (useOverlays.getState().open > 0) return;
         if (!matchesModifierChord(event, navigatorModifiers)) return;
 
         const selection = createNavigatorSelection(

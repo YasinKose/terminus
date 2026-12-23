@@ -1,4 +1,4 @@
-import { getWatchedPane, useAttentionStore } from "@/features/notifications/attention";
+import { getPaneInFront, useAttentionStore } from "@/features/notifications/attention";
 import { findTerminal } from "@/features/notifications/findTerminal";
 import { openTerminal } from "@/features/notifications/openTerminal";
 import {
@@ -290,13 +290,14 @@ let visited: string[] = [];
 
 /** The most urgent waiting terminal the user has not been to in this round. */
 export function nextWaitingSession(): string | null {
-  const watched = getWatchedPane();
+  // The command palette may still be open over it.
+  const here = getPaneInFront();
   const waiting = listWaiting(
     useWorkspaceStore.getState().workspaces,
     useAttentionStore.getState().waiting,
   ).map(({ leaf }) => leaf.id);
-  const elsewhere = waiting.filter((id) => id !== watched);
-  visited = waiting.filter((id) => id === watched || visited.includes(id));
+  const elsewhere = waiting.filter((id) => id !== here);
+  visited = waiting.filter((id) => id === here || visited.includes(id));
   const next = elsewhere.find((id) => !visited.includes(id));
   if (!next) visited = [];
   const target = next ?? elsewhere[0] ?? null;

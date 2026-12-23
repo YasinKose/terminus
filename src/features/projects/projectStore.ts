@@ -99,6 +99,18 @@ const applyBootstrapState = async (
   setState({ bootstrapped: true });
 };
 
+let selections = 0;
+
+/** Counts what the user goes to, so that a slow earlier wish cannot win. */
+export function noteSelection(): number {
+  selections += 1;
+  return selections;
+}
+
+export function lastSelection(): number {
+  return selections;
+}
+
 export const useProjectStore = create<ProjectStoreState>((set, get) => ({
   projects: [],
   activeProjectId: null,
@@ -139,7 +151,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
       const projects = exists
         ? s.projects.map((p) => (p.id === project.id ? project : p))
         : [...s.projects, project];
-      return { projects, activeProjectId: project.id };
+      return { projects };
     });
     await get().selectProject(project.id);
     return project;
@@ -171,6 +183,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
   },
 
   selectWorkspace: async (projectId, workspaceId) => {
+    noteSelection();
     const workspace = workspaceBridge().getWorkspace(workspaceId);
     if (!workspace || workspace.projectId !== projectId) {
       throw new Error("workspace does not belong to project");

@@ -3,11 +3,31 @@ import { CheckIcon, ChevronDownIcon, ChevronUpIcon } from "lucide-react"
 import { Select as SelectPrimitive } from "radix-ui"
 
 import { cn } from "@/lib/utils/cn"
+import { OverlayMark } from "./overlay-mark"
 
 function Select({
+  open,
+  defaultOpen = false,
+  onOpenChange,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Root>) {
-  return <SelectPrimitive.Root data-slot="select" {...props} />
+  const [isOpen, setIsOpen] = React.useState(defaultOpen)
+  return (
+    <>
+      <SelectPrimitive.Root
+        data-slot="select"
+        open={open}
+        defaultOpen={defaultOpen}
+        onOpenChange={(next) => {
+          setIsOpen(next)
+          onOpenChange?.(next)
+        }}
+        {...props}
+      />
+      {/* Radix renders the content of a closed one too, so not in there. */}
+      {(open ?? isOpen) ? <OverlayMark /> : null}
+    </>
+  )
 }
 
 function SelectGroup({

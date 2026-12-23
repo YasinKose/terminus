@@ -4,10 +4,12 @@ import { collectTerminalIds, findNode } from "@/features/panes/tree";
 import type { WorkspaceView } from "@/lib/tauri/contracts";
 import type { AttentionReason } from "./programStatus";
 
+export type FoundTerminal = { workspace: WorkspaceView; leaf: TerminalLeaf };
+
 export function findTerminal(
   workspaces: WorkspaceView[],
   sessionId: string,
-): { workspace: WorkspaceView; leaf: TerminalLeaf } | null {
+): FoundTerminal | null {
   for (const workspace of workspaces) {
     const leaf = findNode(parseRoot(workspace.rootJson), sessionId);
     if (leaf?.type === "terminal") return { workspace, leaf };

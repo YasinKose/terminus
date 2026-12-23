@@ -1,4 +1,5 @@
 import { cleanup, render, screen } from "@testing-library/react";
+import { OverlayMark } from "@/components/ui/overlay-mark";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   resetAttentionForTests,
@@ -266,6 +267,17 @@ describe("going to the next waiting terminal", () => {
     expect(nextWaitingSession()).toBeNull();
     useAttentionStore.setState({ windowActive: false, waiting: { a: "blocked" } });
     expect(nextWaitingSession()).toBe("a");
+  });
+
+  it("is not the current one when the command palette asks", () => {
+    useAttentionStore.setState({
+      windowActive: true,
+      waiting: { a: "blocked", b: "finished" },
+    });
+    render(<OverlayMark />);
+    expect(nextWaitingSession()).toBe("b");
+    useAttentionStore.setState({ waiting: { a: "blocked" } });
+    expect(nextWaitingSession()).toBeNull();
   });
 
   it("comes to every open question, not back and forth", () => {

@@ -56,10 +56,14 @@ export function setNotificationsApi(next: NotificationsApi): void {
  * because another app may be in front or something may cover it.
  */
 export function getWatchedPane(): string | null {
+  return useOverlays.getState().open > 0 ? null : getPaneInFront();
+}
+
+/** The same, but a dialog or menu may be open over it. */
+export function getPaneInFront(): string | null {
   if (!useAttentionStore.getState().windowActive) return null;
   if (useSettingsStore.getState().settingsOpen) return null;
   if (useSourcePreviewStore.getState().active) return null;
-  if (useOverlays.getState().open > 0) return null;
   const { activeWorkspaceId, workspaces } = useWorkspaceStore.getState();
   const workspace = workspaces.find(({ id }) => id === activeWorkspaceId);
   if (!workspace?.activePaneId) return null;

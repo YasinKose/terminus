@@ -109,11 +109,13 @@ function createLiveSession(
     runtime.write("", () => reportProgramStatus(sessionId, { type: "prompt" }));
   };
 
+  const closing = () =>
+    useTerminalStore.getState().sessions[sessionId]?.status === "closing";
+
   const exited = (code: number | null) => {
     endedLaunch = launches;
     // Who closes it decides what is left; it is no news to the user.
-    const { status } = useTerminalStore.getState().sessions[sessionId] ?? {};
-    if (status === "closing") return;
+    if (closing()) return;
     store.markExited(sessionId, code);
     programEnded();
     tracker.markExited();
@@ -130,6 +132,7 @@ function createLiveSession(
   const handleEvent = (event: PtyEvent) => {
     switch (event.event) {
       case "started":
+        if (closing()) break;
         store.markRunning(sessionId);
         tracker.reset();
         break;
@@ -182,7 +185,7 @@ function createLiveSession(
       });
       return;
     }
-    if (runtime.lifecycle === "disposed") {
+    if (runtime.lifecycle === "disposed" || closing()) {
       // Closed while the shell was starting, so nothing else would end it.
       pty.closePty(sessionId).catch(() => undefined);
       return;
@@ -208,8 +211,7 @@ function createLiveSession(
   return {
     open: async (options) => {
       // A terminal can come on screen while its removal is being saved.
-      const { status } = useTerminalStore.getState().sessions[sessionId] ?? {};
-      if (!opened && status !== "closing") await launch(pty.openPty, options);
+      if (!opened && !closing()) await launch(pty.openPty, options);
     },
     restart: async (options) => {
       forgetTerminal(sessionId);

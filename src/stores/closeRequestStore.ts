@@ -16,6 +16,8 @@ export type CloseRequest =
       name: string;
       /** Only these may be ended; another one needs a new answer. */
       terminalIds: string[];
+      /** They changed since the user agreed, so a dialog must ask. */
+      changed?: true;
     }
   | {
       kind: "project";
@@ -26,7 +28,8 @@ export type CloseRequest =
     }
   | {
       kind: "application";
-      terminalCount: number;
+      /** The running ones. */
+      terminalIds: string[];
       projectCount: number;
       workspaceCount: number;
     };

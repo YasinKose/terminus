@@ -9,7 +9,12 @@ import type {
   WorkspaceView,
 } from "@/lib/tauri/contracts";
 import { createTerminalLeaf } from "@/features/panes/model";
+import {
+  signalAttention,
+  useAttentionStore,
+} from "@/features/notifications/attention";
 import { addTerminal } from "@/features/sessions/sessionActions";
+import * as runtime from "@/features/terminal/runtime";
 import { useUiStore } from "@/features/ui/uiStore";
 import { changeLayout } from "@/features/workspaces/layout";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
@@ -217,7 +222,10 @@ describe("closing what the user agreed to", () => {
     expect(fakePtyApi.closePty).not.toHaveBeenCalled();
     expect(removeWorkspace).not.toHaveBeenCalled();
     const again = useCloseRequestStore.getState().request!;
-    expect(again).toEqual(workspaceRequest(["t-1", "t-2"]));
+    expect(again).toEqual({
+      ...workspaceRequest(["t-1", "t-2"]),
+      changed: true,
+    });
 
     await executeClose(again, deps);
     expect(fakePtyApi.closePty).toHaveBeenCalledTimes(2);
@@ -246,7 +254,7 @@ describe("closing what the user agreed to", () => {
     await executeClose(
       {
         kind: "application",
-        terminalCount: 0,
+        terminalIds: [],
         projectCount: 1,
         workspaceCount: 1,
       },
@@ -283,11 +291,54 @@ describe("closing what the user agreed to", () => {
         throw new Error("disk full");
       }),
     });
+    signalAttention("t-1", "blocked");
     await expect(executeClose(terminalRequest, deps)).rejects.toThrow(
       "disk full",
     );
     expect(status("t-1")).toBe("exited");
     expect(fakeRegistry.delete).not.toHaveBeenCalled();
+    expect(useAttentionStore.getState().waiting).toEqual({});
+  });
+
+  it("finds a terminal that first came on screen meanwhile", async () => {
+    const registry = { delete: vi.fn() };
+    const find = vi
+      .spyOn(runtime, "getDefaultTerminalRuntimeRegistryIfInitialized")
+      .mockReturnValue(null);
+    useWorkspaceStore.setState({
+      saveWorkspace: vi.fn(async (w: WorkspaceRecord) => {
+        find.mockReturnValue(registry as never);
+        return { ...w, initialized: true };
+      }),
+    });
+    await executeClose(terminalRequest, { ptyApi: fakePtyApi });
+    expect(registry.delete).toHaveBeenCalledWith("t-1");
+    find.mockRestore();
+  });
+
+  it("asks again when a shell was started before the app quits", async () => {
+    const store = useTerminalStore.getState();
+    store.ensureSession("t-1", "p1");
+    store.markRunning("t-1");
+    const destroyWindow = vi.fn(async () => undefined);
+    const request: CloseRequest = {
+      kind: "application",
+      terminalIds: ["t-1"],
+      projectCount: 1,
+      workspaceCount: 1,
+    };
+    const quitting = executeClose(request, { ...deps, destroyWindow });
+    expect(useUiStore.getState().closingWorkspaces).toEqual(["ws-1"]);
+    store.ensureSession("t-2", "p1");
+    await quitting;
+    expect(fakePtyApi.closePty).not.toHaveBeenCalled();
+    expect(useUiStore.getState().closingWorkspaces).toEqual([]);
+    const again = useCloseRequestStore.getState().request!;
+    expect(again).toEqual({ ...request, terminalIds: ["t-1", "t-2"] });
+
+    await executeClose(again, { ...deps, destroyWindow });
+    expect(fakePtyApi.closePty).toHaveBeenCalledTimes(2);
+    expect(destroyWindow).toHaveBeenCalledOnce();
   });
 
   it("can restart what had ended when quitting fails", async () => {
@@ -301,7 +352,7 @@ describe("closing what the user agreed to", () => {
       executeClose(
         {
           kind: "application",
-          terminalCount: 2,
+          terminalIds: ["t-1", "t-2"],
           projectCount: 1,
           workspaceCount: 1,
         },

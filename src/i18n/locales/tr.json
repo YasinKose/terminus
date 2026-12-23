@@ -364,7 +364,8 @@
     },
     "application": {
       "title": "Terminus'tan çıkılsın mı?",
-      "description": "Çıkıp {{terminals}} sonlandırmak istiyor musunuz? Yerleşim kaydedilir; kabuklar sonraki açılışta geri yüklenmez.",
+      "description": "Çıkarsanız {{terminals}} kapanır. Yerleşim kaydedilir; kabuklar sonraki açılışta geri yüklenmez.",
+      "nothingRuns": "Çalışan terminal yok. Yerleşim kaydedilir.",
       "action": "Çık"
     }
   },

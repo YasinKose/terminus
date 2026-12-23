@@ -13,7 +13,10 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { useSettingsStore } from "@/features/settings/settingsStore";
-import { useTerminalStore } from "@/features/terminal/terminalStore";
+import {
+  runningTerminals,
+  useTerminalStore,
+} from "@/features/terminal/terminalStore";
 import { openWebUrl } from "@/lib/tauri/links";
 import { useUpdateStore } from "./updateStore";
 
@@ -30,10 +33,7 @@ export function UpdateHost() {
   const install = useUpdateStore((s) => s.install);
   const setDialogOpen = useUpdateStore((s) => s.setDialogOpen);
   const terminalCount = useTerminalStore(
-    (s) =>
-      Object.values(s.sessions).filter(
-        ({ status }) => status === "running" || status === "starting",
-      ).length,
+    (s) => runningTerminals(s.sessions).length,
   );
 
   useEffect(() => {

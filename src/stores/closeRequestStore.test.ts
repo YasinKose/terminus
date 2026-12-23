@@ -190,7 +190,7 @@ describe("closeRequestStore", () => {
     await executeClose(
       {
         kind: "application",
-        terminalCount: 1,
+        terminalIds: ["t1"],
         projectCount: 1,
         workspaceCount: 1,
       },

@@ -69,7 +69,7 @@ export function CloseHost({ destroyWindow }: CloseHostProps) {
     request?.kind === "terminal"
       ? !confirmTerminalClose
       : request?.kind === "workspace"
-        ? !confirmWorkspaceClose
+        ? !confirmWorkspaceClose && !request.changed
         : false;
 
   useEffect(() => {

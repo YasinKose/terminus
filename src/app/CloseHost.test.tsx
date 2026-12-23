@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useSettingsStore } from "@/features/settings/settingsStore";
@@ -75,6 +75,40 @@ describe("CloseHost confirmation preferences", () => {
       });
     });
     expect(executeCloseMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks about a workspace that changed, whatever the setting", () => {
+    useSettingsStore.setState({ confirmWorkspaceClose: false });
+    useCloseRequestStore.getState().requestClose({
+      kind: "workspace",
+      workspaceId: "workspace-1",
+      projectId: "project-1",
+      name: "Main",
+      terminalIds: ["t1", "t2"],
+      changed: true,
+    });
+    render(<CloseHost />);
+    expect(screen.getByTestId("close-workspace-dialog")).toBeVisible();
+    expect(executeCloseMock).not.toHaveBeenCalled();
+  });
+
+  it("says when quitting ends nothing", () => {
+    const request = {
+      kind: "application",
+      terminalIds: ["t1", "t2"],
+      projectCount: 1,
+      workspaceCount: 1,
+    } as const satisfies CloseRequest;
+    useCloseRequestStore.getState().requestClose({ ...request, terminalIds: [] });
+    const { rerender } = render(<CloseHost />);
+    expect(screen.getByText(/No terminal is running/)).toBeVisible();
+    act(() =>
+      useCloseRequestStore
+        .getState()
+        .requestClose({ ...request, terminalIds: ["t1", "t2"] }),
+    );
+    rerender(<CloseHost />);
+    expect(screen.getByText(/2 terminals/)).toBeVisible();
   });
 
   it("disables only terminal confirmations when the terminal dialog choice is confirmed", async () => {

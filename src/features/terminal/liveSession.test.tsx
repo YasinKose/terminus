@@ -207,6 +207,26 @@ describe("a terminal without a panel", () => {
     expect(session()?.status).toBe("running");
   });
 
+  it("ends a shell that only starts while its terminal is being closed", async () => {
+    const t = setup();
+    const opened = t.openPty.getMockImplementation()!;
+    let answer = () => undefined as void;
+    t.openPty.mockImplementationOnce(async (request, onEvent) => {
+      await new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      const state = await opened(request, onEvent);
+      onEvent({ event: "started", data: { sessionId: "t1" } });
+      return state;
+    });
+    t.show();
+    await waitFor(() => expect(t.openPty).toHaveBeenCalled());
+    useTerminalStore.getState().markClosing("t1");
+    await act(async () => answer());
+    expect(t.ptyApi.closePty).toHaveBeenCalledExactlyOnceWith("t1");
+    expect(session()?.status).toBe("closing");
+  });
+
   it("starts no shell in a terminal that is being closed", async () => {
     const t = setup();
     useTerminalStore.getState().ensureSession("t1", "p1");

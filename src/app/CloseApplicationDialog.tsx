@@ -25,7 +25,7 @@ export function CloseApplicationDialog({
   onCancel,
 }: CloseApplicationDialogProps) {
   const { t } = useTranslation();
-  const terminals = t("common.terminals", { count: request.terminalCount });
+  const count = request.terminalIds.length;
 
   return (
     <AlertDialog
@@ -43,7 +43,11 @@ export function CloseApplicationDialog({
             {t("closeDialogs.application.title")}
           </AlertDialogTitle>
           <AlertDialogDescription>
-            {t("closeDialogs.application.description", { terminals })}
+            {count > 0
+              ? t("closeDialogs.application.description", {
+                  terminals: t("common.terminals", { count }),
+                })
+              : t("closeDialogs.application.nothingRuns")}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

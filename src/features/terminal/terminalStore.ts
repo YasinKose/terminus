@@ -26,6 +26,15 @@ export type TerminalSessionView = {
   unread: boolean;
 };
 
+/** The terminals whose shell would end with the app. */
+export function runningTerminals(
+  sessions: Record<string, TerminalSessionView>,
+): string[] {
+  return Object.values(sessions)
+    .filter(({ status }) => status === "running" || status === "starting")
+    .map(({ sessionId }) => sessionId);
+}
+
 export type TerminalStoreState = {
   sessions: Record<string, TerminalSessionView>;
   ensureSession: (

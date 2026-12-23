@@ -365,6 +365,7 @@
     "application": {
       "title": "Quit Terminus?",
       "description": "Quit and terminate {{terminals}}? Layout is saved; shells are not restored on next launch.",
+      "nothingRuns": "No terminal is running. Layout is saved.",
       "action": "Quit"
     }
   },

@@ -8,7 +8,7 @@ mod quotes;
 mod search;
 
 pub use quotes::{find_quotes, LatestSearch, Quotes};
-pub use search::{search, SearchError, SearchMatch, SearchRuns};
+pub use search::{search, SearchAnswer, SearchError, SearchMatch, SearchRuns};
 
 use std::collections::HashSet;
 use std::fs::{self, File};
@@ -69,9 +69,44 @@ pub fn config_dir(env: impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
     (dir.is_absolute() && dir.join("projects").is_dir()).then_some(dir)
 }
 
-/// The sessions started in `project_root` or a folder inside it, newest first.
-pub fn list_sessions(config: &Path, project_root: &Path) -> Vec<ClaudeSession> {
-    listed(config, project_root, SystemTime::now(), own_process())
+/// Tells which sessions are those of a project, by the folder that they were
+/// started in.
+pub struct ProjectFolders {
+    /// As the user added it.
+    given: PathBuf,
+    root: PathBuf,
+    /// Projects of their own inside it.
+    others: Vec<PathBuf>,
+    holds_home: bool,
+}
+
+impl ProjectFolders {
+    /// `projects` are the folders of all projects, `home` that of the user.
+    pub fn new(given: &Path, projects: &[PathBuf], home: Option<&Path>) -> Self {
+        let real = |path: &Path| fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        let root = real(given);
+        let mut others: Vec<_> = projects.iter().map(|path| real(path)).collect();
+        others.retain(|other| *other != root && other.starts_with(&root));
+        Self {
+            given: given.to_path_buf(),
+            holds_home: home.is_some_and(|home| real(home).starts_with(&root)),
+            root,
+            others,
+        }
+    }
+
+    fn has(&self, folder: &Path) -> bool {
+        if self.holds_home {
+            // Everything else that the user works on is below it.
+            return folder == self.root;
+        }
+        folder.starts_with(&self.root) && !self.others.iter().any(|other| folder.starts_with(other))
+    }
+}
+
+/// The sessions of a project, newest first.
+pub fn list_sessions(config: &Path, project: &ProjectFolders) -> Vec<ClaudeSession> {
+    listed(config, project, SystemTime::now(), own_process())
         .into_iter()
         .map(|(session, _)| session)
         .collect()
@@ -85,22 +120,21 @@ fn own_process() -> i32 {
 /// `own` are left out: there is nothing to bring in.
 fn listed(
     config: &Path,
-    project_root: &Path,
+    project: &ProjectFolders,
     now: SystemTime,
     own: i32,
 ) -> Vec<(ClaudeSession, PathBuf)> {
     let running = running_claudes(config);
-    let mut records = find_records(&config.join("projects"), project_root, now);
+    let mut records = find_records(&config.join("projects"), &project.given, now);
     records.sort_by_key(|record| std::cmp::Reverse(record.modified));
     let mut seen = HashSet::new();
-    let root = fs::canonicalize(project_root).unwrap_or_else(|_| project_root.to_path_buf());
     records
         .into_iter()
         .filter_map(|record| {
             let found = read_record(&record)?;
             // The folder may be a link to somewhere else.
             let cwd = fs::canonicalize(&found.cwd).ok()?;
-            let inside = cwd.is_dir() && cwd.starts_with(&root);
+            let inside = cwd.is_dir() && project.has(&cwd);
             let open: Vec<_> = running
                 .iter()
                 .filter(|claude| claude.session_id == record.id)
@@ -571,8 +605,12 @@ mod tests {
             path
         }
 
+        fn project(&self) -> ProjectFolders {
+            ProjectFolders::new(&self.root, &[], None)
+        }
+
         fn ids(&self) -> Vec<String> {
-            let mut ids: Vec<_> = list_sessions(&self.config, &self.root)
+            let mut ids: Vec<_> = list_sessions(&self.config, &self.project())
                 .into_iter()
                 .map(|session| session.id)
                 .collect();
@@ -588,6 +626,35 @@ mod tests {
         setup.record(&setup.root.join("api"), B, &[]);
         setup.record(&setup.root.with_file_name("shop-2"), C, &[]);
         assert_eq!(setup.ids(), [A, B]);
+    }
+
+    #[test]
+    fn leaves_out_what_belongs_to_another_project() {
+        let setup = setup();
+        let base = setup.root.parent().unwrap();
+        let api = setup.root.join("api");
+        setup.record(base, A, &[]);
+        setup.record(&setup.root, B, &[]);
+        setup.record(&api, C, &[]);
+        let ids = |given: &Path, projects: &[PathBuf], home: Option<&Path>| {
+            let project = ProjectFolders::new(given, projects, home);
+            let mut ids: Vec<_> = list_sessions(&setup.config, &project)
+                .into_iter()
+                .map(|session| session.id)
+                .collect();
+            ids.sort();
+            ids
+        };
+        let all = [base.to_path_buf(), setup.root.clone(), api.clone()];
+        assert_eq!(ids(base, &[], None), [A, B, C]);
+        assert_eq!(ids(base, &all, None), [A]);
+        assert_eq!(ids(&setup.root, &all, None), [B]);
+        assert_eq!(ids(&setup.root, &all[..2], None), [B, C]);
+        assert_eq!(ids(&api, &all, None), [C]);
+        // The home folder holds what the user works on, also without a project.
+        assert_eq!(ids(base, &[], Some(base)), [A]);
+        assert_eq!(ids(base, &[], Some(&setup.root)), [A]);
+        assert_eq!(ids(&setup.root, &[], Some(base)), [B, C]);
     }
 
     #[test]
@@ -608,7 +675,7 @@ mod tests {
             &[json!({"type": "ai-title", "aiTitle": "Automatic"})],
         );
         setup.record(&setup.root, C, &[]);
-        let mut found = list_sessions(&setup.config, &setup.root);
+        let mut found = list_sessions(&setup.config, &setup.project());
         found.sort_by(|a, b| a.id.cmp(&b.id));
         let titles: Vec<_> = found
             .iter()
@@ -624,7 +691,7 @@ mod tests {
         let setup = setup();
         let api = setup.root.join("api");
         setup.record(&setup.root, A, &[json!({"type": "user", "cwd": api})]);
-        let found = list_sessions(&setup.config, &setup.root);
+        let found = list_sessions(&setup.config, &setup.project());
         assert_eq!(Path::new(&found[0].cwd), setup.root);
     }
 
@@ -638,7 +705,7 @@ mod tests {
         text.push('\n');
         text.push_str(&json!({"type": "ai-title", "aiTitle": "At the end"}).to_string());
         fs::write(&path, text).unwrap();
-        let found = list_sessions(&setup.config, &setup.root);
+        let found = list_sessions(&setup.config, &setup.project());
         assert_eq!(found[0].title.as_deref(), Some("At the end"));
     }
 
@@ -664,7 +731,7 @@ mod tests {
         let setup = setup();
         setup.record(&setup.root, A, &[]);
         let later = SystemTime::now() + MAX_AGE + Duration::from_secs(60);
-        assert!(listed(&setup.config, &setup.root, later, 0).is_empty());
+        assert!(listed(&setup.config, &setup.project(), later, 0).is_empty());
     }
 
     #[cfg(unix)]
@@ -780,7 +847,7 @@ mod tests {
     /// As another program would see what this test started.
     #[cfg(unix)]
     fn seen_from_outside(setup: &Setup) -> ClaudeSession {
-        let mut found = listed(&setup.config, &setup.root, SystemTime::now(), 0);
+        let mut found = listed(&setup.config, &setup.project(), SystemTime::now(), 0);
         assert_eq!(found.len(), 1);
         found.remove(0).0
     }
@@ -827,7 +894,7 @@ mod tests {
         setup.record(&setup.root, A, &[]);
         let mut child = running_claude(&setup, "interactive", false);
         // This program started it, as it does with those in its terminals.
-        assert!(list_sessions(&setup.config, &setup.root).is_empty());
+        assert!(list_sessions(&setup.config, &setup.project()).is_empty());
         assert!(!end_session(&setup.config, A, Duration::ZERO));
 
         let refused = |why: &str| {

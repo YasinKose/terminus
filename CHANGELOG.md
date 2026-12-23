@@ -6,9 +6,11 @@
 
 - Claude sessions that are open in another terminal can be brought in too.
   After you confirm it, Claude is closed there and continues in Terminus.
-- The import dialog has a search field, and a smart search: describe the
-  session, and your own Claude picks the ones that fit. Only when you ask does
-  it get their names, folders, branches and dates and pieces of what you wrote.
+- The import dialog has a field for what you are looking for. It searches names
+  while you type; **Ask Claude** lets your own Claude pick the sessions that
+  fit, such as the ones open in another terminal or those about a topic. Only
+  then does it get the name of the project, the names, folders, branches, dates
+  and state of its sessions, and pieces of what you wrote.
 - **Settings → Claude Code** has an option to continue sessions with
   `--dangerously-skip-permissions`. It is off by default.
 - Images attached in Claude Code are shown in the terminal, except inside tmux.
@@ -23,6 +25,12 @@
   terminal.
 - On a Mac the Option key can work as Meta, only the left one or both. It types
   characters as before until you change it in **Settings → Terminal**.
+
+### Changed
+
+- The import dialog lists only the sessions of the open project. Those of
+  another project inside its folder are left out, and a project for the home
+  folder lists only what was started right there.
 
 ### Fixed
 

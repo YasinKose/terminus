@@ -1,5 +1,5 @@
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -8,7 +8,8 @@ use tauri::{AppHandle, State};
 
 use crate::claude::{
     config_dir, end_session, find_quotes, is_running, list_sessions, resume_command, search,
-    session_of_process, ClaudeSessions, Quotes, SearchError, SearchMatch,
+    session_of_process, ClaudeSessions, ProjectFolders, Quotes, SearchAnswer, SearchError,
+    SearchMatch,
 };
 use crate::pty::{resolve_env, CommandRun, PromptState, PtySession};
 use crate::state::SharedAppState;
@@ -43,8 +44,9 @@ fn list_project_sessions(
     state: &SharedAppState,
     project_id: &str,
 ) -> Result<ClaudeSessions, AppError> {
-    let root = project_root(app, state, project_id)?;
-    let Some(config) = config_dir(from(&default_env(app, state)?)) else {
+    let env = default_env(app, state)?;
+    let (project, _) = project_folders(app, state, project_id, &env)?;
+    let Some(config) = config_dir(from(&env)) else {
         return Ok(ClaudeSessions {
             available: false,
             sessions: Vec::new(),
@@ -52,19 +54,30 @@ fn list_project_sessions(
     };
     Ok(ClaudeSessions {
         available: true,
-        sessions: list_sessions(&config, &root),
+        sessions: list_sessions(&config, &project),
     })
 }
 
-fn project_root(
+/// With the name that the user gave the project.
+fn project_folders(
     app: &AppHandle,
     state: &SharedAppState,
     project_id: &str,
-) -> Result<PathBuf, AppError> {
-    let project = state
-        .with_repository(app, |repo| repo.get_project(project_id))?
+    env: &HashMap<String, String>,
+) -> Result<(ProjectFolders, String), AppError> {
+    let projects = state.with_repository(app, |repo| repo.list_projects())?;
+    let project = projects
+        .iter()
+        .find(|project| project.id == project_id)
         .ok_or_else(|| AppError::Message(format!("project not found: {project_id}")))?;
-    Ok(PathBuf::from(project.canonical_path))
+    let folders: Vec<PathBuf> = projects
+        .iter()
+        .map(|project| PathBuf::from(&project.canonical_path))
+        .collect();
+    let home = from(env)("HOME").map(PathBuf::from);
+    let root = Path::new(&project.canonical_path);
+    let folders = ProjectFolders::new(root, &folders, home.as_deref());
+    Ok((folders, project.display_name.clone()))
 }
 
 /// What a new terminal with the default profile gets.
@@ -104,6 +117,8 @@ pub async fn claude_end_session(
 pub enum ClaudeSearch {
     Found {
         matches: Vec<SearchMatch>,
+        /// What Claude says about them.
+        reply: Option<String>,
     },
     Cancelled,
     TimedOut,
@@ -130,21 +145,23 @@ pub async fn claude_search_sessions(
     let state = Arc::clone(state.inner());
     let run = state.claude_search().begin(number);
     blocking(move || {
-        let root = project_root(&app, &state, &project_id)?;
         let mut env = default_env(&app, &state)?;
+        let (project, name) = project_folders(&app, &state, &project_id, &env)?;
         if let (false, Ok(path)) = (env.contains_key("PATH"), std::env::var("PATH")) {
             env.insert("PATH".into(), path);
         }
         let Some(config) = config_dir(from(&env)) else {
             return Ok(ClaudeSearch::NoClaude);
         };
-        Ok(match search(&run, &config, &root, &among, &request, &env) {
-            Ok(matches) => ClaudeSearch::Found { matches },
-            Err(SearchError::Cancelled) => ClaudeSearch::Cancelled,
-            Err(SearchError::TimedOut) => ClaudeSearch::TimedOut,
-            Err(SearchError::NoClaude) => ClaudeSearch::NoClaude,
-            Err(SearchError::Failed(said)) => ClaudeSearch::Failed { said },
-        })
+        Ok(
+            match search(&run, &config, &project, &name, &among, &request, &env) {
+                Ok(SearchAnswer { matches, reply }) => ClaudeSearch::Found { matches, reply },
+                Err(SearchError::Cancelled) => ClaudeSearch::Cancelled,
+                Err(SearchError::TimedOut) => ClaudeSearch::TimedOut,
+                Err(SearchError::NoClaude) => ClaudeSearch::NoClaude,
+                Err(SearchError::Failed(said)) => ClaudeSearch::Failed { said },
+            },
+        )
     })
     .await
 }

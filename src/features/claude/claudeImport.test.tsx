@@ -308,6 +308,8 @@ describe("looking for a session", () => {
       .slice(1)
       .map((found) => (found as HTMLInputElement).labels?.[0]?.textContent);
   const submit = () => screen.getByRole("button", { name: /^Bring in/ });
+  const field = () =>
+    screen.getByRole("textbox", { name: /Describe the session/ });
 
   it("finds names, folders and branches, whatever the case or accents", async () => {
     listSessions.mockResolvedValue({
@@ -318,33 +320,32 @@ describe("looking for a session", () => {
       ],
     });
     await open();
-    const field = screen.getByRole("searchbox", { name: "Search sessions" });
     for (const [text, found] of [
       ["API iade", "İade akışı"],
       ["isi hari", "Fontlar"],
       ["AKISI", "İade akışı"],
     ] as const) {
-      await userEvent.clear(field);
-      await userEvent.type(field, text);
+      await userEvent.clear(field());
+      await userEvent.type(field(), text);
       expect(names()).toEqual([expect.stringContaining(found)]);
     }
-    await userEvent.clear(field);
+    await userEvent.clear(field());
     // The folder of the project itself is no difference between them.
-    await userEvent.type(field, "shop");
-    expect(screen.getByText("No session matches.")).toBeVisible();
+    await userEvent.type(field(), "shop");
+    expect(screen.getByText(/Press Enter to ask Claude/)).toBeVisible();
+    expect(searchSessions).not.toHaveBeenCalled();
   });
 
   it("does not bring in recent ones that the user did not see", async () => {
     await open();
     expect(submit()).toHaveTextContent("Bring in 2 sessions");
-    const field = screen.getByRole("searchbox");
-    await userEvent.type(field, "old");
+    await userEvent.type(field(), "old");
     expect(submit()).toBeDisabled();
     await userEvent.click(box(/Old work/));
-    await userEvent.clear(field);
+    await userEvent.clear(field());
     expect(submit()).toHaveTextContent("Bring in 1 session");
     expect(box(/Refund flow/)).not.toBeChecked();
-    await userEvent.type(field, "refund");
+    await userEvent.type(field(), "refund");
     await userEvent.click(box(/Select all/));
     expect(submit()).toHaveTextContent("Bring in 2 sessions");
   });
@@ -353,19 +354,11 @@ describe("looking for a session", () => {
     await open();
     await userEvent.click(box(/Old work/));
     expect(submit()).toHaveTextContent("Bring in 3 sessions");
-    await userEvent.type(screen.getByRole("searchbox"), "busy");
+    await userEvent.type(field(), "busy");
     expect(submit()).toHaveTextContent("Bring in 1 session");
-    await userEvent.clear(screen.getByRole("searchbox"));
+    await userEvent.clear(field());
     expect(submit()).toHaveTextContent("Bring in 3 sessions");
   });
-
-  const askFor = async (text: string) => {
-    await userEvent.click(screen.getByRole("button", { name: "Smart search" }));
-    await userEvent.type(
-      screen.getByRole("textbox", { name: /Describe the session/ }),
-      text,
-    );
-  };
 
   it("shows what Claude found, best first, with the reason", async () => {
     await open();
@@ -376,9 +369,10 @@ describe("looking for a session", () => {
         { id: id(9), why: "unknown" },
         { id: id(1), why: null },
       ],
+      reply: "Two sessions are about the printer.",
     });
-    await askFor("the printer one{Enter}");
-    await screen.findByText("2 sessions found.");
+    await userEvent.type(field(), "the printer one{Enter}");
+    await screen.findByText("Two sessions are about the printer.");
     expect(searchSessions).toHaveBeenCalledExactlyOnceWith(
       expect.any(Number),
       "shop",
@@ -390,13 +384,15 @@ describe("looking for a session", () => {
       expect.stringContaining("Refund flow"),
     ]);
     expect(submit()).toBeDisabled();
-    await userEvent.click(screen.getByRole("button", { name: "Smart search" }));
+    await userEvent.click(screen.getByRole("button", { name: "Show all" }));
     expect(names()).toHaveLength(4);
+    expect(field()).toHaveValue("");
+    expect(field()).toHaveFocus();
   });
 
   it("says why there is no answer and keeps the list", async () => {
     await open();
-    await askFor("printer");
+    await userEvent.type(field(), "printer");
     const ask = () =>
       userEvent.click(screen.getByRole("button", { name: "Ask Claude" }));
     searchSessions.mockResolvedValueOnce({ state: "failed", said: "No login" });
@@ -408,11 +404,21 @@ describe("looking for a session", () => {
     searchSessions.mockResolvedValueOnce({ state: "noClaude" });
     await ask();
     await screen.findByText(/command was not found/);
-    searchSessions.mockResolvedValueOnce({ state: "found", matches: [] });
     expect(names()).toHaveLength(4);
+    searchSessions.mockResolvedValueOnce({
+      state: "found",
+      matches: [],
+      reply: null,
+    });
     await ask();
     await screen.findByText("Claude found no session that fits.");
+    expect(screen.getByText(/Only the sessions of “Shop”/)).toBeVisible();
     expect(names()).toHaveLength(0);
+    // Another text is another search.
+    await userEvent.clear(field());
+    await userEvent.type(field(), "refund");
+    expect(screen.queryByText("Claude found no session that fits.")).toBeNull();
+    expect(names()).toEqual([expect.stringContaining("Refund flow")]);
   });
 
   it("does not change what the user is asked to confirm", async () => {
@@ -427,20 +433,29 @@ describe("looking for a session", () => {
     await userEvent.click(box(/Refund flow/));
     let late: (value: ClaudeSearch) => void = () => undefined;
     searchSessions.mockReturnValue(new Promise((resolve) => (late = resolve)));
-    await askFor("printer{Enter}");
+    await userEvent.type(field(), "printer{Enter}");
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Claude was asked and looks through 2 sessions…",
+    );
+    expect(document.querySelector("ul")).toHaveAttribute("inert");
+    expect(box(/Select all/)).toBeDisabled();
+    expect(submit()).toHaveTextContent("Bring in 1 session");
     await userEvent.click(submit());
     expect(cancelSearch).toHaveBeenCalledOnce();
-    await act(async () => late({ state: "found", matches: [] }));
+    await act(async () => late({ state: "found", matches: [], reply: null }));
     await userEvent.click(
       screen.getByRole("button", { name: "Close there and bring in" }),
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(collectTerminals(root())).toHaveLength(3);
+    const { entries } = useSessionMemory.getState();
+    const added = collectTerminals(root()).filter(({ id }) => id !== "a");
+    expect(added.map((leaf) => entries[leaf.id]?.claude)).toEqual([id(1)]);
+    expect(endSession.mock.calls).toEqual([[id(1)]]);
   });
 
   it("ends a question that nobody waits for", async () => {
     await open();
-    await askFor("printer");
+    await userEvent.type(field(), "printer");
     const answers: ((value: ClaudeSearch) => void)[] = [];
     searchSessions.mockImplementation(
       () => new Promise((resolve) => answers.push(resolve)),
@@ -455,7 +470,7 @@ describe("looking for a session", () => {
     await ask();
     expect(number(1)).toBeGreaterThan(number(0));
     // The answer to the question before comes late.
-    await act(async () => answers[0]!({ state: "found", matches: [] }));
+    await act(async () => answers[0]!({ state: "found", matches: [], reply: null }));
     expect(cancel()).toBeVisible();
     await userEvent.keyboard("{Escape}");
     await waitFor(() =>

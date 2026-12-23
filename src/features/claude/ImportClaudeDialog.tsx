@@ -36,11 +36,7 @@ export function ImportClaudeDialog() {
           </DialogDescription>
         </DialogHeader>
         {project && sessions ? (
-          <SessionChoice
-            projectId={project.id}
-            root={project.canonicalPath}
-            sessions={sessions}
-          />
+          <SessionChoice project={project} sessions={sessions} />
         ) : (
           <div
             role="status"

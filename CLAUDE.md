@@ -33,8 +33,8 @@ archived `legacy/` trees are intentionally excluded from version control.
 - Continuing the user's own Claude Code sessions (`claude --resume` typed at an
   idle prompt). A session that is open in another terminal is ended there
   first, only after the user confirms it. Terminus does not coordinate agents.
-- Smart search in that import dialog: one `claude -p` call without tools, only
-  when the user presses the button. No other prompts to agents.
+- **Ask Claude** in that import dialog: one `claude -p` call without tools, only
+  when the user presses the button or Enter. No other prompts to agents.
 - Opening files that the output names in the user's own editor. Rust looks them
   up and only uses known editor links, or Preview for pictures; the default
   program of a file is never asked, and other files are only shown in their

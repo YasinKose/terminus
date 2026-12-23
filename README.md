@@ -227,10 +227,11 @@ in [AGENTS.md](AGENTS.md) and [CLAUDE.md](CLAUDE.md).
   folders, dates, and titles of the open project's sessions. It types
   `claude --resume` with a checked id, and only at an idle shell prompt.
   `--dangerously-skip-permissions` is added only if you turn it on.
-- Smart search is the one exception: when you press its button, the names,
-  folders (inside the project), branches and dates of the sessions and pieces of
-  what you wrote in them go to your own Claude Code, which runs once without
-  tools and keeps no record of it.
+- **Ask Claude** in the import dialog is the one exception: when you use it, the
+  names of the project and its folder, the names, folders (inside the project),
+  branches, dates and state of its sessions, pieces of what you wrote in them,
+  and how often the words of your question occur in them go to your own Claude
+  Code, which runs once without tools and keeps no record of it.
 - Searching in all terminals also reads what was said in the Claude Code
   sessions of these terminals. It stays on this computer.
 - A file in terminal output opens only when you click it, in an editor that

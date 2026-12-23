@@ -35,7 +35,8 @@ export type ClaudeResume =
 export type ClaudeMatch = { id: string; why: string | null };
 
 export type ClaudeSearch =
-  | { state: "found"; matches: ClaudeMatch[] }
+  /** `reply`: what Claude says about them, in the language of the question. */
+  | { state: "found"; matches: ClaudeMatch[]; reply: string | null }
   | { state: "cancelled" }
   | { state: "timedOut" }
   /** There is no `claude` program to ask. */

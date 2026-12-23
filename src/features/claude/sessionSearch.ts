@@ -40,7 +40,7 @@ export function filterSessions(
 type Answer =
   | { state: "none" }
   | { state: "asking" }
-  | { state: "found"; matches: ClaudeMatch[] }
+  | { state: "found"; matches: ClaudeMatch[]; reply: string | null }
   | { state: "timedOut" }
   | { state: "noClaude" }
   | { state: "failed"; said: string };
@@ -48,24 +48,20 @@ type Answer =
 export type SessionSearch = {
   text: string;
   setText: (text: string) => void;
-  smart: boolean;
-  setSmart: (smart: boolean) => void;
   answer: Answer;
+  /** Sends the text to Claude. */
   ask: () => void;
   cancel: () => void;
-  /** Shows only a part of the sessions. */
-  filtering: boolean;
   shown: { session: ClaudeSession; why: string | null }[];
 };
 
-/** Finds sessions by name, or by what Claude makes of a description. */
+/** Finds sessions by name while typing, or asks Claude what the text means. */
 export function useSessionSearch(
   projectId: string,
   root: string,
   sessions: ClaudeSession[],
 ): SessionSearch {
   const [text, setText] = useState("");
-  const [smart, setSmart] = useState(false);
   const [answer, setAnswer] = useState<Answer>({ state: "none" });
   /** The question whose answer still counts; 0 for none. */
   const open = useRef(0);
@@ -107,35 +103,31 @@ export function useSessionSearch(
     setAnswer(next);
   };
 
-  const filtering = smart ? answer.state === "found" : text.trim() !== "";
   const shown = useMemo(() => {
-    if (smart && answer.state === "found") {
+    if (answer.state === "found") {
       return answer.matches.flatMap(({ id, why }) => {
         const session = sessions.find((one) => one.id === id);
         return session ? [{ session, why }] : [];
       });
     }
-    return filterSessions(sessions, smart ? "" : text, root).map((session) => ({
+    // A question for Claude is no name to look for.
+    const name = answer.state === "none" ? text : "";
+    return filterSessions(sessions, name, root).map((session) => ({
       session,
       why: null,
     }));
-  }, [answer, root, sessions, smart, text]);
+  }, [answer, root, sessions, text]);
 
   return {
     text,
-    setText,
-    smart,
-    setSmart: (next) => {
+    setText: (next) => {
       cancel();
       setAnswer({ state: "none" });
-      // A description is no name to look for.
-      if (!next) setText("");
-      setSmart(next);
+      setText(next);
     },
     answer,
     ask: () => void ask(),
     cancel,
-    filtering,
     shown,
   };
 }

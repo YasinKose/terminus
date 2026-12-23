@@ -5,7 +5,9 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { DialogFooter } from "@/components/ui/dialog";
 import { reportError } from "@/lib/errors";
+import { cn } from "@/lib/utils/cn";
 import type { ClaudeSession } from "@/lib/tauri/claude";
+import type { ProjectRecord } from "@/lib/tauri/contracts";
 import {
   closeClaudeImport,
   importClaudeSessions,
@@ -18,26 +20,27 @@ import { useSessionSearch } from "./sessionSearch";
 const selectable = ({ running, movable }: ClaudeSession) => !running || movable;
 
 export function SessionChoice({
-  projectId,
-  root,
+  project,
   sessions,
 }: {
-  projectId: string;
-  root: string;
+  project: ProjectRecord;
   sessions: ClaudeSession[];
 }) {
   const { t } = useTranslation();
+  const { id: projectId, canonicalPath: root } = project;
   const search = useSessionSearch(projectId, root, sessions);
   /** Chosen for the user, until they look for others. */
   const [recent, setRecent] = useState(() => preselected(sessions, Date.now()));
   /** What the user chose or took out. */
   const [picked, setPicked] = useState<ReadonlyMap<string, boolean>>(new Map());
   /** What the user is asked about: these are open in another terminal. */
-  const [asking, setAsking] = useState<ClaudeSession[] | null>(null);
+  const [confirming, setConfirming] = useState<ClaudeSession[] | null>(null);
   const saving = useClaudeImport((s) => s.saving);
+  const searching = search.text.trim() !== "";
+  const asking = search.answer.state === "asking";
   // Whoever looks for one session does not expect to get the recent ones too.
   const isChosen = (id: string) =>
-    picked.get(id) ?? (!search.filtering && recent.includes(id));
+    picked.get(id) ?? (!searching && recent.includes(id));
   const toBring = sessions.filter(({ id }) => isChosen(id));
 
   if (sessions.length === 0) {
@@ -72,8 +75,8 @@ export function SessionChoice({
     }
   };
 
-  if (asking) {
-    const openElsewhere = asking.filter(({ running }) => running);
+  if (confirming) {
+    const openElsewhere = confirming.filter(({ running }) => running);
     return (
       <div className="space-y-4">
         <div role="alert">
@@ -97,11 +100,11 @@ export function SessionChoice({
             variant="outline"
             autoFocus
             disabled={saving}
-            onClick={() => setAsking(null)}
+            onClick={() => setConfirming(null)}
           >
             {t("claude.import.move.back")}
           </Button>
-          <Button type="button" disabled={saving} onClick={() => void bringIn(asking)}>
+          <Button type="button" disabled={saving} onClick={() => void bringIn(confirming)}>
             {saving ? (
               <LoaderCircle
                 aria-hidden
@@ -119,7 +122,7 @@ export function SessionChoice({
   const all = visible.length > 0 && visible.every(({ id }) => isChosen(id));
   const toggle = (ids: string[], on: boolean) => {
     setPicked(new Map([...picked, ...ids.map((id) => [id, on] as const)]));
-    if (search.filtering) setRecent([]);
+    if (searching) setRecent([]);
   };
 
   return (
@@ -131,7 +134,7 @@ export function SessionChoice({
           event.preventDefault();
           // An answer that comes now would change what is chosen.
           search.cancel();
-          if (toBring.some(({ running }) => running)) setAsking(toBring);
+          if (toBring.some(({ running }) => running)) setConfirming(toBring);
           else void bringIn(toBring);
         }}
       >
@@ -141,7 +144,7 @@ export function SessionChoice({
               type="checkbox"
               className="size-4 accent-primary"
               checked={all}
-              disabled={visible.length === 0}
+              disabled={asking || visible.length === 0}
               onChange={() =>
                 toggle(
                   visible.map(({ id }) => id),
@@ -151,23 +154,44 @@ export function SessionChoice({
             />
             {t("claude.import.selectAll")}
           </label>
-          <ul className="max-h-80 overflow-y-auto overscroll-contain rounded-lg border border-border p-1">
-            {search.shown.length === 0 ? (
-              <li className="px-2 py-6 text-center text-sm text-muted-foreground">
-                {t("claude.search.nothing")}
-              </li>
+          <div className="relative">
+            <ul
+              inert={asking}
+              className={cn(
+                "max-h-80 overflow-y-auto overscroll-contain rounded-lg border border-border p-1 transition-opacity duration-150",
+                asking && "opacity-25",
+              )}
+            >
+              {search.shown.length === 0 ? (
+                <li className="px-4 py-6 text-center text-sm text-balance text-muted-foreground">
+                  {search.answer.state === "found"
+                    ? t("claude.search.nothing", { name: project.displayName })
+                    : t("claude.search.noName")}
+                </li>
+              ) : null}
+              {search.shown.map(({ session, why }) => (
+                <SessionRow
+                  key={session.id}
+                  session={session}
+                  why={why}
+                  root={root}
+                  chosen={isChosen(session.id)}
+                  onChange={(on) => toggle([session.id], on)}
+                />
+              ))}
+            </ul>
+            {asking ? (
+              <div
+                aria-hidden
+                className="absolute inset-0 grid place-items-center"
+              >
+                <p className="flex items-center gap-2 rounded-lg border border-border bg-popover px-4 py-2.5 text-sm font-medium shadow-lg">
+                  <LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" />
+                  {t("claude.search.asking", { count: sessions.length })}
+                </p>
+              </div>
             ) : null}
-            {search.shown.map(({ session, why }) => (
-              <SessionRow
-                key={session.id}
-                session={session}
-                why={why}
-                root={root}
-                chosen={isChosen(session.id)}
-                onChange={(on) => toggle([session.id], on)}
-              />
-            ))}
-          </ul>
+          </div>
         </div>
         <DialogFooter>
           <Button

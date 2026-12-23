@@ -230,6 +230,10 @@ impl Repository {
         })
     }
 
+    pub fn list_projects(&self) -> Result<Vec<ProjectRecord>, AppError> {
+        self.db.with_conn(load_projects)
+    }
+
     pub fn get_project(&self, project_id: &str) -> Result<Option<ProjectRecord>, AppError> {
         self.db
             .with_conn(|conn| load_project_by_id(conn, project_id))

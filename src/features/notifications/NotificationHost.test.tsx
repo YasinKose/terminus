@@ -7,6 +7,9 @@ import { NotificationHost } from "./NotificationHost";
 const openTerminal = vi.hoisted(() => vi.fn(async (_id: string) => undefined));
 vi.mock("./openTerminal", () => ({ openTerminal }));
 
+const openItsQuestion = vi.hoisted(() => vi.fn(async (_id: string) => {}));
+vi.mock("@/features/agents/openQuestions", () => ({ openItsQuestion }));
+
 const listeners = vi.hoisted(
   () => new Map<string, (event: { payload: string }) => void>(),
 );
@@ -26,13 +29,17 @@ vi.mock("@tauri-apps/api/window", () => ({
 }));
 
 afterEach(() =>
-  useUiStore.setState({ finderOpen: false, previewed: null }),
+  useUiStore.setState({ finderOpen: false, previewed: null, questions: null }),
 );
 
 it("goes to the terminal of a notification, not to what is looked for", async () => {
   render(<NotificationHost />);
   await waitFor(() => expect(listeners.has("notification-opened")).toBe(true));
-  useUiStore.setState({ finderOpen: true, previewed: "looked-at" });
+  useUiStore.setState({
+    finderOpen: true,
+    previewed: "looked-at",
+    questions: { first: "other" },
+  });
   useOverlays.setState({ isNavigating: true });
   let open = () => {};
   openTerminal.mockReturnValue(
@@ -48,7 +55,10 @@ it("goes to the terminal of a notification, not to what is looked for", async ()
   expect(useUiStore.getState()).toMatchObject({
     finderOpen: false,
     previewed: "asks",
+    questions: null,
   });
+  // What it asks comes over its terminal.
+  expect(openItsQuestion).toHaveBeenCalledExactlyOnceWith("asks");
   open();
   await waitFor(() => expect(useUiStore.getState().previewed).toBeNull());
 });

@@ -11,6 +11,7 @@ export type ShortcutCommandId =
   | "hidePane"
   | "nextWaiting"
   | "toggleWaiting"
+  | "answerQuestions"
   | "switchTerminal"
   | "previousTerminal"
   | "toggleFocus"
@@ -60,6 +61,7 @@ export const SHORTCUT_COMMANDS: {
   { id: "hidePane", label: "Hide terminal" },
   { id: "nextWaiting", label: "Go to the next waiting terminal" },
   { id: "toggleWaiting", label: "My agents" },
+  { id: "answerQuestions", label: "Answer the questions of agents" },
   { id: "switchTerminal", label: "Switch terminal" },
   { id: "previousTerminal", label: "Go back to the previous terminal" },
   { id: "toggleFocus", label: "Focus pane" },
@@ -89,6 +91,7 @@ export const DEFAULT_SHORTCUTS: ShortcutMap = {
   hidePane: { key: "h", meta: true, ctrl: false, alt: false, shift: true },
   nextWaiting: { key: "u", meta: true, ctrl: false, alt: false, shift: true },
   toggleWaiting: { key: "b", meta: true, ctrl: false, alt: false, shift: true },
+  answerQuestions: { key: "enter", meta: true, ctrl: false, alt: false, shift: true },
   switchTerminal: { key: "tab", meta: false, ctrl: true, alt: false, shift: false },
   previousTerminal: { key: "j", meta: true, ctrl: false, alt: false, shift: true },
   toggleFocus: { key: "f", meta: true, ctrl: false, alt: false, shift: true },
@@ -187,6 +190,7 @@ export function defaultShortcutsForPlatform(
     hidePane: { key: "h", meta: false, ctrl: true, alt: false, shift: true },
     nextWaiting: { key: "j", meta: false, ctrl: true, alt: false, shift: true },
     toggleWaiting: { key: "l", meta: false, ctrl: true, alt: false, shift: true },
+    answerQuestions: { key: "a", meta: false, ctrl: true, alt: false, shift: true },
     switchTerminal: { ...DEFAULT_SHORTCUTS.switchTerminal },
     previousTerminal: { key: "k", meta: false, ctrl: true, alt: false, shift: true },
     toggleFocus: {

@@ -8,6 +8,8 @@ import {
 } from "@testing-library/react";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { passMessage as PassMessage } from "@/features/agents/pass";
+import { GRACE_MS } from "@/features/agents/useMeantKeys";
 import {
   resetClaudeResumeForTests,
   setClaudeApi,
@@ -22,11 +24,18 @@ import {
   resetSessionMemoryForTests,
   useSessionMemory,
 } from "@/features/sessions/sessionMemory";
+import {
+  resetTerminalStoreForTests,
+  useTerminalStore,
+} from "@/features/terminal/terminalStore";
 import { useUiStore } from "@/features/ui/uiStore";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import type { ClaudeApi, ClaudeQuote, ClaudeSearch } from "@/lib/tauri/claude";
+import * as detection from "@/platform/detection";
 import { TerminalFinder } from "./TerminalFinder";
 
+const passMessage = vi.hoisted(() => vi.fn<typeof PassMessage>());
+vi.mock("@/features/agents/pass", () => ({ passMessage }));
 const openTerminal = vi.hoisted(() => vi.fn(async (_id: string) => undefined));
 vi.mock("@/features/notifications/openTerminal", () => ({ openTerminal }));
 
@@ -34,24 +43,38 @@ const findTerminals = vi.fn<ClaudeApi["findTerminals"]>();
 const cancelSearch = vi.fn<ClaudeApi["cancelSearch"]>();
 const findMentions = vi.fn<ClaudeApi["findMentions"]>();
 const findText = vi.fn<ClaudeApi["findText"]>();
+const look = vi.fn<ClaudeApi["look"]>();
 const found = (
   matches: [id: string, why: string | null][],
   reply: string | null = null,
   isAnswer = false,
+  tell: string | null = null,
+  isOwn = true,
 ): ClaudeSearch => ({
   state: "found",
   matches: matches.map(([id, why]) => ({ id, why })),
   reply,
   isAnswer,
+  tell: tell === null ? null : { text: tell, isOwn },
 });
 const ui = () => useUiStore.getState();
 
 beforeEach(() => {
   openTerminal.mockClear().mockResolvedValue(undefined);
+  passMessage.mockReset().mockResolvedValue("done");
   findTerminals.mockReset();
   cancelSearch.mockReset().mockResolvedValue(undefined);
   findMentions.mockReset().mockResolvedValue({});
   findText.mockReset().mockResolvedValue({});
+  look.mockReset().mockImplementation(async (id) => ({
+    claude: `s-${id}`,
+    process: `p-${id}`,
+    state: "idle",
+    since: 1,
+    asks: null,
+    typed: 0,
+    canType: true,
+  }));
   resetAttentionForTests();
   resetSessionMemoryForTests();
   const api: Partial<ClaudeApi> = {
@@ -59,6 +82,7 @@ beforeEach(() => {
     cancelSearch,
     findMentions,
     findText,
+    look,
   };
   setClaudeApi(api as ClaudeApi);
   useProjectStore.setState({
@@ -572,5 +596,282 @@ describe("the name of some work", () => {
       await screen.findByText("No open terminal mentions “ABC-999”. Enter asks Claude."),
     ).toBeVisible();
     expect(names()).toEqual([]);
+  });
+});
+
+describe("a sentence for an agent", () => {
+  const tell = (ids: string[], message = "Write the tests too.") =>
+    found(ids.map((id) => [id, null]), "The refund agent.", false, message);
+  const sentence = () => screen.getByRole("textbox", { name: /passed on/ });
+  const enter = (element: Element = document.activeElement!, more = {}) =>
+    fireEvent.keyDown(element, { key: "Enter", ...more });
+  const now = Date.now.bind(Date);
+  let ahead = 0;
+  /** The keys of the user come late enough, without a test waiting for it. */
+  const wait = () => (ahead += GRACE_MS);
+
+  beforeEach(() => {
+    vi.spyOn(Date, "now").mockImplementation(() => now() + ahead);
+    useSessionMemory.setState({
+      entries: { a: { claude: "s-a" }, b: { claude: "s-b" } },
+    });
+    resetTerminalStoreForTests();
+    const store = useTerminalStore.getState();
+    for (const id of ["a", "b", "c"]) {
+      store.ensureSession(id, "p1");
+      store.setForegroundProcessTitle(id, "Claude Code");
+    }
+  });
+
+  it("goes nowhere before the user has seen it", async () => {
+    const success = vi.spyOn(toast, "success");
+    findTerminals.mockResolvedValue(tell(["b"]));
+    ask("tell the refund agent to write the tests too");
+    await waitFor(() => expect(sentence()).toHaveFocus());
+    expect(sentence()).toHaveValue("Write the tests too.");
+    expect(names()).toEqual(["b terminalState unknownShop › b area"]);
+    expect(openTerminal).not.toHaveBeenCalled();
+    // The user can still be pressing it for the question.
+    enter();
+    wait();
+    enter(undefined, { repeat: true });
+    enter(undefined, { shiftKey: true });
+    enter(undefined, { keyCode: 229 });
+    expect(passMessage).not.toHaveBeenCalled();
+
+    fireEvent.change(sentence(), { target: { value: "Write them.\nAll." } });
+    enter();
+    enter();
+    await waitFor(() => expect(ui().finderOpen).toBe(false));
+    expect(passMessage).toHaveBeenCalledExactlyOnceWith("b", "Write them.\nAll.", {
+      claude: "s-b",
+      process: "p-b",
+      since: null,
+    });
+    expect(success).toHaveBeenCalledWith("Passed on: b terminal");
+    expect(openTerminal).not.toHaveBeenCalled();
+    expect(ui().previewed).toBeNull();
+  });
+
+  it("asks who is meant when it can be several", async () => {
+    findTerminals.mockResolvedValue(tell(["b", "a"]));
+    ask("tell it to stop");
+    await waitFor(() => expect(names()).toHaveLength(2));
+    wait();
+    expect(screen.getByText("It can be more than one agent; pick one.")).toBeVisible();
+    expect(screen.queryByRole("option", { selected: true })).toBeNull();
+    enter();
+    expect(passMessage).not.toHaveBeenCalled();
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+    enter();
+    await waitFor(() => expect(ui().finderOpen).toBe(false));
+    expect(passMessage.mock.calls[0]![0]).toBe("a");
+    expect(passMessage.mock.calls[0]![2].claude).toBe("s-a");
+  });
+
+  it("says why it did not go, and keeps it", async () => {
+    findTerminals.mockResolvedValue(tell(["b"]));
+    ask("tell b");
+    await waitFor(() => expect(sentence()).toBeVisible());
+    wait();
+    passMessage.mockResolvedValueOnce("unfinished");
+    enter();
+    expect(await screen.findByText(/You have begun to write something/)).toBeVisible();
+    expect(sentence()).toHaveValue("Write the tests too.");
+    // What is there in part must not get another one after it.
+    wait();
+    passMessage.mockResolvedValueOnce("half");
+    enter();
+    expect(await screen.findByText(/Writing began in the terminal/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Pass on" })).toBeNull();
+    // Meant to send it once more; in the terminal it could do anything.
+    enter();
+    expect(openTerminal).not.toHaveBeenCalled();
+    wait();
+    enter();
+    expect(openTerminal).toHaveBeenCalledExactlyOnceWith("b");
+    expect(passMessage).toHaveBeenCalledTimes(2);
+    expect(ui().finderOpen).toBe(false);
+  });
+
+  it("does not go to a terminal without a session", async () => {
+    findTerminals.mockResolvedValue(tell(["c"]));
+    ask("tell c");
+    await waitFor(() => expect(sentence()).toBeVisible());
+    const text = "Nothing can be written to this terminal from here.";
+    expect(screen.getByText(text)).toBeVisible();
+    wait();
+    enter();
+    expect(screen.getByRole("button", { name: "Pass on" })).toBeDisabled();
+    expect(passMessage).not.toHaveBeenCalled();
+  });
+
+  it("does not go where another Claude is by now, or nothing can be typed", async () => {
+    const usual = look.getMockImplementation()!;
+    for (const more of [{ claude: "s-new" }, { canType: false }]) {
+      look.mockImplementation(async (id) => ({ ...(await usual(id))!, ...more }));
+      findTerminals.mockResolvedValue(tell(["b"]));
+      act(() => ui().setFinderOpen(true));
+      ask("tell b");
+      await waitFor(() => expect(sentence()).toBeVisible());
+      expect(screen.getByRole("button", { name: "Pass on" })).toBeDisabled();
+      wait();
+      enter();
+      expect(passMessage).not.toHaveBeenCalled();
+      cleanup();
+    }
+  });
+
+  it("says when the words are not the user's own", async () => {
+    findTerminals.mockResolvedValue(
+      found([["b", null]], null, false, "Write the tests.", false),
+    );
+    ask("have b write the tests");
+    const field = await screen.findByRole("textbox", { name: /Claude's words/ });
+    expect(field).toHaveValue("Write the tests.");
+  });
+
+  it("shows what tells several from each other, and the one that is picked", async () => {
+    findTerminals.mockResolvedValue(
+      found(
+        [
+          ["b", "writes the refunds"],
+          ["a", "reviews the refunds"],
+        ],
+        null,
+        false,
+        "Stop.",
+      ),
+    );
+    ask("tell the refund agent to stop");
+    await waitFor(() => expect(names()).toHaveLength(2));
+    expect(screen.getByText("writes the refunds")).toBeVisible();
+    expect(screen.getByText("reviews the refunds")).toBeVisible();
+    expect(ui().previewed).toBeNull();
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+    await waitFor(() => expect(ui().previewed).toBe("b"));
+    fireEvent.click(screen.getAllByRole("option")[1]!);
+    await waitFor(() => expect(ui().previewed).toBe("a"));
+    expect(sentence()).toHaveAccessibleDescription(/a terminal/);
+  });
+
+  it("does not turn to another agent by itself", async () => {
+    findTerminals.mockResolvedValue(tell(["b", "a"]));
+    ask("tell it to stop");
+    await waitFor(() => expect(names()).toHaveLength(2));
+    wait();
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+    act(() =>
+      useWorkspaceStore.setState(({ workspaces }) => ({
+        workspaces: workspaces.filter(({ id }) => id !== "w-b"),
+      })),
+    );
+    await waitFor(() => expect(names()).toHaveLength(1));
+    enter(sentence());
+    expect(passMessage).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("option"));
+    enter(sentence());
+    await waitFor(() => expect(passMessage).toHaveBeenCalledTimes(1));
+    expect(passMessage.mock.calls[0]![0]).toBe("a");
+  });
+
+  it("stays with the agent that it is on its way to", async () => {
+    findTerminals.mockResolvedValue(tell(["b", "a"]));
+    let end = (_: "half") => {};
+    passMessage.mockReturnValue(new Promise((resolve) => (end = resolve)));
+    ask("tell it to stop");
+    await waitFor(() => expect(names()).toHaveLength(2));
+    wait();
+    const list = document.activeElement!;
+    fireEvent.keyDown(list, { key: "ArrowDown" });
+    enter(list);
+    fireEvent.keyDown(list, { key: "ArrowDown" });
+    await act(async () => end("half"));
+    wait();
+    enter(list);
+    expect(openTerminal).toHaveBeenCalledExactlyOnceWith("b");
+  });
+
+  it("sends nothing once the user has left", async () => {
+    findTerminals.mockResolvedValue(tell(["b"]));
+    ask("tell b");
+    await waitFor(() => expect(sentence()).toBeVisible());
+    wait();
+    const field = sentence();
+    act(() => {
+      useUiStore.setState({ finderOpen: false });
+      enter(field);
+    });
+    expect(passMessage).not.toHaveBeenCalled();
+  });
+
+  it("does not offer it where it does not work yet", () => {
+    vi.spyOn(detection, "detectDesktopPlatform").mockReturnValue("windows");
+    render(<TerminalFinder />);
+    act(() => ui().setFinderOpen(true));
+    const field = screen.getByRole("combobox", { name: "Find a terminal or ask" });
+    expect(field).toHaveAttribute("placeholder", expect.not.stringMatching(/tell/));
+  });
+
+  it("tells how it went also when the user has left", async () => {
+    const error = vi.spyOn(toast, "error");
+    let end = (_: "changed") => {};
+    passMessage.mockReturnValue(new Promise((resolve) => (end = resolve)));
+    findTerminals.mockResolvedValue(tell(["b"]));
+    ask("tell b");
+    await waitFor(() => expect(sentence()).toBeVisible());
+    wait();
+    enter();
+    fireEvent.keyDown(sentence(), { key: "Escape" });
+    act(() => useUiStore.setState({ finderOpen: true }));
+    await act(async () => end("changed"));
+    expect(error).toHaveBeenCalledWith(
+      "Not passed on: b terminal",
+      expect.objectContaining({
+        description: "Something changed in that terminal; nothing was written.",
+      }),
+    );
+    // Another request has begun, which has nothing to do with it.
+    expect(ui().finderOpen).toBe(true);
+  });
+
+  it("gives way when the user writes something else", async () => {
+    findTerminals.mockResolvedValue(tell(["b"]));
+    ask("tell b");
+    await waitFor(() => expect(sentence()).toBeVisible());
+    type("show b");
+    expect(screen.queryByRole("textbox", { name: /passed on/ })).toBeNull();
+    findTerminals.mockResolvedValue(found([["b", null]]));
+    press("Enter");
+    await waitFor(() => expect(openTerminal).toHaveBeenCalledWith("b"));
+  });
+
+  it("keeps to the agents of the last request", async () => {
+    const usual = look.getMockImplementation()!;
+    let finish = () => {};
+    look.mockImplementationOnce(async (id) => {
+      await new Promise<void>((resolve) => (finish = resolve));
+      return usual(id);
+    });
+    findTerminals.mockResolvedValueOnce(tell(["a"]));
+    ask("tell a");
+    await waitFor(() => expect(look).toHaveBeenCalledWith("a"));
+    findTerminals.mockResolvedValueOnce(tell(["b"]));
+    type("tell b");
+    press("Enter");
+    await waitFor(() => expect(sentence()).toBeVisible());
+    await act(async () => finish());
+    expect(names()[0]).toContain("b terminal");
+    expect(screen.getByRole("button", { name: "Pass on" })).toBeEnabled();
+  });
+
+  it("says so when no agent fits", async () => {
+    findTerminals.mockResolvedValue(
+      found([], "No agent does that.", false, "Stop."),
+    );
+    ask("tell the moon agent to stop");
+    expect(await screen.findByText("No agent does that.")).toBeVisible();
+    expect(screen.queryByRole("textbox", { name: /passed on/ })).toBeNull();
   });
 });

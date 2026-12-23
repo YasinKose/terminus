@@ -2,6 +2,7 @@ import { getParkingContainer } from "./parking";
 import type { ProgramStatusEvent } from "@/features/notifications/programStatus";
 import type { TerminalPresentation } from "@/features/appearance/presets";
 import type { TextFindings, TextMatch } from "../findText";
+import type { ScreenLine } from "../screen";
 import type {
   RuntimeLifecycle,
   TerminalAdapter,
@@ -187,6 +188,13 @@ export class TerminalRuntime implements TerminalRuntimeHandle {
       return null;
     }
     return this.adapter.look?.() ?? null;
+  }
+
+  screen(): ScreenLine[] | null {
+    if (this.disposed) {
+      return null;
+    }
+    return this.adapter.screen?.() ?? null;
   }
 
   selectAll(): void {

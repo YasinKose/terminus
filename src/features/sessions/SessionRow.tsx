@@ -13,6 +13,7 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
+import { useAsks } from "@/features/agents/openQuestions";
 import {
   snoozeTerminal,
   useAttentionStore,
@@ -82,6 +83,8 @@ export const SessionRow = memo(function SessionRow({
     (s) => s.activeWorkspaceId === workspace.id,
   );
   const maximised = useUiStore((s) => s.focusedPanes[workspace.id]);
+  const openQuestions = useUiStore((s) => s.openQuestions);
+  const asks = useAsks(id);
   const previewed = useUiStore((s) => s.previewed);
   const dragged = usePaneDragStore(
     (s) => s.drag.status === "dragging" && s.drag.source.paneId === id,
@@ -238,6 +241,11 @@ export const SessionRow = memo(function SessionRow({
         </div>
       </ContextMenuTrigger>
       <ContextMenuContent className="min-w-44">
+        {asks ? (
+          <ContextMenuItem onSelect={() => openQuestions(id)}>
+            {t("sessions.menu.answer")}
+          </ContextMenuItem>
+        ) : null}
         <ContextMenuItem onSelect={toggle}>
           {t(eyeOpen ? "sessions.menu.hide" : "sessions.menu.show")}
         </ContextMenuItem>

@@ -26,6 +26,7 @@ import { isSupportedOscNotification, parseOsc7Cwd } from "./osc";
 import { resolveClipboardKeyAction } from "./clipboardKeys";
 import { isNewLineKey, NEW_LINE_INPUT } from "./newLineKey";
 import { measureLetterAdvance, pixelAlignedFontSize } from "./pixelAlignedFont";
+import { readScreen } from "./screen";
 import {
   detectDesktopPlatform,
   type DesktopPlatform,
@@ -486,6 +487,9 @@ export function createLiveXtermAdapter(
         bracketedPaste: modes.bracketedPasteMode,
         fullScreen: buffer.active.type === "alternate",
       };
+    },
+    screen() {
+      return readScreen(ensure());
     },
     selectAll() {
       ensure().selectAll();

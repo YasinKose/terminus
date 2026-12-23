@@ -52,6 +52,7 @@ export function useCommandActions(options: {
   const toggleSidebar = useUiStore((s) => s.toggleSidebar);
   const toggleWaiting = useUiStore((s) => s.toggleWaiting);
   const setFinderOpen = useUiStore((s) => s.setFinderOpen);
+  const openQuestions = useUiStore((s) => s.openQuestions);
   const closeTerminalSearch = useUiStore((s) => s.closeTerminalSearch);
   const toggleGitPanel = useUiStore((s) => s.toggleGitPanel);
   const toggleSnippetsPanel = useUiStore((s) => s.toggleSnippetsPanel);
@@ -212,6 +213,10 @@ export function useCommandActions(options: {
         closeTerminalSearch();
         setFinderOpen(true);
       },
+      answerQuestions: () => {
+        closeTerminalSearch();
+        openQuestions();
+      },
       goToCommand,
       focusNeighborPane,
       nextWorkspace,
@@ -240,6 +245,7 @@ export function useCommandActions(options: {
       goToCommand,
       openTerminalsSearch,
       setFinderOpen,
+      openQuestions,
       closeTerminalSearch,
       focusNeighborPane,
       hidePane,

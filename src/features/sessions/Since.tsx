@@ -31,13 +31,18 @@ function largestUnit(span: number): [number, "minute" | "hour" | "day"] {
   return [Math.floor(span / DAY), "day"];
 }
 
+/** How long ago `at` was; 0 minutes when it is just now. */
+export function useElapsed(at: number): ReturnType<typeof largestUnit> {
+  // One clock for all of them; what is new since its last tick is just now.
+  return largestUnit(
+    Math.max(0, useSyncExternalStore(subscribe, () => now) - at),
+  );
+}
+
 /** How long ago `at` was, such as "3 min" or, with `past`, "3 min. ago". */
 export function Since({ at, past }: { at: number; past?: boolean }) {
   const { t, i18n } = useTranslation();
-  // One clock for all of them; what is new since its last tick is just now.
-  const [amount, unit] = largestUnit(
-    Math.max(0, useSyncExternalStore(subscribe, () => now) - at),
-  );
+  const [amount, unit] = useElapsed(at);
   if (amount === 0) return t("sessions.justNow");
   return past
     ? new Intl.RelativeTimeFormat(i18n.language, { style: "short" }).format(

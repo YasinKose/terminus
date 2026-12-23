@@ -54,6 +54,7 @@ function DialogContent({
   children,
   showCloseButton = true,
   overlayClassName,
+  onPointerDownOutside,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
@@ -70,6 +71,14 @@ function DialogContent({
           "fixed top-1/2 left-1/2 z-50 grid grid-cols-1 max-h-[calc(100dvh-2rem)] w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 overflow-y-auto overscroll-contain rounded-2xl border border-border/90 bg-surface-raised p-5 text-card-foreground shadow-dialog outline-none data-[state=closed]:animate-dialog-out data-[state=open]:animate-dialog-in sm:max-w-lg sm:p-6",
           className
         )}
+        onPointerDownOutside={(event) => {
+          onPointerDownOutside?.(event)
+          // Who closes a message in the corner does not want to leave.
+          const { target } = event.detail.originalEvent
+          const isMessage =
+            target instanceof Element && target.closest("[data-sonner-toaster]")
+          if (isMessage) event.preventDefault()
+        }}
         {...props}
       >
         <OverlayMark />

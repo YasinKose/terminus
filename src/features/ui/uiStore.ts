@@ -31,6 +31,10 @@ export interface UiStoreState {
   /** The field that finds a terminal is open and has the keyboard. */
   finderOpen: boolean;
   setFinderOpen: (open: boolean) => void;
+  /** The window with what agents ask, and the terminal to begin with. */
+  questions: { first: string | null } | null;
+  openQuestions: (first?: string) => void;
+  closeQuestions: () => void;
   /** Terminals whose card with what happens there stays open. */
   shownInfo: Record<string, true>;
   toggleInfo: (sessionId: string) => void;
@@ -103,6 +107,9 @@ export const useUiStore = create<UiStoreState>((set, get) => ({
   closeTerminalSearch: () => set({ terminalSearch: null }),
   finderOpen: false,
   setFinderOpen: (open) => set({ finderOpen: open }),
+  questions: null,
+  openQuestions: (first) => set({ questions: { first: first ?? null } }),
+  closeQuestions: () => set({ questions: null }),
   shownInfo: {},
   toggleInfo: (sessionId) =>
     set((s) => {

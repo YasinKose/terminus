@@ -18,6 +18,7 @@ import {
 } from "@/features/terminal/terminalStore";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import type { ClaudeApi, ClaudeNow, ClaudeResume } from "@/lib/tauri/claude";
+import { fakeClaudeApi } from "@/test/claudeApi";
 import { ClaudeSessionHost, TRACK_INTERVAL_MS } from "./ClaudeSessionHost";
 import {
   forgetResume,
@@ -67,18 +68,7 @@ beforeEach(() => {
   resetClaudeResumeForTests();
   resetAttentionForTests();
   setSessionMemoryApi({ saveSetting: async () => undefined });
-  setClaudeApi({
-    resume,
-    sessionOf,
-    listSessions: async () => ({ available: true, sessions: [] }),
-    endSession: async () => true,
-    searchSessions: async () => ({ state: "cancelled" }),
-    findTerminals: async () => ({ state: "cancelled" }),
-    cancelSearch: async () => undefined,
-    findText: async () => ({}),
-    findMentions: async () => ({}),
-    recap: async () => null,
-  });
+  setClaudeApi(fakeClaudeApi({ resume, sessionOf }));
   resume.mockReset().mockResolvedValue("started");
   sessionOf.mockReset().mockResolvedValue(now(A));
   launches = 1;

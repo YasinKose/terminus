@@ -2,8 +2,11 @@ import { CaretRightIcon } from "@/components/icons";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
+import { Button } from "@/components/ui/button";
+import { runsClaude } from "@/features/claude/resume";
 import { useAttentionStore } from "@/features/notifications/attention";
 import { useTerminalStore } from "@/features/terminal/terminalStore";
+import { useUiStore } from "@/features/ui/uiStore";
 import type { WorkspaceView } from "@/lib/tauri/contracts";
 import { cn } from "@/lib/utils/cn";
 import { SessionRow, type SessionRowProps } from "./SessionRow";
@@ -37,6 +40,12 @@ export function AgentList({
       ),
     ),
   );
+  const hasQuestion = useTerminalStore((s) =>
+    Object.entries(waiting).some(
+      ([id, reason]) => reason === "blocked" && runsClaude(s.sessions[id]),
+    ),
+  );
+  const openQuestions = useUiStore((s) => s.openQuestions);
   const groups = useMemo(
     () =>
       listAgents(
@@ -57,6 +66,18 @@ export function AgentList({
   }
   return (
     <>
+      {hasQuestion ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="mb-2 w-full"
+          title={t("agents.description")}
+          onClick={() => openQuestions()}
+        >
+          {t("sessions.waiting.answer")}
+        </Button>
+      ) : null}
       {shown.every(isFolded) ? (
         <p className="px-2 py-3 text-xs text-muted-foreground">
           {t("sessions.waiting.empty")}

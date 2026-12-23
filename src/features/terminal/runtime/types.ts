@@ -2,6 +2,7 @@ import type { ProgramStatusEvent } from "@/features/notifications/programStatus"
 import type { TerminalPresentation } from "@/features/appearance/presets";
 import type { TextFindings, TextMatch } from "../findText";
 import type { FilePlace } from "../links/fileLinks";
+import type { ScreenLine } from "../screen";
 
 export type TerminalSearchDirection = "next" | "previous";
 /** `index` is -1 when there are more matches than the terminal highlights. */
@@ -42,6 +43,7 @@ export type TerminalAdapter = {
   paste?: (text: string) => void;
   input?: (data: string) => void;
   look?: () => TerminalLook;
+  screen?: () => ScreenLine[];
   selectAll?: () => void;
   search?: (
     term: string,
@@ -89,6 +91,8 @@ export type TerminalRuntimeHandle = {
   input: (data: string) => void;
   /** Null when it is closed. */
   look: () => TerminalLook | null;
+  /** What its program shows now, or null when it is closed. */
+  screen: () => ScreenLine[] | null;
   selectAll: () => void;
   /** `fromLatest` restarts at the newest output, e.g. when the text changed. */
   search: (

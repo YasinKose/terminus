@@ -27,6 +27,7 @@ import type {
   ClaudeSession,
   ClaudeSessions,
 } from "@/lib/tauri/claude";
+import { fakeClaudeApi } from "@/test/claudeApi";
 import type { WorkspaceApi } from "@/lib/tauri/workspaces";
 import {
   closeClaudeImport,
@@ -63,6 +64,13 @@ const cancelSearch = vi.fn<ClaudeApi["cancelSearch"]>();
 const ensureDefaultWorkspace =
   vi.fn<WorkspaceApi["ensureDefaultWorkspace"]>();
 const saveWorkspace = vi.fn<WorkspaceApi["saveWorkspace"]>();
+const nothingFound: ClaudeSearch = {
+  state: "found",
+  matches: [],
+  reply: null,
+  isAnswer: false,
+  tell: null,
+};
 const project = {
   id: "shop",
   canonicalPath: "/shop",
@@ -81,18 +89,9 @@ beforeEach(() => {
   resetClaudeResumeForTests();
   resetSessionMemoryForTests();
   setSessionMemoryApi({ saveSetting: async () => undefined });
-  setClaudeApi({
-    listSessions,
-    resume: async () => "started",
-    sessionOf: async () => null,
-    endSession,
-    searchSessions,
-    findTerminals: async () => ({ state: "cancelled" }),
-    cancelSearch,
-    findText: async () => ({}),
-    findMentions: async () => ({}),
-    recap: async () => null,
-  });
+  setClaudeApi(
+    fakeClaudeApi({ listSessions, endSession, searchSessions, cancelSearch }),
+  );
   endSession.mockReset().mockResolvedValue(true);
   searchSessions.mockReset();
   cancelSearch.mockReset().mockResolvedValue();
@@ -423,6 +422,7 @@ describe("looking for a session", () => {
       ],
       reply: "Two sessions are about the printer.",
       isAnswer: false,
+      tell: null,
     });
     await userEvent.type(field(), "the printer one{Enter}");
     await screen.findByText("Two sessions are about the printer.");
@@ -463,6 +463,7 @@ describe("looking for a session", () => {
       matches: [],
       reply: null,
       isAnswer: false,
+      tell: null,
     });
     await ask();
     await screen.findByText("Claude found no session that fits.");
@@ -496,7 +497,7 @@ describe("looking for a session", () => {
     expect(submit()).toHaveTextContent("Bring in 1 session");
     await userEvent.click(submit());
     expect(cancelSearch).toHaveBeenCalledOnce();
-    await act(async () => late({ state: "found", matches: [], reply: null, isAnswer: false }));
+    await act(async () => late(nothingFound));
     await userEvent.click(
       screen.getByRole("button", { name: "Close there and bring in" }),
     );
@@ -524,7 +525,7 @@ describe("looking for a session", () => {
     await ask();
     expect(number(1)).toBeGreaterThan(number(0));
     // The answer to the question before comes late.
-    await act(async () => answers[0]!({ state: "found", matches: [], reply: null, isAnswer: false }));
+    await act(async () => answers[0]!(nothingFound));
     expect(cancel()).toBeVisible();
     await userEvent.keyboard("{Escape}");
     await waitFor(() =>

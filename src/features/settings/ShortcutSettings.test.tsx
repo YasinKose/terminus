@@ -30,6 +30,7 @@ function SettingsWithShortcutHost() {
       closePane: () => undefined,
       hidePane: () => undefined,
       toggleWaiting: () => undefined,
+      answerQuestions: () => undefined,
       nextWaiting: () => undefined,
       previousTerminal: () => undefined,
       findInTerminal: () => undefined,

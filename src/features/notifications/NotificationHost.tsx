@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { useOverlays } from "@/components/ui/overlay-mark";
 import { reportError } from "@/lib/errors";
+import { openItsQuestion } from "@/features/agents/openQuestions";
 import { noteUse } from "@/features/navigation/recentTerminals";
 import { useSettingsStore } from "@/features/settings/settingsStore";
 import { useSourcePreviewStore } from "@/features/source-preview/sourcePreviewStore";
@@ -72,9 +73,10 @@ export function NotificationHost() {
         keep(
           await win.listen<string>("notification-opened", ({ payload }) => {
             // What is being looked for no longer counts, nor what it shows.
-            useUiStore.setState({ finderOpen: false });
+            useUiStore.setState({ finderOpen: false, questions: null });
             useOverlays.setState({ isNavigating: false });
             goToTerminal(payload);
+            void openItsQuestion(payload);
           }),
         );
         const windowActive = await win.isFocused();

@@ -54,6 +54,13 @@ export type ClaudeResume =
 /** Why a session or terminal fits the request, in Claude's words. */
 export type ClaudeMatch = { id: string; why: string | null };
 
+/** What the user wants to have passed on. */
+export type ClaudeTell = {
+  text: string;
+  /** In their own words, and not in those of Claude. */
+  isOwn: boolean;
+};
+
 export type ClaudeSearch =
   | {
       state: "found";
@@ -62,6 +69,8 @@ export type ClaudeSearch =
       reply: string | null;
       /** The reply is what the user wants to know; there is nothing to open. */
       isAnswer: boolean;
+      /** The user wants this passed on to one of the matches. */
+      tell: ClaudeTell | null;
     }
   | { state: "cancelled" }
   | { state: "timedOut" }
@@ -132,6 +141,69 @@ export type ClaudeRecap = {
   told: ClaudeQuote | null;
 };
 
+export type AgentQuestion = {
+  question: string;
+  /** A word or two for it. */
+  header: string;
+  multiSelect: boolean;
+  options: { label: string; description: string }[];
+  /** Claude Code shows options with a preview in another way. */
+  hasPreview: boolean;
+};
+
+export type ClaudeAsks =
+  | {
+      kind: "questions";
+      /** Its own name for this question. */
+      call: string;
+      /** What Claude wrote before it asked. */
+      before: string | null;
+      questions: AgentQuestion[];
+    }
+  /** It may not do something by itself; `tool` only when it is certain what. */
+  | {
+      kind: "permission";
+      tool: string | null;
+      detail: string | null;
+      before: string | null;
+    }
+  /** Something else that only its terminal shows, such as its settings. */
+  | { kind: "dialog" }
+  /** Its turn is over, and what it wrote last asks something. */
+  | { kind: "text"; text: string };
+
+/** What the Claude in a terminal asks the user right now. */
+export type ClaudeLook = {
+  /** The session. */
+  claude: string;
+  /** The program that has it open. */
+  process: string | null;
+  state: ObservedState | null;
+  since: number | null;
+  asks: ClaudeAsks | null;
+  /** Grows with every key and click there. */
+  typed: number;
+  /** Something can be written there from here; not on Windows yet. */
+  canType: boolean;
+};
+
+/** What was seen before something is written, and must still be so. */
+export type ClaudeSeen = {
+  claude: string;
+  process: string;
+  /** Null: any state will do in which Claude takes a new message. */
+  since: number | null;
+};
+
+export type ClaudeKeys =
+  | { key: "text"; text: string }
+  | { key: "digit"; digit: number }
+  | { key: "tab" }
+  | { key: "enter" };
+
+/** What came of a question; one answer for each part of it. */
+export type ClaudeAnswers = { declined: boolean; answers: string[] };
+
 export type ClaudeApi = {
   listSessions: (projectId: string) => Promise<ClaudeSessions>;
   /**
@@ -188,6 +260,35 @@ export type ClaudeApi = {
   ) => Promise<Record<string, ClaudeMentions>>;
   /** Of the session `id` in a terminal. Null when there is no record of it. */
   recap: (sessionId: string, id: string) => Promise<ClaudeRecap | null>;
+  /** Null when no Claude runs in the terminal. */
+  look: (sessionId: string) => Promise<ClaudeLook | null>;
+  /**
+   * Presses keys for the user in a terminal, if all is still as it was `seen`
+   * and they have done nothing there since `typed`. Gives the new number, or
+   * null when nothing was written.
+   */
+  type: (
+    sessionId: string,
+    seen: ClaudeSeen,
+    typed: number,
+    keys: ClaudeKeys,
+  ) => Promise<number | null>;
+  /** Null while the question `call` of the session `claude` is open. */
+  answers: (
+    sessionId: string,
+    claude: string,
+    call: string,
+  ) => Promise<ClaudeAnswers | null>;
+  /**
+   * Lets the user's own Claude explain what the one in a terminal asks, as the
+   * user sees it. The `number` is as for `searchSessions`; the reply is null when
+   * too little is known.
+   */
+  explain: (
+    number: number,
+    asked: ClaudeAsks,
+    language: "tr" | "en",
+  ) => Promise<ClaudeSearch>;
 };
 
 export const tauriClaudeApi: ClaudeApi = {
@@ -234,4 +335,11 @@ export const tauriClaudeApi: ClaudeApi = {
     }),
   recap: (sessionId, id) =>
     invoke<ClaudeRecap | null>("claude_recap", { sessionId, id }),
+  look: (sessionId) => invoke<ClaudeLook | null>("claude_look", { sessionId }),
+  type: (sessionId, seen, typed, keys) =>
+    invoke<number | null>("claude_type", { sessionId, seen, typed, keys }),
+  answers: (sessionId, claude, call) =>
+    invoke<ClaudeAnswers | null>("claude_answers", { sessionId, claude, call }),
+  explain: (number, asked, language) =>
+    invoke<ClaudeSearch>("claude_explain", { number, asked, language }),
 };

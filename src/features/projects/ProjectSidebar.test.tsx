@@ -447,6 +447,54 @@ describe("the agents behind the bell", () => {
   });
 });
 
+describe("what a Claude asks", () => {
+  const runs = (id: string, program: string) => {
+    const store = useTerminalStore.getState();
+    store.ensureSession(id, "shop");
+    store.setForegroundProcessTitle(id, program);
+  };
+  const answer = () => screen.queryByRole("button", { name: "Answer questions" });
+  const opened = () => useUiStore.getState().questions;
+  beforeEach(() => {
+    useUiStore.setState({ sidebarView: "waiting", questions: null });
+    useAttentionStore.setState({ waiting: { a: "blocked", b: "blocked" } });
+  });
+  afterEach(() => useUiStore.setState({ questions: null }));
+
+  it("can be answered from the list, unless it was put off", async () => {
+    runs("a", "Claude Code");
+    runs("b", "Codex");
+    show();
+    await userEvent.click(answer()!);
+    expect(opened()).toEqual({ first: null });
+    await userEvent.click(screen.getByTestId("session-snooze-a"));
+    expect(answer()).toBeNull();
+  });
+
+  it("is no question while another program waits", () => {
+    runs("b", "Codex");
+    show();
+    expect(answer()).toBeNull();
+  });
+
+  it("can be answered from the menu of its terminal", async () => {
+    runs("a", "Claude Code");
+    runs("b", "Codex");
+    show();
+    fireEvent.contextMenu(row("b"));
+    await screen.findByRole("menuitem", { name: "Close…" });
+    expect(
+      screen.queryByRole("menuitem", { name: "Answer the question" }),
+    ).toBeNull();
+    await userEvent.keyboard("{Escape}");
+    fireEvent.contextMenu(row("a"));
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: "Answer the question" }),
+    );
+    expect(opened()).toEqual({ first: "a" });
+  });
+});
+
 describe("dragging a row", () => {
   const drag = (id: string, over: Element | null) => {
     document.elementFromPoint = () => over;

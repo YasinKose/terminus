@@ -24,10 +24,17 @@ import {
 import { useUiStore } from "@/features/ui/uiStore";
 import { currentPane } from "@/features/workspaces/layout";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
-import type { ClaudeRemark } from "@/lib/tauri/claude";
+import type {
+  ClaudeMatch,
+  ClaudeRemark,
+  OpenTerminal,
+} from "@/lib/tauri/claude";
 import { cn } from "@/lib/utils/cn";
 import { dropHeldKey } from "@/lib/utils/dropHeldKey";
+import { isComposing } from "@/lib/utils/isComposing";
+import { detectDesktopPlatform } from "@/platform/detection";
 import { ResultRow, type Result } from "./ResultRow";
+import { TellPanel, type Agent } from "./TellPanel";
 import { describeTerminals, wordsOf } from "./terminals";
 import { useWork, type WorkPlace } from "./work";
 
@@ -35,10 +42,6 @@ import { useWork, type WorkPlace } from "./work";
 const PREVIEW_MS = 80;
 /** What a follow-up such as "and what is left?" can be about. */
 const MAX_REMARKS = 2;
-
-/** WebKit tells only by this code that Enter took a word from an input method. */
-const isComposing = (event: KeyboardEvent) =>
-  event.isComposing || event.keyCode === 229;
 
 /** The ones that are still open, in the same order. */
 function stillOpen<T>(
@@ -56,6 +59,28 @@ function stillOpen<T>(
   });
 }
 
+/**
+ * The Claude in each of these terminals, if it is still the one that was asked
+ * about and something can be written to it.
+ */
+async function claudesIn(
+  matches: ClaudeMatch[],
+  asked: OpenTerminal[],
+): Promise<Record<string, Agent["claude"]>> {
+  const found = matches.map(async ({ id }) => {
+    const before = asked.find((terminal) => terminal.id === id)?.claudeId;
+    if (!before) return [id, null] as const;
+    // It can have been closed since.
+    const look = await getClaudeApi()
+      .look(id)
+      .catch(() => null);
+    const isSame = look?.claude === before && look.canType;
+    const process = isSame ? look.process : null;
+    return [id, process === null ? null : { id: before, process }] as const;
+  });
+  return Object.fromEntries(await Promise.all(found));
+}
+
 const resultsOf = (answer: Answer) =>
   stillOpen(
     answer.state === "found" ? answer.matches : [],
@@ -69,7 +94,16 @@ const resultsAt = (places: WorkPlace[] | null) =>
     ({ evidence, said }) => ({ evidence, said }),
   );
 
-/** Asks Claude which terminal is meant and goes there, or how the work goes. */
+/** On Windows it is not certain yet who gets what is written. */
+const textsKey = () =>
+  detectDesktopPlatform() === "windows"
+    ? "terminalFinder.withoutTelling"
+    : "terminalFinder";
+
+/**
+ * Asks Claude which terminal is meant and goes there, or how the work goes, or
+ * whom the user wants to tell what.
+ */
 export function TerminalFinder() {
   const { t } = useTranslation();
   const open = useUiStore((s) => s.finderOpen);
@@ -97,6 +131,11 @@ export function TerminalFinder() {
     setOpen(false);
   };
 
+  const done = () => {
+    dropHeldKey({ key: "Enter", code: "" });
+    if (useUiStore.getState().finderOpen) close();
+  };
+
   return (
     <Dialog open={open} onOpenChange={(next) => (next ? setOpen(true) : close())}>
       <DialogContent
@@ -111,19 +150,22 @@ export function TerminalFinder() {
         )}
         onEscapeKeyDown={(event) => {
           if (isComposing(event)) event.preventDefault();
+          // It would stop what the agent in the terminal does.
+          else dropHeldKey(event);
         }}
         onMouseDown={(event) => {
           // The keyboard stays in the field.
-          if (!(event.target instanceof HTMLInputElement)) {
-            event.preventDefault();
-          }
+          const isField =
+            event.target instanceof HTMLInputElement ||
+            event.target instanceof HTMLTextAreaElement;
+          if (!isField) event.preventDefault();
         }}
       >
         <DialogHeader className="sr-only">
-          <DialogTitle>{t("terminalFinder.title")}</DialogTitle>
-          <DialogDescription>{t("terminalFinder.description")}</DialogDescription>
+          <DialogTitle>{t(`${textsKey()}.title`)}</DialogTitle>
+          <DialogDescription>{t(`${textsKey()}.description`)}</DialogDescription>
         </DialogHeader>
-        <FinderPanel onChoose={choose} onList={setHasList} />
+        <FinderPanel onChoose={choose} onDone={done} onList={setHasList} />
       </DialogContent>
     </Dialog>
   );
@@ -131,9 +173,11 @@ export function TerminalFinder() {
 
 function FinderPanel({
   onChoose,
+  onDone,
   onList,
 }: {
   onChoose: (terminal: KnownTerminal) => void;
+  onDone: () => void;
   onList: (hasList: boolean) => void;
 }) {
   const { t } = useTranslation();
@@ -148,6 +192,9 @@ function FinderPanel({
   const [remarks, setRemarks] = useState<ClaudeRemark[]>([]);
   /** Stays in sight while the user writes what comes next. */
   const [told, setTold] = useState<string | null>(null);
+  /** Where something is to be passed on. */
+  const [claudes, setClaudes] = useState<Record<string, Agent["claude"]>>({});
+  const [toldTo, setToldTo] = useState<string | null>(null);
   const field = useRef<HTMLInputElement>(null);
   const isPointed = useRef(false);
   const { answer, ask, cancel, reset } = useClaudeQuestion();
@@ -161,19 +208,23 @@ function FinderPanel({
   const fromClaude = isFound ? resultsOf(answer) : [];
   const isClaudes = fromClaude.length > 0;
   const results = isClaudes ? fromClaude : resultsAt(places);
-  const hasList = (isList || !isClaudes) && results.length > 0;
+  const tell = isFound && isClaudes ? answer.tell : null;
+  const hasList =
+    (isList || !isClaudes) && results.length > 0 && tell === null;
   // Without a choice of the user, Enter asks Claude about the work.
   const first = isClaudes ? 0 : -1;
   const active = Math.max(
     first,
     results.findIndex(({ terminal }) => terminal.sessionId === activeId),
   );
-  const shown = hasList ? (results[active]?.terminal.sessionId ?? null) : null;
+  const picked = hasList ? (results[active]?.terminal.sessionId ?? null) : null;
+  const shown = tell ? toldTo : picked;
+  const isBeside = hasList || tell !== null;
 
   useEffect(() => {
-    onList(hasList);
+    onList(isBeside);
     return () => onList(false);
-  }, [hasList, onList]);
+  }, [isBeside, onList]);
 
   // It is still there while it fades out, and must do nothing more then.
   useEffect(() => {
@@ -196,17 +247,25 @@ function FinderPanel({
     const words = wordsOf(request);
     setAsked(listTerminals().length);
     setSent(request);
-    const next = await ask(async (number) =>
-      getClaudeApi().findTerminals(
+    let there: typeof claudes = {};
+    const next = await ask(async (number) => {
+      const terminals = await describeTerminals(words);
+      const found = await getClaudeApi().findTerminals(
         number,
         request,
         remarks,
         words,
-        await describeTerminals(words),
-      ),
-    );
+        terminals,
+      );
+      if (found.state === "found" && found.tell) {
+        // From here on, it goes only to the ones that the user sees.
+        there = await claudesIn(found.matches, terminals);
+      }
+      return found;
+    });
     // Another question may have its answer already.
     if (!next) return;
+    setClaudes(there);
     const found = resultsOf(next);
     const isAnswer = next.state === "found" && next.isAnswer;
     setActiveId(found[0]?.terminal.sessionId ?? null);
@@ -222,6 +281,7 @@ function FinderPanel({
     }
     // The next question takes the place of this one.
     if (isAnswer) field.current?.select();
+    else if (next.state === "found" && next.tell !== null) return;
     else if (found.length === 1) onChoose(found[0]!.terminal);
   };
 
@@ -258,12 +318,12 @@ function FinderPanel({
           role="combobox"
           aria-expanded={hasList}
           aria-controls={listId}
-          aria-activedescendant={shown ? `${listId}-${active}` : undefined}
+          aria-activedescendant={picked ? `${listId}-${active}` : undefined}
           name="terminal-finder"
           autoComplete="off"
           spellCheck={false}
-          aria-label={t("terminalFinder.title")}
-          placeholder={t("terminalFinder.placeholder")}
+          aria-label={t(`${textsKey()}.title`)}
+          placeholder={t(`${textsKey()}.placeholder`)}
           className="h-12 border-0 bg-transparent px-0 text-sm shadow-none hover:border-0 focus-visible:border-0 focus-visible:bg-transparent focus-visible:shadow-none focus-visible:ring-0"
           value={text}
           onChange={(event) => {
@@ -293,65 +353,81 @@ function FinderPanel({
           esc
         </kbd>
       </div>
-      {told ? (
-        <p
-          data-testid="finder-answer"
-          aria-live="polite"
-          className={cn(
-            "max-h-[30dvh] overflow-auto border-t border-border/80 px-4 py-3 text-[13px] leading-5 text-pretty",
-            isFound ? "text-foreground" : "text-muted-foreground",
-          )}
-        >
-          {told}
-        </p>
-      ) : null}
-      {hasList ? (
-        <div
-          id={listId}
-          role="listbox"
-          aria-label={t("terminalFinder.results")}
-          className="max-h-[min(22rem,40dvh)] overflow-auto border-t border-border/80 p-2"
-          onMouseLeave={() => {
-            // It was only in the way; Enter asks Claude again.
-            if (!isClaudes && isPointed.current) setActiveId(null);
-          }}
-        >
-          {results.map((result, index) => (
-            <ResultRow
-              key={result.terminal.sessionId}
-              id={`${listId}-${index}`}
-              result={result}
-              selected={index === active}
-              tellsState={!isClaudes || (isFound && answer.isAnswer)}
-              onPoint={(event) => point(event, result.terminal.sessionId)}
-              onChoose={() => onChoose(result.terminal)}
-            />
-          ))}
-        </div>
-      ) : null}
-      <div className="flex min-h-9 items-center justify-between gap-3 border-t border-border/80 bg-chrome px-4 py-2 text-[11px] leading-4 text-muted-foreground">
-        <span aria-live="polite" className="min-w-0 text-pretty">
-          {answer.state === "none" && work && places ? (
-            t(
-              text.trim() === sent
-                ? "terminalFinder.work.sent"
-                : results.length > 0
-                  ? "terminalFinder.work.found"
-                  : "terminalFinder.work.nowhere",
-              { work },
-            )
-          ) : (
-            <Status answer={answer} asked={asked} found={fromClaude.length} />
-          )}
-        </span>
-        <span className="flex shrink-0 items-center gap-2 text-[10px]">
-          {hasList ? <span>{t("commandPalette.navigate")}</span> : null}
-          <span className="flex items-center gap-1">
-            <ArrowElbowDownLeftIcon aria-hidden className="size-3" />
-            {t(shown ? "terminalFinder.open" : "terminalFinder.ask")}
-          </span>
-        </span>
-      </div>
+      {tell === null ? (
+        <>
+          {told ? (
+            <p
+              data-testid="finder-answer"
+              aria-live="polite"
+              className={cn(
+                "max-h-[30dvh] overflow-auto border-t border-border/80 px-4 py-3 text-[13px] leading-5 text-pretty",
+                isFound ? "text-foreground" : "text-muted-foreground",
+              )}
+            >
+              {told}
+            </p>
+          ) : null}
+          {hasList ? (
+            <div
+              id={listId}
+              role="listbox"
+              aria-label={t("terminalFinder.results")}
+              className="max-h-[min(22rem,40dvh)] overflow-auto border-t border-border/80 p-2"
+              onMouseLeave={() => {
+                // It was only in the way; Enter asks Claude again.
+                if (!isClaudes && isPointed.current) setActiveId(null);
+              }}
+            >
+              {results.map((result, index) => (
+                <ResultRow
+                  key={result.terminal.sessionId}
+                  id={`${listId}-${index}`}
+                  result={result}
+                  selected={index === active}
+                  tellsState={!isClaudes || (isFound && answer.isAnswer)}
+                  onPoint={(event) => point(event, result.terminal.sessionId)}
+                  onChoose={() => onChoose(result.terminal)}
+                />
+              ))}
+            </div>
+          ) : null}
+          <div className="flex min-h-9 items-center justify-between gap-3 border-t border-border/80 bg-chrome px-4 py-2 text-[11px] leading-4 text-muted-foreground">
+            <span aria-live="polite" className="min-w-0 text-pretty">
+              {answer.state === "none" && work && places ? (
+                t(
+                  text.trim() === sent
+                    ? "terminalFinder.work.sent"
+                    : results.length > 0
+                      ? "terminalFinder.work.found"
+                      : "terminalFinder.work.nowhere",
+                  { work },
+                )
+              ) : (
+                <Status answer={answer} asked={asked} found={fromClaude.length} />
+              )}
+            </span>
+            <span className="flex shrink-0 items-center gap-2 text-[10px]">
+              {hasList ? <span>{t("commandPalette.navigate")}</span> : null}
+              <span className="flex items-center gap-1">
+                <ArrowElbowDownLeftIcon aria-hidden className="size-3" />
+                {t(picked ? "terminalFinder.open" : "terminalFinder.ask")}
+              </span>
+            </span>
+          </div>
+        </>
+      ) : (
+        <TellPanel
+          agents={fromClaude.map(({ terminal, why }) => ({
+            terminal,
+            why: why ?? null,
+            claude: claudes[terminal.sessionId] ?? null,
+          }))}
+          message={tell}
+          onPick={setToldTo}
+          onDone={onDone}
+          onOpen={onChoose}
+        />
+      )}
     </>
   );
 }

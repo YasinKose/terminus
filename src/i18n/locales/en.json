@@ -289,6 +289,7 @@
     "hidePane": "Hide terminal",
     "nextWaiting": "Go to the next waiting terminal",
     "toggleWaiting": "My agents",
+    "answerQuestions": "Answer the questions of agents",
     "switchTerminal": "Switch terminal (hold the keys)",
     "previousTerminal": "Go back to the previous terminal",
     "findInTerminals": "Search in all terminals",
@@ -698,7 +699,8 @@
     "notifications": "Could not start notifications",
     "openTerminal": "Could not open the terminal",
     "changeLayout": "Could not change the layout",
-    "openFile": "Could not open the file"
+    "openFile": "Could not open the file",
+    "passToAgent": "Could not write to the agent"
   },
   "updates": {
     "titlebar": "Update {{version}}",
@@ -776,7 +778,8 @@
       "title": "My agents",
       "empty": "Nothing is waiting for you.",
       "noAgents": "No agent is running. Claude Code, Codex and OpenCode show up here once you start them.",
-      "onlyThis": "Only this terminal is waiting for you."
+      "onlyThis": "Only this terminal is waiting for you.",
+      "answer": "Answer questions"
     },
     "groups": {
       "waiting": "Waiting for you",
@@ -812,6 +815,7 @@
       "notStarted": "Not started yet"
     },
     "menu": {
+      "answer": "Answer the question",
       "show": "Show",
       "hide": "Hide",
       "snooze": "Put off for 30 minutes",
@@ -925,9 +929,14 @@
     }
   },
   "terminalFinder": {
-    "title": "Find a terminal or ask",
-    "description": "Write which terminal you want; Claude finds it and Terminus goes there. When you ask how some work goes, the answer appears here.",
-    "placeholder": "Look for a terminal or ask. For example: how is ABC-123 going?",
+    "title": "Find a terminal, ask, or tell an agent",
+    "description": "Write which terminal you want; Claude finds it and Terminus goes there. When you ask how some work goes, the answer appears here. When you write what an agent should be told, it is passed on once you agree.",
+    "placeholder": "For example: how is ABC-123 going? or: tell the refund agent to write the tests too",
+    "withoutTelling": {
+      "title": "Find a terminal or ask",
+      "description": "Write which terminal you want; Claude finds it and Terminus goes there. When you ask how some work goes, the answer appears here.",
+      "placeholder": "Look for a terminal or ask. For example: how is ABC-123 going?"
+    },
     "note": "Sent with your own account when you press Enter: names, folders, programs and state of the terminals, what a program asks you, pieces of what you and Claude wrote, and in how many messages and lines your words occur. The terminal output itself is not sent.",
     "asking_one": "Claude looks through {{count}} terminal…",
     "asking_other": "Claude looks through {{count}} terminals…",
@@ -949,10 +958,67 @@
       "found": "“{{work}}” was found in records on this computer; nothing was sent. Enter lets Claude sum it up.",
       "nowhere": "No open terminal mentions “{{work}}”. Enter asks Claude.",
       "sent": "You already tried to ask Claude this. Without a choice, Enter tries again."
+    },
+    "tell": {
+      "to": "To this agent",
+      "whom": "To which agent?",
+      "text": "This is passed on (you can change it)",
+      "notOwn": "This is passed on in Claude's words (you can change it)",
+      "send": "Pass on",
+      "pick": "It can be more than one agent; pick one.",
+      "working": "It is working; it reads this when its current step is done.",
+      "note": "Enter sends only this text, to this agent."
     }
   },
   "switcher": {
     "title": "Terminals",
     "notStartedDescription": "It opens and its shell starts when you let the keys go."
+  },
+  "agents": {
+    "title": "Questions of agents",
+    "description": "What your Claude sessions ask you, one after the other, and where you answer it. An answer goes only when you press Enter.",
+    "nobody": "No new question is waiting. Ones that you have put off, or seen in their terminal, are not shown here.",
+    "gone": "This question is no longer open; nothing was written from here.",
+    "onlyThere": "This can only be answered in the terminal.",
+    "position": "{{at}} of {{total}} questions",
+    "waits": {
+      "now": "asked just now",
+      "minute_one": "has waited for {{count}} minute",
+      "minute_other": "has waited for {{count}} minutes",
+      "hour_one": "has waited for {{count}} hour",
+      "hour_other": "has waited for {{count}} hours",
+      "day_one": "has waited for {{count}} day",
+      "day_other": "has waited for {{count}} days"
+    },
+    "own": "Your own answer",
+    "ownPlaceholder": "Write your own answer…",
+    "told": "What Claude wrote last",
+    "left": "What you wrote",
+    "dialog": "Claude has opened a settings or selection window in its terminal. What it holds can only be seen there.",
+    "wantsTool": "Claude asks for permission: {{tool}}",
+    "wantsPermission": "Claude asks for permission to do something.",
+    "explain": "Explain",
+    "explainHint": "What Claude asks (its question with the choices, or the command or file that it wants permission for) and what it wrote before that are sent to Claude with your own account, which explains them in plain words.",
+    "explaining": "Claude is writing its explanation…",
+    "explained": "Claude's explanation",
+    "notExplained": "Too little is known to explain this.",
+    "later": "Not now",
+    "back": "Back",
+    "answer": "Answer",
+    "nextPart": "Continue",
+    "next": "Next question",
+    "notPassed": "Not passed on: {{name}}",
+    "lookThere": "Look at the terminal: {{name}}",
+    "passed": {
+      "done": "Passed on: {{name}}",
+      "changed": "Something changed in that terminal; nothing was written.",
+      "unfinished": "You have begun to write something in that terminal; nothing was added to it.",
+      "waiting": "This agent asks you something; answer that first.",
+      "unseen": "What is needed cannot be seen on the screen of that terminal; nothing was written. Make the pane larger if it is short, or go on in the terminal.",
+      "command": "Claude Code would take this for a command; nothing was written. Begin with another word, or type the command in its terminal.",
+      "half": "Writing began in the terminal, but it was not seen to go through. Look there and finish it.",
+      "different": "The answer that Claude has written down is not the one you gave. Look at the terminal.",
+      "notPossible": "Nothing can be written to this terminal from here."
+    }
   }
 }

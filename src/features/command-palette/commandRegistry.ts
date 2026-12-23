@@ -27,6 +27,7 @@ export type CommandContext = {
   closePane: () => void;
   hidePane: () => void | Promise<void>;
   toggleWaiting: () => void;
+  answerQuestions: () => void;
   nextWaiting: () => void | Promise<void>;
   previousTerminal: () => void | Promise<void>;
   findInTerminal: () => void;
@@ -195,6 +196,12 @@ export function buildCommands(
       label: t("commands.toggleWaiting"),
       keywords: ["bell", "attention", "notifications", "agents", "waiting"],
       run: () => ctx.toggleWaiting(),
+    },
+    {
+      id: "answerQuestions",
+      label: t("commands.answerQuestions"),
+      keywords: ["claude", "agents", "waiting", "reply"],
+      run: () => ctx.answerQuestions(),
     },
     {
       id: "previousTerminal",

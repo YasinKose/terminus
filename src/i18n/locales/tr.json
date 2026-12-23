@@ -289,6 +289,7 @@
     "hidePane": "Oturumu gizle",
     "nextWaiting": "Sonraki bekleyen oturuma git",
     "toggleWaiting": "Ajanlarım",
+    "answerQuestions": "Ajanların sorularını yanıtla",
     "switchTerminal": "Terminaller arasında geç (basılı tutun)",
     "previousTerminal": "Önceki terminale dön",
     "findInTerminals": "Tüm terminallerde ara",
@@ -698,7 +699,8 @@
     "notifications": "Bildirimler başlatılamadı",
     "openTerminal": "Terminal açılamadı",
     "changeLayout": "Yerleşim değiştirilemedi",
-    "openFile": "Dosya açılamadı"
+    "openFile": "Dosya açılamadı",
+    "passToAgent": "Ajana yazılamadı"
   },
   "updates": {
     "titlebar": "{{version}} sürümüne güncelle",
@@ -775,7 +777,8 @@
       "title": "Ajanlarım",
       "empty": "Sizi bekleyen yok.",
       "noAgents": "Şu an çalışan ajan yok. Claude Code, Codex veya OpenCode açtığınızda burada görünür.",
-      "onlyThis": "Yalnızca bu terminal sizi bekliyor."
+      "onlyThis": "Yalnızca bu terminal sizi bekliyor.",
+      "answer": "Soruları yanıtla"
     },
     "groups": {
       "waiting": "Sizi bekliyor",
@@ -810,6 +813,7 @@
       "notStarted": "Henüz başlamadı"
     },
     "menu": {
+      "answer": "Soruyu yanıtla",
       "show": "Göster",
       "hide": "Gizle",
       "snooze": "30 dakika ertele",
@@ -923,9 +927,14 @@
     }
   },
   "terminalFinder": {
-    "title": "Terminal bul veya sor",
-    "description": "Hangi terminali istediğinizi yazın, Claude bulur ve o terminale geçilir. Bir işin durumunu sorarsanız cevabı burada görünür.",
-    "placeholder": "Terminal arayın veya sorun. Örneğin: ABC-123 ne durumda?",
+    "title": "Terminal bul, sor veya ajana ilet",
+    "description": "Hangi terminali istediğinizi yazın, Claude bulur ve o terminale geçilir. Bir işin durumunu sorarsanız cevabı burada görünür. Bir ajana söylenecek bir şey yazarsanız, siz onaylayınca o ajana iletilir.",
+    "placeholder": "Örneğin: ABC-123 ne durumda? ya da: iade ajanına testleri de yazmasını söyle",
+    "withoutTelling": {
+      "title": "Terminal bul veya sor",
+      "description": "Hangi terminali istediğinizi yazın, Claude bulur ve o terminale geçilir. Bir işin durumunu sorarsanız cevabı burada görünür.",
+      "placeholder": "Terminal arayın veya sorun. Örneğin: ABC-123 ne durumda?"
+    },
     "note": "Enter'a basınca kendi hesabınızla gönderilenler: terminallerin adı, klasörü, programı ve durumu, bir programın size sorduğu soru, sizin ve Claude'un yazdıklarından parçalar ve kelimelerinizin kaç mesajda ve satırda geçtiği. Terminal çıktısının kendisi gönderilmez.",
     "asking_one": "Claude {{count}} terminale bakıyor…",
     "asking_other": "Claude {{count}} terminale bakıyor…",
@@ -947,10 +956,67 @@
       "found": "“{{work}}” bu bilgisayardaki kayıtlarda bulundu, hiçbir şey gönderilmedi. Enter'a basarsanız Claude özetler.",
       "nowhere": "“{{work}}” açık terminallerin hiçbirinde geçmiyor. Enter'a basarsanız Claude'a sorulur.",
       "sent": "Bunu Claude'a sormayı denediniz. Seçim yapmadan Enter'a basarsanız yeniden denenir."
+    },
+    "tell": {
+      "to": "Bu ajana",
+      "whom": "Hangi ajana?",
+      "text": "Bu söz iletilecek (düzeltebilirsiniz)",
+      "notOwn": "Claude'un sözleriyle bu iletilecek (düzeltebilirsiniz)",
+      "send": "İlet",
+      "pick": "Birden fazla ajan olabilir; birini seçin.",
+      "working": "Şu an çalışıyor; elindeki adım bitince okur.",
+      "note": "Enter'a basınca yalnızca bu söz, bu ajana gider."
     }
   },
   "switcher": {
     "title": "Terminaller",
     "notStartedDescription": "Tuşları bırakınca açılır ve kabuğu başlar."
+  },
+  "agents": {
+    "title": "Ajanların soruları",
+    "description": "Claude oturumlarının size sorduklarını burada sırayla görür ve yanıtlarsınız. Yanıt yalnızca siz Enter'a basınca gider.",
+    "nobody": "Bekleyen yeni bir soru yok. Ertelediğiniz ve terminalinde gördüğünüz sorular burada çıkmaz.",
+    "gone": "Bu soru artık açık değil; buradan hiçbir şey yazılmadı.",
+    "onlyThere": "Bunun yanıtı yalnızca terminalde verilebilir.",
+    "position": "{{total}} sorudan {{at}}.",
+    "waits": {
+      "now": "az önce sordu",
+      "minute_one": "{{count}} dakikadır bekliyor",
+      "minute_other": "{{count}} dakikadır bekliyor",
+      "hour_one": "{{count}} saattir bekliyor",
+      "hour_other": "{{count}} saattir bekliyor",
+      "day_one": "{{count}} gündür bekliyor",
+      "day_other": "{{count}} gündür bekliyor"
+    },
+    "own": "Kendi yanıtınız",
+    "ownPlaceholder": "Kendi yanıtınızı yazın…",
+    "told": "Claude'un son yazdığı",
+    "left": "Yazdığınız",
+    "dialog": "Claude, terminalinde bir ayar veya seçim penceresi açtı. İçeriği yalnızca orada görünür.",
+    "wantsTool": "Claude bunun için izin istiyor: {{tool}}",
+    "wantsPermission": "Claude bir şey yapmak için izin istiyor.",
+    "explain": "Açıkla",
+    "explainHint": "Claude'un sorduğu (soru ve seçenekleri ya da izin istediği komut veya dosya) ve ondan önce yazdığı, kendi hesabınızla Claude'a gönderilir; size sade bir dille anlatır.",
+    "explaining": "Claude açıklamasını yazıyor…",
+    "explained": "Claude'un açıklaması",
+    "notExplained": "Bunu açıklayacak kadar bilgi yok.",
+    "later": "Şimdilik geç",
+    "back": "Geri",
+    "answer": "Yanıtla",
+    "nextPart": "Devam",
+    "next": "Sıradaki soru",
+    "notPassed": "İletilemedi: {{name}}",
+    "lookThere": "Terminale bakın: {{name}}",
+    "passed": {
+      "done": "İletildi: {{name}}",
+      "changed": "O terminalde bir şey değişti; hiçbir şey yazılmadı.",
+      "unfinished": "O terminalde yarım bir yazınız var; üstüne eklenmesin diye hiçbir şey yazılmadı.",
+      "waiting": "Bu ajan size bir soru soruyor; önce onu yanıtlayın.",
+      "unseen": "Gereken yer o terminalin ekranında görünmüyor; hiçbir şey yazılmadı. Bölme kısaysa büyütün ya da terminalinde devam edin.",
+      "command": "Claude Code bunu komut sayar; hiçbir şey yazılmadı. Başına bir sözcük ekleyin ya da komutu terminalinde yazın.",
+      "half": "Terminale yazılmaya başlandı ama sonuna kadar gittiği görülmedi. Terminalde bakıp bitirin.",
+      "different": "Claude'un kaydındaki yanıt sizin seçtiğinizden farklı. Terminale bakın.",
+      "notPossible": "Bu terminale buradan yazılamıyor."
+    }
   }
 }

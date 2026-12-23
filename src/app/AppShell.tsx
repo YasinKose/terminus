@@ -15,6 +15,7 @@ import { TerminalSwitcher } from "@/features/navigation/TerminalSwitcher";
 import { findTerminal } from "@/features/notifications/findTerminal";
 import { openProjectFolder } from "@/features/projects/openProjectFolder";
 import { useProjectStore } from "@/features/projects/projectStore";
+import { AgentQuestions } from "@/features/agents/AgentQuestions";
 import { SettingsSheet } from "@/features/settings/SettingsSheet";
 import { ShortcutHost } from "@/features/settings/ShortcutHost";
 import { useSettingsStore } from "@/features/settings/settingsStore";
@@ -440,6 +441,7 @@ export function AppShell({
           onOpenChange={setTerminalsSearchOpen}
         />
         <TerminalFinder />
+        <AgentQuestions />
         <MoveSessionDialog projects={projects} workspaces={workspaces} />
         <PasteQuestion />
         <ShortcutHost context={commandContext} />

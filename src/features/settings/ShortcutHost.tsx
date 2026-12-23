@@ -54,6 +54,9 @@ function runCommand(id: ShortcutCommandId, ctx: CommandContext): void {
     case "toggleWaiting":
       ctx.toggleWaiting();
       break;
+    case "answerQuestions":
+      ctx.answerQuestions();
+      break;
     case "nextWaiting":
       void ctx.nextWaiting();
       break;

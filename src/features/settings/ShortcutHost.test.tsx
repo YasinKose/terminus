@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useMemo, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { CommandContext } from "@/features/command-palette/commandRegistry";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { ShortcutHost } from "./ShortcutHost";
 import { DEFAULT_SHORTCUTS } from "./shortcutModel";
 import { useSettingsStore } from "./settingsStore";
@@ -116,6 +117,31 @@ describe("ShortcutHost", () => {
     expect(screen.getByRole("status", { name: "Last command" })).toHaveTextContent(
       "vertical",
     );
+  });
+
+  it("does nothing behind an open dialog, and keeps the key from the system", () => {
+    render(<ShortcutHarness />);
+    const press = () =>
+      fireEvent.keyDown(screen.getByRole("textbox", { name: "Terminal input" }), {
+        key: "d",
+        metaKey: true,
+      });
+    const dialog = render(
+      <Dialog open>
+        <DialogContent>
+          <DialogTitle>Close?</DialogTitle>
+        </DialogContent>
+      </Dialog>,
+    );
+    const command = () =>
+      screen.getByRole("status", { name: "Last command", hidden: true });
+    expect(
+      fireEvent.keyDown(document.body, { key: "d", metaKey: true }),
+    ).toBe(false);
+    expect(command()).toHaveTextContent("none");
+    dialog.unmount();
+    press();
+    expect(command()).toHaveTextContent("horizontal");
   });
 
   it("leaves Control+D to the shell as end of input", () => {

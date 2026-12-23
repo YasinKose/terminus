@@ -1,9 +1,11 @@
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { OverlayMark } from "@/components/ui/overlay-mark";
 import { useProjectStore } from "@/features/projects/projectStore";
 import { useSettingsStore } from "@/features/settings/settingsStore";
 import { useSourcePreviewStore } from "@/features/source-preview/sourcePreviewStore";
 import { useUiStore } from "@/features/ui/uiStore";
+import { changeLayout } from "@/features/workspaces/layout";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import {
   forgetTerminal,
@@ -249,6 +251,17 @@ describe("seeing a pane", () => {
     expect(waiting()).toEqual({});
   });
 
+  it("does not happen behind a dialog", () => {
+    render(<NotificationHost />);
+    const dialog = render(<OverlayMark />);
+    act(() => signalAttention("a", "finished"));
+    act(() => vi.advanceTimersByTime(SEEN_AFTER_MS * 2));
+    expect(waiting()).toEqual({ a: "finished" });
+    dialog.unmount();
+    act(() => vi.advanceTimersByTime(SEEN_AFTER_MS));
+    expect(waiting()).toEqual({});
+  });
+
   it("leaves visible but unselected panes marked", () => {
     render(<NotificationHost />);
     act(() => signalAttention("b", "finished"));
@@ -304,6 +317,43 @@ describe("openTerminal", () => {
     useProjectStore.setState({ selectWorkspace });
     await openTerminal("gone");
     expect(selectWorkspace).not.toHaveBeenCalled();
+  });
+
+  it("follows a terminal that is being moved", async () => {
+    const selectWorkspace = vi.fn(async () => undefined);
+    const saveWorkspace = vi.fn(async (record: unknown) => record as never);
+    useProjectStore.setState({ selectWorkspace });
+    useWorkspaceStore.setState({ saveWorkspace });
+    const move = () =>
+      useWorkspaceStore.setState((state) => ({
+        workspaces: state.workspaces.map((workspace) => ({
+          ...workspace,
+          rootJson: JSON.stringify(leaf(workspace.id === "w1" ? "a" : "b")),
+        })),
+      }));
+    void changeLayout(async () => move());
+    await openTerminal("b");
+    expect(selectWorkspace).toHaveBeenCalledExactlyOnceWith("p1", "w2");
+    expect(saveWorkspace).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "w2", activePaneId: "b" }),
+    );
+  });
+
+  it("looks again when it was moved while its workspace opened", async () => {
+    const saveWorkspace = vi.fn(async (record: unknown) => record as never);
+    useWorkspaceStore.setState({ saveWorkspace });
+    const selectWorkspace = vi.fn(async () => {
+      useWorkspaceStore.setState((state) => ({
+        workspaces: state.workspaces.map((workspace) => ({
+          ...workspace,
+          rootJson: JSON.stringify(leaf(workspace.id === "w1" ? "a" : "b")),
+        })),
+      }));
+    });
+    useProjectStore.setState({ selectWorkspace });
+    await openTerminal("b");
+    expect(selectWorkspace).toHaveBeenLastCalledWith("p1", "w2");
+    expect(saveWorkspace).toHaveBeenCalledOnce();
   });
 
   it("does not select a pane that is closed while its workspace opens", async () => {

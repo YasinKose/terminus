@@ -8,6 +8,8 @@ import { reportError } from "@/lib/errors";
 import { dropSession } from "./sessionActions";
 
 const START_DISTANCE = 5;
+/** After any of these, a click belongs to another press. */
+const ENDS = ["pointerup", "pointercancel", "blur"] as const;
 
 /** Drags a row of the list; a press without movement stays a click. */
 export function useSessionDrag(
@@ -69,7 +71,12 @@ export function useSessionDrag(
         event.stopPropagation();
         stop();
         // The button is still down, and letting go would open the terminal.
-        window.addEventListener("pointerup", swallowClick, { once: true });
+        const letGo = (end: Event) => {
+          if (end instanceof PointerEvent && end.pointerId !== pointerId) return;
+          for (const type of ENDS) window.removeEventListener(type, letGo);
+          if (end.type === "pointerup") swallowClick();
+        };
+        for (const type of ENDS) window.addEventListener(type, letGo);
       };
       const stop = () => {
         window.removeEventListener("pointermove", move);

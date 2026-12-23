@@ -215,6 +215,12 @@ function TerminalLeafView({
             markPaneSeen(leaf.id);
             onActivate?.(leaf.id);
           }}
+          onFocus={(event) => {
+            // The keyboard gets here too, and shortcuts act on this pane then.
+            if (!focused && event.target.closest(".xterm")) {
+              onActivate?.(leaf.id);
+            }
+          }}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
           onPointerCancel={onPointerCancel}

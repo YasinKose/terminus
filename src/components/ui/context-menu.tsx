@@ -3,6 +3,7 @@ import { CheckIcon, ChevronRightIcon, CircleIcon } from "lucide-react"
 import { ContextMenu as ContextMenuPrimitive } from "radix-ui"
 
 import { cn } from "@/lib/utils/cn"
+import { OverlayMark } from "@/components/ui/overlay-mark"
 
 function ContextMenu({
   ...props
@@ -93,6 +94,7 @@ function ContextMenuSubContent({
 
 function ContextMenuContent({
   className,
+  children,
   ...props
 }: React.ComponentProps<typeof ContextMenuPrimitive.Content>) {
   return (
@@ -104,7 +106,10 @@ function ContextMenuContent({
           className
         )}
         {...props}
-      />
+      >
+        <OverlayMark />
+        {children}
+      </ContextMenuPrimitive.Content>
     </ContextMenuPrimitive.Portal>
   )
 }

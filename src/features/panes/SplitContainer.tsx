@@ -124,22 +124,13 @@ export function SplitContainerView({
     setDragging(true);
   };
 
-  const handlePointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (!dragRef.current) return;
+  const handlePointerMove = (event: React.PointerEvent) => {
+    if (dragRef.current?.pointerId !== event.pointerId) return;
     applyDrag(event.clientX, event.clientY);
   };
 
-  const handlePointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (!dragRef.current) return;
-    const target = event.currentTarget;
-    if (typeof target.releasePointerCapture === "function") {
-      try {
-        target.releasePointerCapture(event.pointerId);
-      } catch {
-        void 0;
-      }
-    }
-    commitDrag();
+  const handlePointerUp = (event: React.PointerEvent) => {
+    if (dragRef.current?.pointerId === event.pointerId) commitDrag();
   };
 
   const isRow = node.direction === "row";
@@ -155,6 +146,10 @@ export function SplitContainerView({
           ? "flex h-full min-h-0 w-full min-w-0 flex-row"
           : "flex h-full min-h-0 w-full min-w-0 flex-col"
       }
+      // Here, since the divider that was pressed keeps the pointer.
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerUp}
     >
       {node.children.map((child, index) => {
         const hiddenByFocus =
@@ -192,9 +187,6 @@ export function SplitContainerView({
           data-testid={`pane-drag-overlay-${node.id}`}
           className="fixed inset-0 z-50"
           style={{ cursor: isRow ? "col-resize" : "row-resize" }}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
-          onPointerCancel={handlePointerUp}
         />
       ) : null}
     </div>

@@ -285,13 +285,21 @@ export function requestCloseSession(sessionId: string): void {
   });
 }
 
-/** The most urgent waiting terminal the user is not looking at. */
+/** Where "next waiting" has been in this round, as questions stay open. */
+let visited: string[] = [];
+
+/** The most urgent waiting terminal the user has not been to in this round. */
 export function nextWaitingSession(): string | null {
   const watched = getWatchedPane();
-  return (
-    listWaiting(
-      useWorkspaceStore.getState().workspaces,
-      useAttentionStore.getState().waiting,
-    ).find(({ leaf }) => leaf.id !== watched)?.leaf.id ?? null
-  );
+  const waiting = listWaiting(
+    useWorkspaceStore.getState().workspaces,
+    useAttentionStore.getState().waiting,
+  ).map(({ leaf }) => leaf.id);
+  const elsewhere = waiting.filter((id) => id !== watched);
+  visited = waiting.filter((id) => id === watched || visited.includes(id));
+  const next = elsewhere.find((id) => !visited.includes(id));
+  if (!next) visited = [];
+  const target = next ?? elsewhere[0] ?? null;
+  if (target) visited.push(target);
+  return target;
 }

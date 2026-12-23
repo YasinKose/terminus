@@ -2,6 +2,7 @@ import * as React from "react"
 import { AlertDialog as AlertDialogPrimitive } from "radix-ui"
 
 import { cn } from "@/lib/utils/cn"
+import { OverlayMark } from "@/components/ui/overlay-mark"
 import { Button } from "@/components/ui/button"
 
 function AlertDialog({
@@ -45,6 +46,7 @@ function AlertDialogOverlay({
 function AlertDialogContent({
   className,
   size = "default",
+  children,
   ...props
 }: React.ComponentProps<typeof AlertDialogPrimitive.Content> & {
   size?: "default" | "sm"
@@ -60,7 +62,10 @@ function AlertDialogContent({
           className
         )}
         {...props}
-      />
+      >
+        <OverlayMark />
+        {children}
+      </AlertDialogPrimitive.Content>
     </AlertDialogPortal>
   )
 }

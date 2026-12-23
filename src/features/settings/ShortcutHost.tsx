@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { useOverlays } from "@/components/ui/overlay-mark";
 import type { CommandContext } from "@/features/command-palette/commandRegistry";
 import {
   chordFromKeyboardEvent,
@@ -112,6 +113,8 @@ export function ShortcutHost({ context }: { context: CommandContext }) {
       if (!id) return;
       e.preventDefault();
       e.stopPropagation();
+      // What it would act on is behind a dialog or a menu.
+      if (useOverlays.getState().open > 0) return;
       runCommand(id, context);
     };
 

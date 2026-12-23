@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   resetAttentionForTests,
@@ -120,6 +120,17 @@ const showArea = () => {
   return render(<Area />);
 };
 
+it("has no selected terminal in a workspace that is not on screen", () => {
+  useWorkspaceStore.setState((state) => ({
+    workspaces: state.workspaces.map((item) => ({ ...item, initialized: true })),
+  }));
+  showArea();
+  const selected = (id: string) =>
+    screen.getByTestId(`pane-leaf-${id}`).dataset.activePane;
+  expect(selected("a")).toBe("true");
+  expect(selected("c")).toBe("false");
+});
+
 describe("hiding and showing", () => {
   it("selects the first terminal still on screen", async () => {
     useUiStore.setState({ focusedPanes: { w1: "a" } });
@@ -237,15 +248,44 @@ it("renames a terminal wherever it is", async () => {
   expect(root("w2")).toMatchObject({ titleOverride: "Logs" });
 });
 
-it("finds who needs the user most, but not the terminal in front", async () => {
-  useAttentionStore.setState({
-    windowActive: true,
-    waiting: { b: "finished", c: "failed", a: "blocked" },
+describe("going to the next waiting terminal", () => {
+  const look = (id: string) =>
+    useWorkspaceStore.setState((state) => ({
+      workspaces: state.workspaces.map((item) =>
+        item.id === "w1" ? { ...item, activePaneId: id } : item,
+      ),
+    }));
+
+  it("finds who needs the user most, but not the terminal in front", () => {
+    useAttentionStore.setState({
+      windowActive: true,
+      waiting: { b: "finished", c: "failed", a: "blocked" },
+    });
+    expect(nextWaitingSession()).toBe("c");
+    useAttentionStore.setState({ waiting: {} });
+    expect(nextWaitingSession()).toBeNull();
+    useAttentionStore.setState({ windowActive: false, waiting: { a: "blocked" } });
+    expect(nextWaitingSession()).toBe("a");
   });
-  expect(nextWaitingSession()).toBe("c");
-  useAttentionStore.setState({ windowActive: false });
-  expect(nextWaitingSession()).toBe("a");
-  useAttentionStore.setState({ waiting: {} });
-  expect(nextWaitingSession()).toBeNull();
-  await waitFor(() => undefined);
+
+  it("comes to every open question, not back and forth", () => {
+    useWorkspaceStore.setState((state) => ({
+      workspaces: state.workspaces.map((item) =>
+        item.id === "w1"
+          ? { ...item, rootJson: JSON.stringify(row("a", "b", "d")) }
+          : item,
+      ),
+    }));
+    useAttentionStore.setState({
+      windowActive: true,
+      waiting: { a: "blocked", b: "blocked", d: "blocked" },
+    });
+    const visits = ["a"];
+    for (let step = 0; step < 5; step += 1) {
+      const next = nextWaitingSession()!;
+      visits.push(next);
+      look(next);
+    }
+    expect(visits).toEqual(["a", "b", "d", "a", "b", "d"]);
+  });
 });

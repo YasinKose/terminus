@@ -1,5 +1,5 @@
 import { usePaneDragStore } from "./paneDragStore";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProfileRecord } from "@/lib/tauri/contracts";
@@ -261,6 +261,63 @@ describe("PaneTree", () => {
     expect(next.sizes[0]! + next.sizes[1]!).toBeCloseTo(100, 5);
     expect(next.sizes[0]).toBeCloseTo(30, 0);
     expect(next.sizes[1]).toBeCloseTo(70, 0);
+  });
+
+  it("resizes while the pressed divider keeps the pointer", () => {
+    const root = split(
+      "s-held",
+      "row",
+      [createTerminalLeaf("t-a"), createTerminalLeaf("t-b")],
+      [50, 50],
+    );
+    const onTreeChange = vi.fn();
+    render(
+      <PaneTree
+        root={root}
+        projectId="p1"
+        workspaceId="ws-1"
+        onTreeChange={applyTo(root, onTreeChange)}
+      />,
+    );
+    Object.defineProperty(
+      screen.getByTestId("pane-split-s-held"),
+      "getBoundingClientRect",
+      { value: () => ({ left: 0, top: 0, width: 400, height: 200 }) },
+    );
+    const divider = screen.getByTestId("pane-divider-s-held-0");
+    fireEvent.pointerDown(divider, { clientX: 200, pointerId: 1, button: 0 });
+    fireEvent.pointerMove(divider, { clientX: 40, pointerId: 2 });
+    fireEvent.pointerMove(divider, { clientX: 120, pointerId: 1 });
+    fireEvent.pointerUp(divider, { clientX: 120, pointerId: 1 });
+    expect(onTreeChange).toHaveBeenCalledOnce();
+    const next = onTreeChange.mock.calls[0]![0] as SplitContainer;
+    expect(next.sizes[0]).toBeCloseTo(30, 0);
+    expect(screen.queryByTestId("pane-drag-overlay-s-held")).toBeNull();
+  });
+
+  it("selects the pane whose terminal gets the keyboard", () => {
+    const onActivatePane = vi.fn();
+    render(
+      <PaneTree
+        root={split("s-keys", "row", [
+          createTerminalLeaf("t-a"),
+          createTerminalLeaf("t-b"),
+        ])}
+        projectId="p1"
+        workspaceId="ws-1"
+        activePaneId="t-a"
+        onTreeChange={vi.fn()}
+        onActivatePane={onActivatePane}
+      />,
+    );
+    const terminal = document.createElement("div");
+    terminal.className = "xterm";
+    const input = terminal.appendChild(document.createElement("textarea"));
+    screen.getByTestId("pane-leaf-t-b").append(terminal);
+    act(() => screen.getByTestId("split-pane-h-t-b").focus());
+    expect(onActivatePane).not.toHaveBeenCalled();
+    act(() => input.focus());
+    expect(onActivatePane).toHaveBeenCalledExactlyOnceWith("t-b");
   });
 
   it("clamps resize so no pane shrinks below minimum percentage", () => {

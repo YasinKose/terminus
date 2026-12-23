@@ -167,7 +167,7 @@ export function WorkspaceArea({
                 root={root}
                 projectId={projectId}
                 workspaceId={ws.id}
-                activePaneId={ws.activePaneId}
+                activePaneId={visible ? ws.activePaneId : null}
                 focusedPaneId={focusedPanes[ws.id] ?? null}
                 onTreeChange={(change, options) =>
                   handleTreeChange(ws.id, change, options)

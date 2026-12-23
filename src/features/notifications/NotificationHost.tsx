@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
+import { useOverlays } from "@/components/ui/overlay-mark";
 import { reportError } from "@/lib/errors";
 import { useSettingsStore } from "@/features/settings/settingsStore";
 import { useSourcePreviewStore } from "@/features/source-preview/sourcePreviewStore";
@@ -17,6 +18,7 @@ export function NotificationHost() {
   // These are what getWatchedPane depends on.
   useSettingsStore((s) => s.settingsOpen);
   useSourcePreviewStore((s) => s.active);
+  useOverlays((s) => s.open);
   useWorkspaceStore((s) => s.activeWorkspaceId);
   useWorkspaceStore((s) => s.workspaces);
   useUiStore((s) => s.focusedPanes);

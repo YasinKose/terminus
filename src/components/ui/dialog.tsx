@@ -5,6 +5,7 @@ import { XIcon } from "lucide-react"
 import { Dialog as DialogPrimitive } from "radix-ui"
 
 import { cn } from "@/lib/utils/cn"
+import { OverlayMark } from "@/components/ui/overlay-mark"
 import { Button } from "@/components/ui/button"
 import { useTranslation } from "react-i18next"
 
@@ -69,6 +70,7 @@ function DialogContent({
         )}
         {...props}
       >
+        <OverlayMark />
         {children}
         {showCloseButton && (
           <DialogPrimitive.Close

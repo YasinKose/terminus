@@ -1,5 +1,6 @@
 import { useCallback, useMemo } from "react";
 import { toast } from "sonner";
+import { useAttentionStore } from "@/features/notifications/attention";
 import type { Edge } from "@/features/panes/model";
 import { parseRoot } from "@/features/panes/parseRoot";
 import { collectVisibleIds, findNeighborPane } from "@/features/panes/tree";
@@ -97,7 +98,10 @@ export function useCommandActions(options: {
   const nextWaiting = useCallback(async () => {
     const sessionId = nextWaitingSession();
     if (sessionId) await showSession(sessionId);
-    else toast.info(t("sessions.waiting.empty"));
+    else {
+      const here = Object.keys(useAttentionStore.getState().waiting).length > 0;
+      toast.info(t(here ? "sessions.waiting.onlyThis" : "sessions.waiting.empty"));
+    }
   }, [t]);
 
   const findInTerminal = useCallback(() => {

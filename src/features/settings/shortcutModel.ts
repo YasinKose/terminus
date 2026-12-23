@@ -174,9 +174,10 @@ export function defaultShortcutsForPlatform(
       alt: false,
       shift: true,
     },
-    hidePane: { key: "e", meta: false, ctrl: true, alt: true, shift: false },
+    // Ctrl+Alt keys belong to the shell: Ctrl+Alt+E expands the line in Bash.
+    hidePane: { key: "h", meta: false, ctrl: true, alt: false, shift: true },
     nextWaiting: { key: "j", meta: false, ctrl: true, alt: false, shift: true },
-    toggleWaiting: { key: "b", meta: false, ctrl: true, alt: true, shift: false },
+    toggleWaiting: { key: "l", meta: false, ctrl: true, alt: false, shift: true },
     toggleFocus: {
       key: "f",
       meta: false,

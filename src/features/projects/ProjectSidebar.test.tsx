@@ -395,6 +395,18 @@ describe("dragging a row", () => {
     expect(useWorkspaceStore.getState().activeWorkspaceId).toBe("w1");
   });
 
+  it("does not take a later click after it was given up", async () => {
+    show();
+    drag("a", screen.getByTestId("workspace-section-w2"));
+    fireEvent.keyDown(window, { key: "Escape" });
+    fireEvent.pointerCancel(window, { pointerId: 1 });
+    fireEvent.pointerUp(window, { pointerId: 2 });
+    fireEvent.click(row("c"));
+    await waitFor(() =>
+      expect(useWorkspaceStore.getState().activeWorkspaceId).toBe("w2"),
+    );
+  });
+
   it("stays a click without movement", async () => {
     show();
     fireEvent.pointerDown(row("c"), { button: 0, pointerId: 1 });

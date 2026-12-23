@@ -322,6 +322,30 @@ describe("projectStore", () => {
     );
   });
 
+  it("never leaves two projects half selected when saving fails", async () => {
+    const [p1, p2] = ["p1", "p2"].map((id) =>
+      project({ id, canonicalPath: `/tmp/${id}` }),
+    );
+    const w1 = workspace({ id: "w1", projectId: "p1", name: "One" });
+    const w2 = workspace({ id: "w2", projectId: "p2", name: "Two" });
+    const api = createMockApi({ projects: [p1!, p2!], workspaces: [w1, w2] });
+    useProjectStore.getState().setApi(api);
+    useWorkspaceStore.getState().setApi(api);
+    useProjectStore.getState().hydrate([p1!, p2!]);
+    useWorkspaceStore.getState().hydrateFromBootstrap([w1, w2]);
+    setProjectStoreWorkspaceBridge(useWorkspaceStore.getState());
+    await useProjectStore.getState().selectWorkspace("p1", "w1");
+
+    vi.mocked(api.setLastActiveWorkspace).mockRejectedValueOnce(
+      new Error("disk full"),
+    );
+    await expect(
+      useProjectStore.getState().selectWorkspace("p2", "w2"),
+    ).rejects.toThrow("disk full");
+    expect(useProjectStore.getState().activeProjectId).toBe("p2");
+    expect(useWorkspaceStore.getState().activeWorkspaceId).toBe("w2");
+  });
+
   it("selecting project with no workspace creates Workspace 1", async () => {
     const p = project({ id: "p1", canonicalPath: "/tmp/a" });
     const api = createMockApi({ projects: [p], workspaces: [] });

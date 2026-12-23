@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { useOverlays } from "@/components/ui/overlay-mark";
 import i18n from "@/i18n";
 import {
   tauriNotificationsApi,
@@ -58,6 +59,7 @@ export function getWatchedPane(): string | null {
   if (!useAttentionStore.getState().windowActive) return null;
   if (useSettingsStore.getState().settingsOpen) return null;
   if (useSourcePreviewStore.getState().active) return null;
+  if (useOverlays.getState().open > 0) return null;
   const { activeWorkspaceId, workspaces } = useWorkspaceStore.getState();
   const workspace = workspaces.find(({ id }) => id === activeWorkspaceId);
   if (!workspace?.activePaneId) return null;

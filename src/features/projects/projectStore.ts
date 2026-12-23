@@ -175,10 +175,12 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
     if (!workspace || workspace.projectId !== projectId) {
       throw new Error("workspace does not belong to project");
     }
-    await workspaceBridge().activateWorkspace(workspaceId);
+    // Both at once, or a failed save leaves two projects half selected.
+    const activated = workspaceBridge().activateWorkspace(workspaceId);
+    set({ activeProjectId: projectId });
+    await activated;
     const updated = await api.setLastActiveWorkspace(projectId, workspaceId);
     set((state) => ({
-      activeProjectId: projectId,
       projects: state.projects.map((project) =>
         project.id === updated.id ? updated : project,
       ),

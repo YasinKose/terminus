@@ -31,7 +31,12 @@ archived `legacy/` trees are intentionally excluded from version control.
   Rust-owned, no updater permission for the web view
 - Session list: hidden terminals that keep running, moves between workspaces
 - Continuing the user's own Claude Code sessions (`claude --resume` typed at an
-  idle prompt). Terminus does not start, prompt, or coordinate agents.
+  idle prompt). A session that is open in another terminal is ended there
+  first, only after the user confirms it. Terminus does not coordinate agents.
+- Smart search in that import dialog: one `claude -p` call without tools, only
+  when the user presses the button. No other prompts to agents.
+- Images of terminal programs (kitty protocol, PNG inside the output only,
+  never file paths)
 
 ## Stack (approved)
 
@@ -76,6 +81,20 @@ archived `legacy/` trees are intentionally excluded from version control.
 4. **Commits** — Conventional Commits (`feat:`, `fix:`, `chore:`, `docs:`, `test:`). Atomic, reviewable. Suggested messages in the plan are hints; stage deliberately.
 5. **Gates** — After each phase: automated checks listed in the plan + phase smoke. Before claiming done: `verification-before-completion` evidence.
 6. **Code review** — After significant slices / Phase 6: code review + mandatory security pass.
+
+### Versions and releases
+
+1. Finished work is **not** released. It gathers under `## [Unreleased]` in
+   `CHANGELOG.md`.
+2. The user tries what has gathered in a local build (`make app-update`; the
+   version number stays).
+3. One release goes out when a few features have gathered **and** the user says
+   so. Never suggest a release after each piece of work.
+4. In between only an urgent fix is released.
+5. Numbers follow [SemVer](https://semver.org/): new features raise the middle
+   number (`0.4.0`), releases with fixes only the last one (`0.4.1`). Published
+   versions are never changed. `1.0.0` comes when the user has replaced iTerm2
+   with Terminus.
 
 ### Phase map (summary)
 

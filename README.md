@@ -87,8 +87,11 @@ Linux `.deb` installations are told about new versions but are updated by hand.
 - **What waits for you, first** — the bell above the projects lists the
   terminals of all projects that want an answer or have finished.
 - **Claude Code sessions continue** — bring earlier sessions of a project into
-  the list, and go on with the ones that ran before a restart. Not available on
-  Windows yet.
+  the list, also ones that are open in another terminal, and go on with the ones
+  that ran before a restart. Find a session by name, or describe it and let your
+  own Claude pick it. Not available on Windows yet.
+- **Images of Claude Code** — pictures you attach are shown in the terminal,
+  except inside tmux.
 - **Unified workspace chrome** — see the active `Project › Workspace` path and
   reach terminal, split, Git, Tasks, Snippets, and tmux actions from one
   compact titlebar.
@@ -216,6 +219,14 @@ in [AGENTS.md](AGENTS.md) and [CLAUDE.md](CLAUDE.md).
 - For Claude Code sessions Terminus reads, on this computer only, the ids,
   folders, dates, and titles of the open project's sessions. It types
   `claude --resume` with a checked id, and only at an idle shell prompt.
+  `--dangerously-skip-permissions` is added only if you turn it on.
+- Smart search is the one exception: when you press its button, the names,
+  folders (inside the project), branches and dates of the sessions and pieces of
+  what you wrote in them go to your own Claude Code, which runs once without
+  tools and keeps no record of it.
+- A Claude Code session in another terminal is ended only after you confirm it.
+- Images in terminal output are drawn from the output itself; a program cannot
+  make Terminus open a file for them.
 - Source previews are read-only and restricted to project-scoped UTF-8 text
   files under 2 MiB.
 - Tauri capabilities remain least-privilege; Terminus does not request broad

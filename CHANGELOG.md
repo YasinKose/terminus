@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+### Added
+
+- Claude sessions that are open in another terminal can be brought in too.
+  After you confirm it, Claude is closed there and continues in Terminus.
+- The import dialog has a search field, and a smart search: describe the
+  session, and your own Claude picks the ones that fit. Only when you ask does
+  it get their names, folders, branches and dates and pieces of what you wrote.
+- **Settings → Claude Code** has an option to continue sessions with
+  `--dangerously-skip-permissions`. It is off by default.
+- Images attached in Claude Code are shown in the terminal, except inside tmux.
+
+### Fixed
+
+- Long names no longer push the import dialog and its buttons out of view.
+
 ## 0.3.0 — 2026-12-23
 
 ### Added

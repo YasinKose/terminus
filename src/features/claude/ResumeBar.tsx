@@ -44,9 +44,9 @@ export function ResumeBar({ sessionId }: { sessionId: string }) {
           type="button"
           className="h-6 shrink-0 rounded-md bg-primary px-2 font-medium text-primary-foreground outline-none transition-opacity duration-150 hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring"
           onClick={() => {
-            select()
-              .then(() => resumeClaude(sessionId))
-              .catch((error) => reportError(t("claude.resume.failed"), error));
+            resumeClaude(sessionId, { after: select() }).catch((error) =>
+              reportError(t("claude.resume.failed"), error),
+            );
           }}
         >
           {t("claude.resume.continue")}

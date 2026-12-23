@@ -1,12 +1,14 @@
 import { create } from "zustand";
 import i18n from "@/i18n";
 import { createTerminalLeaf } from "@/features/panes/model";
+import { useProfileStore } from "@/features/profiles/profileStore";
 import { lastWorkspaceOf } from "@/features/projects/projectIcon";
 import { useProjectStore } from "@/features/projects/projectStore";
 import { addHiddenTerminals } from "@/features/sessions/sessionActions";
 import { useSessionMemory } from "@/features/sessions/sessionMemory";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import type { ClaudeSession } from "@/lib/tauri/claude";
+import type { ProfileRecord } from "@/lib/tauri/contracts";
 import { getClaudeApi } from "./resume";
 
 const PRESELECTED_MS = 7 * 24 * 60 * 60 * 1000;
@@ -14,6 +16,8 @@ const PRESELECTED_MS = 7 * 24 * 60 * 60 * 1000;
 type ClaudeImportState = {
   /** Claude Code was used on this computer; null until it is known. */
   available: boolean | null;
+  /** The default profile then: it can name another folder for Claude. */
+  checkedWith: ProfileRecord | null;
   /** The project whose sessions the user is choosing from. */
   projectId: string | null;
   sessions: ClaudeSession[] | null;
@@ -21,16 +25,20 @@ type ClaudeImportState = {
 
 const INITIAL: ClaudeImportState = {
   available: null,
+  checkedWith: null,
   projectId: null,
   sessions: null,
 };
 
 export const useClaudeImport = create<ClaudeImportState>(() => INITIAL);
 
+const defaultProfile = () => useProfileStore.getState().getDefault();
+
 /** Sessions that no terminal here has yet. */
 async function load(projectId: string): Promise<ClaudeSession[]> {
+  const checkedWith = defaultProfile();
   const { available, sessions } = await getClaudeApi().listSessions(projectId);
-  useClaudeImport.setState({ available });
+  useClaudeImport.setState({ available, checkedWith });
   const present = new Set(
     Object.values(useSessionMemory.getState().entries).map(
       ({ claude }) => claude,
@@ -41,7 +49,10 @@ async function load(projectId: string): Promise<ClaudeSession[]> {
 
 /** Learns whether there is anything to import from at all. */
 export async function checkClaude(projectId: string): Promise<void> {
-  if (useClaudeImport.getState().available === null) await load(projectId);
+  const { available, checkedWith } = useClaudeImport.getState();
+  if (available === null || checkedWith !== defaultProfile()) {
+    await load(projectId);
+  }
 }
 
 export async function openClaudeImport(projectId: string): Promise<void> {

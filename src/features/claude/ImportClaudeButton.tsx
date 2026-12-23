@@ -1,6 +1,7 @@
 import { Download } from "lucide-react";
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
+import { useProfileStore } from "@/features/profiles/profileStore";
 import { reportError } from "@/lib/errors";
 import {
   checkClaude,
@@ -12,12 +13,13 @@ import {
 export function ImportClaudeButton({ projectId }: { projectId: string }) {
   const { t } = useTranslation();
   const available = useClaudeImport((s) => s.available);
+  const profile = useProfileStore((s) => s.getDefault());
 
   useEffect(() => {
     checkClaude(projectId).catch((error) => {
       console.warn("could not look for Claude sessions", error);
     });
-  }, [projectId]);
+  }, [profile, projectId]);
 
   if (!available) return null;
   return (

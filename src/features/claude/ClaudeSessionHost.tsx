@@ -44,11 +44,9 @@ export function ClaudeSessionHost() {
         if (memory.entries[id]?.autoResume) {
           memory.remember(id, { autoResume: undefined });
           // Saved first: after a crash it is an offer, no longer a promise.
-          memory
-            .flush()
-            .catch((error) => console.warn("could not save it", error))
-            .then(() => resumeClaude(id, true))
-            .catch((error) => reportError(t("claude.resume.failed"), error));
+          resumeClaude(id, { unasked: true, after: memory.flush() }).catch(
+            (error) => reportError(t("claude.resume.failed"), error),
+          );
         }
       }
     });

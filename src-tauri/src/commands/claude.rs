@@ -100,6 +100,10 @@ fn resume(session: &PtySession, claude_id: &str, unasked: bool) -> Result<Claude
     let Some(command) = resume_command(&config, claude_id, current_dir.as_deref()) else {
         return Ok(ClaudeResume::Missing);
     };
+    // The wait was long enough to open it in another terminal.
+    if is_running(&config, claude_id) {
+        return Ok(ClaudeResume::Running);
+    }
     Ok(match session.run_at_prompt(typed, &command)? {
         CommandRun::Started => ClaudeResume::Started,
         CommandRun::Busy => ClaudeResume::Busy,

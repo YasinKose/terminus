@@ -5,6 +5,7 @@ import { createTerminalLeaf } from "@/features/panes/model";
 import { parseRoot } from "@/features/panes/parseRoot";
 import { collectTerminals, collectVisibleIds } from "@/features/panes/tree";
 import { openProjectFolder } from "@/features/projects/openProjectFolder";
+import { useProfileStore } from "@/features/profiles/profileStore";
 import { useProjectStore } from "@/features/projects/projectStore";
 import {
   resetSessionMemoryForTests,
@@ -219,5 +220,34 @@ describe("when it is offered", () => {
     expect(
       await screen.findByRole("button", { name: "Bring in Claude sessions" }),
     ).toBeVisible();
+  });
+
+  it("looks again when another profile becomes the default", async () => {
+    const profile = (id: string, isDefault: boolean) => ({
+      id,
+      name: id,
+      executable: null,
+      argsJson: "[]",
+      envJson: "{}",
+      cwdOverride: null,
+      isDefault,
+    });
+    useProfileStore.getState().hydrate([profile("one", true), profile("two", false)]);
+    listSessions.mockResolvedValue({ available: false, sessions: [] });
+    const { rerender } = render(<ImportClaudeButton projectId="shop" />);
+    await waitFor(() =>
+      expect(useClaudeImport.getState().available).toBe(false),
+    );
+    rerender(<ImportClaudeButton projectId="blog" />);
+    expect(listSessions).toHaveBeenCalledOnce();
+
+    listSessions.mockResolvedValue({ available: true, sessions: [] });
+    act(() =>
+      useProfileStore
+        .getState()
+        .hydrate([profile("one", false), profile("two", true)]),
+    );
+    expect(await screen.findByRole("button")).toBeVisible();
+    act(() => useProfileStore.getState().hydrate([]));
   });
 });

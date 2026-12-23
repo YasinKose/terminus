@@ -14,6 +14,7 @@ import {
   type ProgramStatusEvent,
 } from "@/features/notifications/programStatus";
 import { openWebUrl } from "@/lib/tauri/links";
+import { createImageLayer, type ImageLayer } from "./images/imageLayer";
 import { isSupportedOscNotification, parseOsc7Cwd } from "./osc";
 import { resolveClipboardKeyAction } from "./clipboardKeys";
 import { isNewLineKey, NEW_LINE_INPUT } from "./newLineKey";
@@ -77,6 +78,7 @@ export function createLiveXtermAdapter(
   let searchAddon: SearchAddon | null = null;
   let onSearchResults: ((results: TerminalSearchResults) => void) | null =
     null;
+  let imageLayer: ImageLayer | null = null;
   let webglAddon: { dispose: () => void } | null = null;
   let webglWanted = false;
   let parentElement: HTMLElement | null = null;
@@ -158,6 +160,8 @@ export function createLiveXtermAdapter(
         ...currentAppearance,
         fontSize: alignedFontSize(),
       });
+      imageLayer = createImageLayer(term);
+      disposables.push(imageLayer);
       fitAddon = new FitAddon();
       term.loadAddon(fitAddon);
       term.loadAddon(new WebLinksAddon(linkHandler.activate, linkHandler));
@@ -318,7 +322,8 @@ export function createLiveXtermAdapter(
       watchPixelRatio();
     },
     write(data: string, onParsed?: () => void) {
-      ensure().write(data, onParsed);
+      const t = ensure();
+      t.write(imageLayer?.take(data) ?? data, onParsed);
     },
     focus() {
       ensure().focus();
@@ -351,6 +356,7 @@ export function createLiveXtermAdapter(
         // noop
       }
       term = null;
+      imageLayer = null;
       fitAddon = null;
       searchAddon = null;
       onSearchResults = null;

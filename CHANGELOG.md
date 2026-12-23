@@ -28,11 +28,13 @@
 
 ### Fixed
 
-- macOS no longer pauses Terminus after a few minutes behind other windows.
-  That held back terminal output and notifications (macOS 14 or later).
+- Terminus asks macOS not to pause it behind other windows, which can hold back
+  terminal output and notifications (macOS 14 or later).
 - A terminal that asks a question stays marked until the question is answered.
 - A program that redraws after its pane changed size no longer counts as new
   output.
+- Shortcuts no longer act on the terminal behind an open dialog or menu.
+- A terminal can be restarted when removing it could not be saved.
 
 ## 0.2.7 — 2026-12-22
 

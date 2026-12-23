@@ -214,9 +214,14 @@ pub(super) fn excerpt_up_to(text: &str, limit: usize) -> Option<String> {
         }
         // A link, or a script that has no spaces.
         if length > LONG_WORD || line.is_empty() {
-            let part: String = word.chars().take(left).collect();
+            let mut letters = word.chars();
+            let part: String = letters.by_ref().take(left).collect();
+            let goes_on = letters
+                .next()
+                .is_some_and(|next| next.is_ascii_alphanumeric());
             // Half of ABC-123 can be the name of other work.
-            line.push_str(part.trim_end_matches(|letter: char| letter.is_ascii_digit()));
+            let half = |letter: char| goes_on && letter.is_ascii_digit();
+            line.push_str(part.trim_end_matches(half));
         }
         break;
     }
@@ -512,6 +517,8 @@ mod tests {
         assert_eq!(cut(&long), Some(format!("so {}", "あ".repeat(8))));
         let link = format!("so https:/1234{}", "x".repeat(40));
         assert_eq!(cut(&link).as_deref(), Some("so https:/"));
+        let whole = format!("so AB-12345/{}", "x".repeat(40));
+        assert_eq!(cut(&whole).as_deref(), Some("so AB-12345"));
     }
 
     #[test]

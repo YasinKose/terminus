@@ -103,6 +103,12 @@ export function WorkspaceNavigatorHost({
     [onCommit, replaceSession, t],
   );
 
+  const isOpen = session !== null;
+  useEffect(() => {
+    useOverlays.setState({ isNavigating: isOpen });
+    return () => useOverlays.setState({ isNavigating: false });
+  }, [isOpen]);
+
   useEffect(() => {
     if (!error) return;
     const timeout = window.setTimeout(() => setError(null), 4_000);

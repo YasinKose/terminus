@@ -243,16 +243,17 @@ in [AGENTS.md](AGENTS.md) and [CLAUDE.md](CLAUDE.md).
   keeps no record of it, and only when you press Enter or their button.
 - **Ask Claude** in the import dialog sends the names of the project and its
   folder, the names, folders (inside the project), branches, dates and state of
-  its sessions, pieces of what you wrote in them, and how often the words of
-  your question occur in them.
+  its sessions, pieces of what you wrote in them, and in how many messages words
+  of your question occur.
 - **Find a terminal with Claude** sends the names of your terminals (also those
   that a shell or program gives them), their projects, workspaces, folders
   (inside the project; of another one only its name), programs and state, what a
-  program asks you and since when, when their Claude Code conversations were last
-  used, pieces of what you wrote in them, the last thing Claude wrote in each and
-  pieces that name the work you ask about, both with their age, how often the words of your request
-  occur there and in the output, and, while the field stays open, your last two
-  questions with their answers. The output itself is not sent.
+  program asks you and since when, when their Claude Code conversations were
+  last used, pieces of what you wrote in them, the last thing Claude wrote in
+  each and pieces that name the work you ask about, both with their age, in how
+  many messages and lines of output words of your request occur, and, while the
+  field stays open, your last two questions with their answers. The output
+  itself is not sent.
 - Terminus reads what a Claude Code session does from the file that Claude Code
   keeps about it. It never writes to a running session.
 - Searching in all terminals also reads what was said in the Claude Code

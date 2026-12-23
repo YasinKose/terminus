@@ -164,7 +164,7 @@ function FinderPanel({
   const [text, setText] = useState("");
   const [activeId, setActiveId] = useState<string | null>(null);
   const [asked, setAsked] = useState(0);
-  /** It may have gone to Claude, also if the question was stopped. */
+  /** The last question that went to Claude, also if it was stopped. */
   const [sent, setSent] = useState<string | null>(null);
   /** A single one is gone to at once, without a list. */
   const [isList, setIsList] = useState(false);
@@ -360,7 +360,7 @@ function FinderPanel({
           {answer.state === "none" && work && places ? (
             t(
               text.trim() === sent
-                ? "terminalFinder.work.stopped"
+                ? "terminalFinder.work.sent"
                 : results.length > 0
                   ? "terminalFinder.work.found"
                   : "terminalFinder.work.nowhere",

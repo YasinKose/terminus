@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { OverlayMark } from "@/components/ui/overlay-mark";
+import { OverlayMark, useOverlays } from "@/components/ui/overlay-mark";
 import type { ProjectRecord, WorkspaceRecord } from "@/lib/tauri/contracts";
 import {
   DEFAULT_NAVIGATOR_MODIFIERS,
@@ -173,6 +173,7 @@ describe("WorkspaceNavigatorHost", () => {
   it("cancels with Escape and waits for modifier release before rearming", () => {
     const onCommit = renderHost();
     holdDefaultTrigger();
+    expect(useOverlays.getState().isNavigating).toBe(true);
 
     fireEvent.keyDown(window, {
       key: "ArrowDown",
@@ -190,6 +191,7 @@ describe("WorkspaceNavigatorHost", () => {
     expect(
       screen.queryByRole("region", { name: "Workspace navigator" }),
     ).toBeNull();
+    expect(useOverlays.getState().isNavigating).toBe(false);
     fireEvent.keyDown(window, {
       key: "ArrowDown",
       ctrlKey: true,

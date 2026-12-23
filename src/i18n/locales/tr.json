@@ -901,7 +901,7 @@
     "title": "Terminal bul veya sor",
     "description": "Hangi terminali istediğinizi yazın, Claude bulur ve o terminale geçilir. Bir işin durumunu sorarsanız cevabı burada görünür.",
     "placeholder": "Terminal arayın veya sorun. Örneğin: ABC-123 ne durumda?",
-    "note": "Enter'a basınca kendi hesabınızla gönderilenler: terminallerin adı, klasörü, programı ve durumu, bir programın size sorduğu soru, sizin ve Claude'un yazdıklarından parçalar ve kelimelerinizin kaç kez geçtiği. Terminal çıktısının kendisi gönderilmez.",
+    "note": "Enter'a basınca kendi hesabınızla gönderilenler: terminallerin adı, klasörü, programı ve durumu, bir programın size sorduğu soru, sizin ve Claude'un yazdıklarından parçalar ve kelimelerinizin kaç mesajda ve satırda geçtiği. Terminal çıktısının kendisi gönderilmez.",
     "notOnWindows": "Claude ile terminal bulma Windows'ta henüz kullanılamıyor.",
     "asking_one": "Claude {{count}} terminale bakıyor…",
     "asking_other": "Claude {{count}} terminale bakıyor…",
@@ -922,7 +922,7 @@
       "claude": "Claude",
       "found": "“{{work}}” bu bilgisayardaki kayıtlarda bulundu, hiçbir şey gönderilmedi. Enter'a basarsanız Claude özetler.",
       "nowhere": "“{{work}}” açık terminallerin hiçbirinde geçmiyor. Enter'a basarsanız Claude'a sorulur.",
-      "stopped": "Soruyu durdurdunuz. Seçim yapmadan Enter'a basarsanız Claude'a yeniden sorulur."
+      "sent": "Bu soru Claude'a gönderildi. Seçim yapmadan Enter'a basarsanız yeniden sorulur."
     }
   }
 }

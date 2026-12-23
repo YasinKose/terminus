@@ -173,10 +173,16 @@ pub fn reveal_database_path(db_path: &Path) -> Result<(), AppError> {
         } else {
             Command::new("explorer.exe").arg(target).status()
         };
-        // It ends with 1 also when it has shown the folder.
         status
-            .map(|_| ())
             .map_err(|e| AppError::Message(format!("failed to reveal path: {e}")))
+            .and_then(|s| {
+                // It ends with 1 also when it has shown the folder.
+                if matches!(s.code(), Some(0 | 1)) {
+                    Ok(())
+                } else {
+                    Err(AppError::Message(format!("reveal command exited with {s}")))
+                }
+            })
     }
 
     #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]

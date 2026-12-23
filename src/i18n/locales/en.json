@@ -903,7 +903,7 @@
     "title": "Find a terminal or ask",
     "description": "Write which terminal you want; Claude finds it and Terminus goes there. When you ask how some work goes, the answer appears here.",
     "placeholder": "Look for a terminal or ask. For example: how is ABC-123 going?",
-    "note": "Sent with your own account when you press Enter: names, folders, programs and state of the terminals, what a program asks you, pieces of what you and Claude wrote, and how often your words occur. The terminal output itself is not sent.",
+    "note": "Sent with your own account when you press Enter: names, folders, programs and state of the terminals, what a program asks you, pieces of what you and Claude wrote, and in how many messages and lines your words occur. The terminal output itself is not sent.",
     "notOnWindows": "Finding a terminal with Claude is not available on Windows yet.",
     "asking_one": "Claude looks through {{count}} terminal…",
     "asking_other": "Claude looks through {{count}} terminals…",
@@ -924,7 +924,7 @@
       "claude": "Claude",
       "found": "“{{work}}” was found in records on this computer; nothing was sent. Enter lets Claude sum it up.",
       "nowhere": "No open terminal mentions “{{work}}”. Enter asks Claude.",
-      "stopped": "You stopped the question. Without a choice, Enter asks Claude again."
+      "sent": "This question was sent to Claude. Without a choice, Enter asks again."
     }
   }
 }

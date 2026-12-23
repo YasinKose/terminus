@@ -1,8 +1,17 @@
 import { useEffect } from "react"
 import { create } from "zustand"
 
-/** How many dialogs and menus are open; they cover what lies behind them. */
-export const useOverlays = create<{ open: number }>(() => ({ open: 0 }))
+type Overlays = {
+  /** How many dialogs and menus are open; they cover what lies behind them. */
+  open: number
+  /** The workspace navigator is; the keys belong to it. */
+  isNavigating: boolean
+}
+
+export const useOverlays = create<Overlays>(() => ({
+  open: 0,
+  isNavigating: false,
+}))
 
 /** Placed inside the content of a dialog or menu, so it lives as long. */
 export function OverlayMark() {

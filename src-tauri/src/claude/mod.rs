@@ -198,8 +198,8 @@ fn end_session_outside(config: &Path, session_id: &str, patience: Duration, own:
         _ => return false,
     };
     // The user can have gone to another conversation there meanwhile.
-    let file = running_file(config, claude.process_id);
-    let is_same = read_running_file(&file).is_some_and(|now| now.session_id == id);
+    let is_same = claude_of(&running_file(config, claude.process_id))
+        .is_some_and(|now| now.session_id == id && now.can_end && now.started == claude.started);
     if !is_same || !claude.ask_to_quit() {
         return false;
     }
@@ -526,26 +526,28 @@ fn running_file(config: &Path, process_id: i32) -> PathBuf {
 
 fn running_claudes(config: &Path) -> Vec<RunningClaude> {
     entries(&config.join("sessions"))
-        .filter_map(|file| {
-            let path = file.path();
-            // Other files in this folder hold keys and are never opened.
-            if path.extension().and_then(|ext| ext.to_str()) != Some("json") {
-                return None;
-            }
-            let process_id = path.file_stem()?.to_str()?.parse().ok()?;
-            if !is_claude_process(process_id, &path) {
-                return None;
-            }
-            let entry = read_running_file(&path)?;
-            let certain = |start: String| began_at(process_id, &start);
-            Some(RunningClaude {
-                process_id,
-                session_id: entry.session_id,
-                started: process_started_at(process_id),
-                can_end: entry.in_terminal && entry.started.is_some_and(certain),
-            })
-        })
+        .filter_map(|file| claude_of(&file.path()))
         .collect()
+}
+
+/// The Claude that wrote a file, while it runs.
+fn claude_of(path: &Path) -> Option<RunningClaude> {
+    // Other files in this folder hold keys and are never opened.
+    if path.extension().and_then(|ext| ext.to_str()) != Some("json") {
+        return None;
+    }
+    let process_id = path.file_stem()?.to_str()?.parse().ok()?;
+    if !is_claude_process(process_id, path) {
+        return None;
+    }
+    let entry = read_running_file(path)?;
+    let certain = |start: String| began_at(process_id, &start);
+    Some(RunningClaude {
+        process_id,
+        session_id: entry.session_id,
+        started: process_started_at(process_id),
+        can_end: entry.in_terminal && entry.started.is_some_and(certain),
+    })
 }
 
 /// What a running Claude writes about itself.

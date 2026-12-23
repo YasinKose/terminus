@@ -10,8 +10,8 @@
   while you type; **Ask Claude** lets your own Claude pick the sessions that
   fit, such as the ones open in another terminal or those about a topic. Only
   then does it get the name of the project, the names, folders, branches, dates
-  and state of its sessions, pieces of what you wrote, and how often your words
-  occur there.
+  and state of its sessions, pieces of what you wrote, and in how many messages
+  your words occur.
 - **Settings → Claude Code** has an option to continue sessions with
   `--dangerously-skip-permissions`. It is off by default. Not available on
   Windows yet.
@@ -23,9 +23,9 @@
   changes as you move through it with the arrow keys or the mouse; Enter stays
   there, Esc brings you back. Your own Claude gets the names, folders, programs
   and state of your terminals, what a program asks you, pieces of what you wrote
-  to Claude Code in them, the last thing that Claude wrote in each, and how
-  often your words occur in the output, but not the output itself. Not available
-  on Windows yet.
+  to Claude Code in them, the last thing that Claude wrote in each, and in how
+  many messages and lines of output your words occur, but not the output itself.
+  Not available on Windows yet.
 - The same field answers questions such as “how is ABC-123 going?”. As soon as
   you write a key such as ABC-123, it shows the terminals in which that work is
   done or was discussed, what happens there, since when, and what was said last;

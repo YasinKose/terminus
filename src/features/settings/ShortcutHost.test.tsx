@@ -193,17 +193,12 @@ describe("ShortcutHost", () => {
   });
 
   it("leaves the keys of the workspace navigator to it", () => {
-    const { navigatorModifiers } = useSettingsStore.getState();
     render(<ShortcutHarness />);
     const next = { key: "ArrowDown", metaKey: true, shiftKey: true };
-    act(() =>
-      useSettingsStore.setState({
-        navigatorModifiers: { meta: true, ctrl: false, alt: false, shift: true },
-      }),
-    );
+    act(() => useOverlays.setState({ isNavigating: true }));
     fireEvent.keyDown(window, next);
     expect(screen.getByLabelText("Last command")).toHaveTextContent("none");
-    act(() => useSettingsStore.setState({ navigatorModifiers }));
+    act(() => useOverlays.setState({ isNavigating: false }));
     fireEvent.keyDown(window, next);
     expect(screen.getByLabelText("Last command")).toHaveTextContent("next");
   });

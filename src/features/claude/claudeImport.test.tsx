@@ -226,16 +226,42 @@ describe("when it is offered", () => {
     ).toBeVisible();
   });
 
-  it("looks again when another profile becomes the default", async () => {
-    const profile = (id: string, isDefault: boolean) => ({
-      id,
-      name: id,
-      executable: null,
-      argsJson: "[]",
-      envJson: "{}",
-      cwdOverride: null,
-      isDefault,
+  const profile = (id: string, isDefault: boolean) => ({
+    id,
+    name: id,
+    executable: null,
+    argsJson: "[]",
+    envJson: "{}",
+    cwdOverride: null,
+    isDefault,
+  });
+
+  it("offers the sessions of the profile that is the default now", async () => {
+    useProfileStore
+      .getState()
+      .hydrate([profile("one", true), profile("two", false)]);
+    let late: (value: ClaudeSessions) => void = () => {};
+    listSessions.mockReturnValueOnce(new Promise((resolve) => (late = resolve)));
+    useProjectStore.setState({ projects: [] });
+    await openProjectFolder(folder);
+    await waitFor(() => expect(listSessions).toHaveBeenCalledOnce());
+    listSessions.mockResolvedValue({
+      available: true,
+      sessions: [session(2, "Of two")],
     });
+    useProfileStore
+      .getState()
+      .hydrate([profile("one", false), profile("two", true)]);
+    late({ available: true, sessions: [session(1, "Of one")] });
+    await waitFor(() =>
+      expect(useClaudeImport.getState().sessions).toEqual([
+        expect.objectContaining({ title: "Of two" }),
+      ]),
+    );
+    useProfileStore.getState().hydrate([]);
+  });
+
+  it("looks again when another profile becomes the default", async () => {
     useProfileStore.getState().hydrate([profile("one", true), profile("two", false)]);
     listSessions.mockResolvedValue({ available: false, sessions: [] });
     const { rerender } = render(<ImportClaudeButton projectId="shop" />);

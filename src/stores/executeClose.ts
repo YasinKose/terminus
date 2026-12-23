@@ -164,11 +164,11 @@ async function closeApplication(
   const stay = () => {
     useCloseRequestStore.getState().setAllowExit(false);
     useSessionMemory.getState().thaw();
-    useUiStore.getState().setClosingWorkspaces([]);
+    useUiStore.getState().setQuitting(false);
   };
   const ended: string[] = [];
   // No shell starts any more, not even while the last answers come in.
-  useUiStore.getState().setClosingWorkspaces("all");
+  useUiStore.getState().setQuitting(true);
   try {
     // Ending the programs must not look like the user ended them.
     await freezeSessions();

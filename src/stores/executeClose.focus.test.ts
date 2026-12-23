@@ -202,7 +202,11 @@ describe("closing what the user agreed to", () => {
     vi.mocked(fakePtyApi.closePty).mockResolvedValue(undefined);
     resetTerminalStoreForTests();
     resetCloseRequestStoreForTests();
-    useUiStore.setState({ focusedPanes: {}, closingWorkspaces: [] });
+    useUiStore.setState({
+      focusedPanes: {},
+      closingWorkspaces: [],
+      quitting: false,
+    });
     useWorkspaceStore.setState({
       workspaces: [view({ rootJson: JSON.stringify(createTerminalLeaf("t-1")) })],
       saveWorkspace: vi.fn(async (w: WorkspaceRecord) => ({
@@ -329,11 +333,11 @@ describe("closing what the user agreed to", () => {
       workspaceCount: 1,
     };
     const quitting = executeClose(request, { ...deps, destroyWindow });
-    expect(useUiStore.getState().closingWorkspaces).toBe("all");
+    expect(useUiStore.getState().quitting).toBe(true);
     store.ensureSession("t-2", "p1");
     await quitting;
     expect(fakePtyApi.closePty).not.toHaveBeenCalled();
-    expect(useUiStore.getState().closingWorkspaces).toEqual([]);
+    expect(useUiStore.getState().quitting).toBe(false);
     const again = useCloseRequestStore.getState().request!;
     expect(again).toEqual({ ...request, terminalIds: ["t-1", "t-2"] });
 
@@ -364,6 +368,36 @@ describe("closing what the user agreed to", () => {
     expect(fakeRegistry.delete).not.toHaveBeenCalled();
   });
 
+  it("stays without panes when a workspace is done closing meanwhile", async () => {
+    let remove = () => {};
+    removeWorkspace.mockReturnValueOnce(
+      new Promise<undefined>((resolve) => (remove = () => resolve(undefined))),
+    );
+    const closing = executeClose(workspaceRequest(["t-1"]), deps);
+    await vi.waitFor(() => expect(removeWorkspace).toHaveBeenCalled());
+    let leave = () => {};
+    const quitting = executeClose(
+      {
+        kind: "application",
+        terminalIds: [],
+        projectCount: 1,
+        workspaceCount: 1,
+      },
+      {
+        ...deps,
+        destroyWindow: () => new Promise((resolve) => (leave = resolve)),
+      },
+    );
+    remove();
+    await closing;
+    expect(useUiStore.getState().quitting).toBe(true);
+    await vi.waitFor(() =>
+      expect(useCloseRequestStore.getState().allowExit).toBe(true),
+    );
+    leave();
+    await quitting;
+  });
+
   it("goes on as before when the window cannot be closed", async () => {
     useTerminalStore.getState().ensureSession("t-1", "p1");
     const request: CloseRequest = {
@@ -379,7 +413,7 @@ describe("closing what the user agreed to", () => {
       executeClose(request, { ...deps, destroyWindow }),
     ).rejects.toThrow("no window");
     expect(useCloseRequestStore.getState().allowExit).toBe(false);
-    expect(useUiStore.getState().closingWorkspaces).toEqual([]);
+    expect(useUiStore.getState().quitting).toBe(false);
     expect(status("t-1")).toBe("exited");
     expect(fakeRegistry.delete).not.toHaveBeenCalled();
     useSessionMemory.getState().remember("t-1", { title: "Kept" });

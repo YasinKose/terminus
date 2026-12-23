@@ -857,7 +857,7 @@
     "search": {
       "label": "Aradığınız oturumu yazın",
       "placeholder": "Ne aradığınızı yazın. Örneğin: başka terminalde açık olanlar, ya da ödeme hatasıyla uğraştığımız oturum",
-      "note": "Enter'a basınca Claude'a sorulur. Projenin ve oturumların adı, klasörü, dalı, durumu ve tarihi ile konuşmalardan parçalar ve kelime sayıları kendi hesabınızla gönderilir.",
+      "note": "Enter'a basınca Claude'a sorulur. Kendi hesabınızla gönderilenler: projenin ve oturumların adı, klasörü, dalı, durumu ve tarihi, yazdıklarınızdan parçalar ve kelimelerinizin kaç mesajda geçtiği.",
       "ask": "Claude'a sor",
       "cancel": "Vazgeç",
       "asking_one": "Claude'a soruldu, {{count}} oturuma bakıyor…",
@@ -922,7 +922,7 @@
       "claude": "Claude",
       "found": "“{{work}}” bu bilgisayardaki kayıtlarda bulundu, hiçbir şey gönderilmedi. Enter'a basarsanız Claude özetler.",
       "nowhere": "“{{work}}” açık terminallerin hiçbirinde geçmiyor. Enter'a basarsanız Claude'a sorulur.",
-      "sent": "Bu soru Claude'a gönderildi. Seçim yapmadan Enter'a basarsanız yeniden sorulur."
+      "sent": "Bunu Claude'a sormayı denediniz. Seçim yapmadan Enter'a basarsanız yeniden denenir."
     }
   }
 }

@@ -519,9 +519,9 @@ describe("the name of some work", () => {
     press("ArrowDown");
     expect(cancelSearch).toHaveBeenCalledTimes(1);
     expect(screen.queryByText(/nothing was sent/)).toBeNull();
-    expect(screen.getByText(/was sent to Claude/)).toBeVisible();
+    expect(screen.getByText(/already tried to ask Claude/)).toBeVisible();
     type("ABC-123? ");
-    expect(await screen.findByText(/was sent to Claude/)).toBeVisible();
+    expect(await screen.findByText(/already tried to ask Claude/)).toBeVisible();
     press("ArrowDown");
     press("ArrowDown");
     await waitFor(() => expect(ui().previewed).toBe("c"));

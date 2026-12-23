@@ -859,7 +859,7 @@
     "search": {
       "label": "Describe the session you are looking for",
       "placeholder": "Write what you are looking for. For example: the ones open in another terminal, or the one about the payment error",
-      "note": "Enter asks Claude. The names, folders, branches, state and dates of the project and its sessions, and pieces and word counts of the conversations are sent with your own account.",
+      "note": "Enter asks Claude. Sent with your own account: names, folders, branches, state and dates of the project and its sessions, pieces of what you wrote in them, and in how many messages your words occur.",
       "ask": "Ask Claude",
       "cancel": "Cancel",
       "asking_one": "Claude was asked and looks through {{count}} session…",
@@ -924,7 +924,7 @@
       "claude": "Claude",
       "found": "“{{work}}” was found in records on this computer; nothing was sent. Enter lets Claude sum it up.",
       "nowhere": "No open terminal mentions “{{work}}”. Enter asks Claude.",
-      "sent": "This question was sent to Claude. Without a choice, Enter asks again."
+      "sent": "You already tried to ask Claude this. Without a choice, Enter tries again."
     }
   }
 }

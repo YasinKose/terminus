@@ -158,23 +158,33 @@ async function closeApplication(
   agreed: string[],
   ptyApi: PtyApi,
   registry: FindRegistry,
+  destroyWindow: () => Promise<void>,
 ): Promise<boolean> {
   const sessions = () => useTerminalStore.getState().sessions;
+  const stay = () => {
+    useCloseRequestStore.getState().setAllowExit(false);
+    useSessionMemory.getState().thaw();
+    useUiStore.getState().setClosingWorkspaces([]);
+  };
   const ended: string[] = [];
-  // Ending the programs must not look like the user ended them.
-  await freezeSessions();
+  // No shell starts any more, not even while the last answers come in.
+  useUiStore.getState().setClosingWorkspaces("all");
   try {
+    // Ending the programs must not look like the user ended them.
+    await freezeSessions();
     if (runningTerminals(sessions()).some((id) => !agreed.includes(id))) {
-      useSessionMemory.getState().thaw();
+      stay();
       return false;
     }
     for (const id of Object.keys(sessions())) {
       await endProgram(id, ptyApi);
       ended.push(id);
     }
+    useCloseRequestStore.getState().setAllowExit(true);
+    await destroyWindow();
   } catch (error) {
-    useSessionMemory.getState().thaw();
     ended.forEach(keepEnded);
+    stay();
     throw error;
   }
   for (const id of ended) letGo(id, registry);
@@ -245,24 +255,18 @@ export async function executeClose(
       break;
     }
     case "application": {
-      const ui = useUiStore.getState();
-      const { workspaces } = useWorkspaceStore.getState();
-      // No shell starts any more, not even while the last answers come in.
-      ui.setClosingWorkspaces(workspaces.map(({ id }) => id));
-      try {
-        if (!(await closeApplication(request.terminalIds, ptyApi, registry))) {
-          ui.setClosingWorkspaces([]);
-          useCloseRequestStore.getState().requestClose({
-            ...request,
-            terminalIds: runningTerminals(useTerminalStore.getState().sessions),
-          });
-          return;
-        }
-        useCloseRequestStore.getState().setAllowExit(true);
-        await deps.destroyWindow?.();
-      } catch (error) {
-        ui.setClosingWorkspaces([]);
-        throw error;
+      const quit = await closeApplication(
+        request.terminalIds,
+        ptyApi,
+        registry,
+        async () => deps.destroyWindow?.(),
+      );
+      if (!quit) {
+        useCloseRequestStore.getState().requestClose({
+          ...request,
+          terminalIds: runningTerminals(useTerminalStore.getState().sessions),
+        });
+        return;
       }
       break;
     }

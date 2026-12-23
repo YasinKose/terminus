@@ -13,7 +13,11 @@ import {
   useSessionMemory,
 } from "@/features/sessions/sessionMemory";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
-import type { ClaudeApi, ClaudeSession } from "@/lib/tauri/claude";
+import type {
+  ClaudeApi,
+  ClaudeSession,
+  ClaudeSessions,
+} from "@/lib/tauri/claude";
 import type { WorkspaceApi } from "@/lib/tauri/workspaces";
 import {
   importClaudeSessions,
@@ -248,6 +252,24 @@ describe("when it is offered", () => {
         .hydrate([profile("one", false), profile("two", true)]),
     );
     expect(await screen.findByRole("button")).toBeVisible();
+
+    // An answer for the profile before comes too late.
+    let late: (value: ClaudeSessions) => void = () => {};
+    listSessions.mockReturnValueOnce(new Promise((resolve) => (late = resolve)));
+    act(() =>
+      useProfileStore
+        .getState()
+        .hydrate([profile("one", true), profile("two", false)]),
+    );
+    listSessions.mockResolvedValue({ available: false, sessions: [] });
+    act(() =>
+      useProfileStore
+        .getState()
+        .hydrate([profile("one", false), profile("two", true)]),
+    );
+    await waitFor(() => expect(screen.queryByRole("button")).toBeNull());
+    await act(async () => late({ available: true, sessions: [] }));
+    expect(screen.queryByRole("button")).toBeNull();
     act(() => useProfileStore.getState().hydrate([]));
   });
 });

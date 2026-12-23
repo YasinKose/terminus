@@ -14,6 +14,7 @@ import {
   useAttentionStore,
 } from "@/features/notifications/attention";
 import { addTerminal } from "@/features/sessions/sessionActions";
+import { useSessionMemory } from "@/features/sessions/sessionMemory";
 import * as runtime from "@/features/terminal/runtime";
 import { useUiStore } from "@/features/ui/uiStore";
 import { changeLayout } from "@/features/workspaces/layout";
@@ -328,7 +329,7 @@ describe("closing what the user agreed to", () => {
       workspaceCount: 1,
     };
     const quitting = executeClose(request, { ...deps, destroyWindow });
-    expect(useUiStore.getState().closingWorkspaces).toEqual(["ws-1"]);
+    expect(useUiStore.getState().closingWorkspaces).toBe("all");
     store.ensureSession("t-2", "p1");
     await quitting;
     expect(fakePtyApi.closePty).not.toHaveBeenCalled();
@@ -361,5 +362,28 @@ describe("closing what the user agreed to", () => {
     ).rejects.toThrow("stuck");
     expect([status("t-1"), status("t-2")]).toEqual(["exited", "error"]);
     expect(fakeRegistry.delete).not.toHaveBeenCalled();
+  });
+
+  it("goes on as before when the window cannot be closed", async () => {
+    useTerminalStore.getState().ensureSession("t-1", "p1");
+    const request: CloseRequest = {
+      kind: "application",
+      terminalIds: ["t-1"],
+      projectCount: 1,
+      workspaceCount: 1,
+    };
+    const destroyWindow = async () => {
+      throw new Error("no window");
+    };
+    await expect(
+      executeClose(request, { ...deps, destroyWindow }),
+    ).rejects.toThrow("no window");
+    expect(useCloseRequestStore.getState().allowExit).toBe(false);
+    expect(useUiStore.getState().closingWorkspaces).toEqual([]);
+    expect(status("t-1")).toBe("exited");
+    expect(fakeRegistry.delete).not.toHaveBeenCalled();
+    useSessionMemory.getState().remember("t-1", { title: "Kept" });
+    expect(useSessionMemory.getState().entries["t-1"]).toBeDefined();
+    useSessionMemory.getState().forget("t-1");
   });
 });

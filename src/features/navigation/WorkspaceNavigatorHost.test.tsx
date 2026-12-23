@@ -74,13 +74,27 @@ function renderHost(onCommit = vi.fn()) {
 }
 
 it("stays closed behind a dialog", () => {
-  renderHost();
+  const onCommit = renderHost();
+  const navigator = () =>
+    screen.queryByRole("region", { name: "Workspace navigator" });
   const dialog = render(<OverlayMark />);
   holdDefaultTrigger();
-  expect(screen.queryByRole("region", { name: "Workspace navigator" })).toBeNull();
+  expect(navigator()).toBeNull();
   dialog.unmount();
   holdDefaultTrigger();
-  expect(screen.getByRole("region", { name: "Workspace navigator" })).toBeInTheDocument();
+  fireEvent.keyDown(window, {
+    key: "ArrowRight",
+    ctrlKey: true,
+    altKey: true,
+    shiftKey: true,
+  });
+  expect(navigator()).not.toBeNull();
+
+  // An update that is ready can open one at any time.
+  render(<OverlayMark />);
+  expect(navigator()).toBeNull();
+  fireEvent.keyUp(window, { key: "Shift", ctrlKey: true, altKey: true });
+  expect(onCommit).not.toHaveBeenCalled();
 });
 
 function holdDefaultTrigger(target: Window | HTMLElement = window) {

@@ -229,7 +229,11 @@ export function WorkspaceNavigatorHost({
     window.addEventListener("keydown", onKeyDown, true);
     window.addEventListener("keyup", onKeyUp, true);
     window.addEventListener("blur", cancelSession);
+    const unsubscribe = useOverlays.subscribe(({ open }) => {
+      if (open > 0 && sessionRef.current) cancelSession();
+    });
     return () => {
+      unsubscribe();
       window.removeEventListener("keydown", onKeyDown, true);
       window.removeEventListener("keyup", onKeyUp, true);
       window.removeEventListener("blur", cancelSession);

@@ -1,8 +1,4 @@
-import {
-  lastSelection,
-  noteSelection,
-  useProjectStore,
-} from "@/features/projects/projectStore";
+import { useProjectStore } from "@/features/projects/projectStore";
 import { useSettingsStore } from "@/features/settings/settingsStore";
 import { useSourcePreviewStore } from "@/features/source-preview/sourcePreviewStore";
 import { getDefaultTerminalRuntimeRegistryIfInitialized } from "@/features/terminal/runtime";
@@ -10,6 +6,7 @@ import { useUiStore } from "@/features/ui/uiStore";
 import { parseRoot } from "@/features/panes/parseRoot";
 import { setPaneHidden } from "@/features/panes/tree";
 import { changeLayout, toRecord } from "@/features/workspaces/layout";
+import { lastSelection, noteSelection } from "@/features/workspaces/selection";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import { findTerminal, type FoundTerminal } from "./findTerminal";
 

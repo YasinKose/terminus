@@ -1,11 +1,11 @@
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OverlayMark } from "@/components/ui/overlay-mark";
-import { noteSelection, useProjectStore } from "@/features/projects/projectStore";
+import { useProjectStore } from "@/features/projects/projectStore";
 import { useSettingsStore } from "@/features/settings/settingsStore";
 import { useSourcePreviewStore } from "@/features/source-preview/sourcePreviewStore";
 import { useUiStore } from "@/features/ui/uiStore";
-import { changeLayout } from "@/features/workspaces/layout";
+import { activatePane, changeLayout } from "@/features/workspaces/layout";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import {
   forgetTerminal,
@@ -383,7 +383,8 @@ describe("openTerminal", () => {
     const busy = new Promise<void>((resolve) => (done = resolve));
     void changeLayout(() => busy);
     const opening = openTerminal("b");
-    noteSelection();
+    // Even the pane that is selected already.
+    void activatePane("w2", "c");
     done();
     await opening;
     expect(saveWorkspace).not.toHaveBeenCalled();

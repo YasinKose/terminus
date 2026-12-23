@@ -20,6 +20,7 @@ import {
 import { useRecoveryStore } from "@/features/settings/recoveryStore";
 import type { BootstrapState } from "@/lib/tauri/contracts";
 import { chooseRestoredProjectId } from "@/features/projects/selection";
+import { noteSelection } from "@/features/workspaces/selection";
 
 export const DEFAULT_PROJECT_COLOR = "#2DD4BF";
 
@@ -98,18 +99,6 @@ const applyBootstrapState = async (
   }
   setState({ bootstrapped: true });
 };
-
-let selections = 0;
-
-/** Counts what the user goes to, so that a slow earlier wish cannot win. */
-export function noteSelection(): number {
-  selections += 1;
-  return selections;
-}
-
-export function lastSelection(): number {
-  return selections;
-}
 
 export const useProjectStore = create<ProjectStoreState>((set, get) => ({
   projects: [],

@@ -98,9 +98,11 @@ impl Terminal {
     /// Runs `COMMAND` like Terminus does; None when the prompt was not free.
     fn run(&self) -> Option<CommandRun> {
         match self.session.wait_for_prompt(false) {
-            PromptState::Ready(typed) => {
-                Some(self.session.run_at_prompt(typed, COMMAND).expect("run"))
-            }
+            PromptState::Ready(typed) => Some(
+                self.session
+                    .run_at_prompt(typed, COMMAND, || true)
+                    .expect("run"),
+            ),
             _ => None,
         }
     }
@@ -171,7 +173,10 @@ fn runs_a_command_nobody_asked_for_once_the_shell_is_ready() {
         let PromptState::Ready(typed) = shell.session.wait_for_prompt(true) else {
             panic!("{} shows a prompt", shell.name);
         };
-        let ran = shell.session.run_at_prompt(typed, COMMAND).expect("run");
+        let ran = shell
+            .session
+            .run_at_prompt(typed, COMMAND, || true)
+            .expect("run");
         assert_eq!(ran, CommandRun::Started, "{}", shell.name);
         shell.wait_for_file("ran");
     }
@@ -299,11 +304,38 @@ fn keys_of_the_user_call_it_off() {
             panic!("{} shows a prompt", shell.name);
         };
         shell.write("touch mine\r");
-        let ran = shell.session.run_at_prompt(typed, COMMAND).expect("run");
+        let ran = shell
+            .session
+            .run_at_prompt(typed, COMMAND, || true)
+            .expect("run");
         assert_eq!(ran, CommandRun::Unfinished, "{}", shell.name);
         shell.wait_for_file("mine");
         sleep(Duration::from_millis(300));
         assert_eq!(shell.files(), ["mine"], "{}", shell.name);
+    }
+}
+
+/// Getting a new prompt takes time, in which the reason can go away.
+#[test]
+fn asks_last_whether_it_is_still_wanted() {
+    for shell in shells("") {
+        shell.session.wait_for_prompt(true);
+        shell.write("ls\r");
+        sleep(Duration::from_millis(300));
+        let PromptState::Ready(typed) = shell.session.wait_for_prompt(false) else {
+            panic!("{} shows a prompt", shell.name);
+        };
+        let output = || shell.output.lock().expect("output").len();
+        let before = output();
+        let ran = shell.session.run_at_prompt(typed, COMMAND, || {
+            // fish draws nothing when there was nothing to drop.
+            assert!(output() > before || shell.name.ends_with("fish"));
+            false
+        });
+        assert_eq!(ran.expect("run"), CommandRun::Unwanted, "{}", shell.name);
+        shell.write("touch free\r");
+        shell.wait_for_file("free");
+        assert_eq!(shell.files(), ["free"], "{}", shell.name);
     }
 }
 
@@ -333,7 +365,7 @@ fn never_reaches_the_shell_that_came_after() {
         shell.manager.close(ID).expect("close");
         assert_eq!(shell.session.wait_for_prompt(false), PromptState::Busy);
         assert!(!matches!(
-            shell.session.run_at_prompt(typed, COMMAND),
+            shell.session.run_at_prompt(typed, COMMAND, || true),
             Ok(CommandRun::Started)
         ));
     }

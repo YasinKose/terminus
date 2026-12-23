@@ -74,6 +74,8 @@ pub enum CommandRun {
     Started,
     Busy,
     Unfinished,
+    /// The caller no longer wants it.
+    Unwanted,
 }
 
 pub struct PtySession {
@@ -267,10 +269,19 @@ impl PtySession {
 
     /// Runs a command at the prompt that `wait_for_prompt` found. Types nothing
     /// when the user has typed since, or when a program has the terminal.
-    pub fn run_at_prompt(&self, typed: TypedInput, command: &str) -> Result<CommandRun, AppError> {
+    /// `wanted` is asked last, as a new prompt can take a while.
+    pub fn run_at_prompt(
+        &self,
+        typed: TypedInput,
+        command: &str,
+        wanted: impl FnOnce() -> bool,
+    ) -> Result<CommandRun, AppError> {
         // Enter does not always end a command: a quote may still be open.
         if typed.count > 0 && !self.interrupt_prompt(typed)? {
             return Ok(self.why_not(typed));
+        }
+        if !wanted() {
+            return Ok(CommandRun::Unwanted);
         }
         {
             let mut input = self.input.lock().expect("input");

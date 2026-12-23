@@ -38,7 +38,10 @@ const defaultProfile = () => useProfileStore.getState().getDefault();
 async function load(projectId: string): Promise<ClaudeSession[]> {
   const checkedWith = defaultProfile();
   const { available, sessions } = await getClaudeApi().listSessions(projectId);
-  useClaudeImport.setState({ available, checkedWith });
+  // Another profile can have become the default since.
+  if (defaultProfile() === checkedWith) {
+    useClaudeImport.setState({ available, checkedWith });
+  }
   const present = new Set(
     Object.values(useSessionMemory.getState().entries).map(
       ({ claude }) => claude,

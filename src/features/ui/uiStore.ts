@@ -37,8 +37,8 @@ export interface UiStoreState {
   keepWorkspaceEmpty: (workspaceId: string) => void;
   stopKeepingEmpty: (workspaceId: string) => void;
   /** Workspaces whose terminals are being ended; none may start there. */
-  closingWorkspaces: string[];
-  setClosingWorkspaces: (workspaceIds: string[]) => void;
+  closingWorkspaces: string[] | "all";
+  setClosingWorkspaces: (workspaceIds: string[] | "all") => void;
 }
 
 export const useUiStore = create<UiStoreState>((set, get) => ({

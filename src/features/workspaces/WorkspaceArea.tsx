@@ -51,7 +51,7 @@ export function WorkspaceArea({
   const closing = useUiStore((s) => s.closingWorkspaces);
 
   const initialized = workspaces.filter(
-    (w) => w.initialized && !closing.includes(w.id),
+    (w) => w.initialized && closing !== "all" && !closing.includes(w.id),
   );
 
   const report = useCallback(

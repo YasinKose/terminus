@@ -101,14 +101,15 @@ fn resume(session: &PtySession, claude_id: &str, unasked: bool) -> Result<Claude
         return Ok(ClaudeResume::Missing);
     };
     // The wait was long enough to open it in another terminal.
-    if is_running(&config, claude_id) {
-        return Ok(ClaudeResume::Running);
-    }
-    Ok(match session.run_at_prompt(typed, &command)? {
-        CommandRun::Started => ClaudeResume::Started,
-        CommandRun::Busy => ClaudeResume::Busy,
-        CommandRun::Unfinished => ClaudeResume::Unfinished,
-    })
+    let still_closed = || !is_running(&config, claude_id);
+    Ok(
+        match session.run_at_prompt(typed, &command, still_closed)? {
+            CommandRun::Started => ClaudeResume::Started,
+            CommandRun::Busy => ClaudeResume::Busy,
+            CommandRun::Unfinished => ClaudeResume::Unfinished,
+            CommandRun::Unwanted => ClaudeResume::Running,
+        },
+    )
 }
 
 /// The Claude session that a terminal has open now.

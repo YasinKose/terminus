@@ -2,6 +2,7 @@ import type { PaneNode, TreeResult } from "@/features/panes/model";
 import { parseRoot } from "@/features/panes/parseRoot";
 import { collectTerminalIds, collectVisibleIds } from "@/features/panes/tree";
 import type { WorkspaceRecord, WorkspaceView } from "@/lib/tauri/contracts";
+import { noteSelection } from "./selection";
 import { useWorkspaceStore } from "./workspaceStore";
 
 export type LayoutChange = (root: PaneNode) => TreeResult<PaneNode>;
@@ -75,6 +76,7 @@ export function activatePane(
   workspaceId: string,
   paneId: string,
 ): Promise<void> {
+  noteSelection();
   return changeLayout(async () => {
     const store = useWorkspaceStore.getState();
     const workspace = store.getWorkspace(workspaceId);

@@ -11,6 +11,16 @@
   PowerShell, not inside WSL. The shell of the terminal is started again with
   the session; Terminus asks first when you have typed something there. A
   session that is open in another terminal has to be closed there by you.
+- Tell an agent something from the field that finds terminals: “tell the agent
+  with the refunds to add tests”. Terminus shows which agent it is and the
+  sentence, which you can change; Enter passes it on. When several agents fit,
+  you choose one. This works with Claude Code sessions, and not on Windows yet.
+- A window with what your agents ask (Command + Shift + Enter, elsewhere
+  Ctrl+Shift+A, or a click on the notification). It goes through the questions
+  of the Claude Code sessions in all terminals, but for those that you have put
+  off or already seen. Choose with the number keys or write your own answer.
+  Explain lets your own Claude say in simple words what is asked. Permissions
+  are still given in the terminal, and on Windows so are the answers.
 - An info mark above every terminal. Point at it to see what the work there is:
   how Claude Code itself sums it up, what you wrote last, what Claude wrote
   last, and whether it waits for you. It is read from the records on this

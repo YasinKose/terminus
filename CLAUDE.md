@@ -16,7 +16,7 @@ archived `legacy/` trees are intentionally excluded from version control.
 ### Still out of v0.2 (park → v0.3+)
 
 - SSH / VDS / remote execution  
-- AI agent orchestration, chat, or “agent IDE”  
+- AI agents that Terminus starts, coordinates, or decides for; chat; “agent IDE”  
 - Custom Terminus background daemon (product)  
 - Developer ID signing, notarization, Homebrew distribution  
 - Plugin marketplace, editor/IDE surfaces  
@@ -39,12 +39,21 @@ archived `legacy/` trees are intentionally excluded from version control.
   its field. It gets facts about the terminals, what their programs ask, and
   pieces of what the user and Claude wrote in their Claude Code sessions, but no
   terminal output, and Terminus only shows what it picks. The same call answers
-  questions about the work in the terminals ("how is ABC-123 going?"). It is
-  never sent to a running session.
-  No other prompts to agents.
+  questions about the work in the terminals ("how is ABC-123 going?").
 - **My agents**: what every agent does and who waits for the user, from what
-  programs report and from Claude Code's own session files. Terminus does not
-  start, steer, or answer agents.
+  programs report and from Claude Code's own session files.
+- **Passing on what the user says**: Terminus passes on what the user wrote to
+  the agent that they chose, and their answers to its questions, only after they
+  press Enter (or click that button). It never answers or decides by itself, and
+  starts no agents. The same field finds the agent and proposes the sentence;
+  the user sees and can change both first. Rust writes only while the session,
+  its question, and what was typed there are still as the user saw them, and the
+  page presses a key only on a screen of Claude Code that it knows. Permissions
+  are given in the terminal. Not on Windows yet.
+- **Explain** in the window with the questions: the same kind of `claude -p`
+  call, only when the user presses the button. It gets what the agent asks (its
+  questions with their options, or what it wants to be allowed to do) and what it
+  wrote right before that.
 - Opening files that the output names in the user's own editor. Rust looks them
   up and only uses known editor links, or Preview for pictures; the default
   program of a file is never asked, and other files are only shown in their

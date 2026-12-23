@@ -105,6 +105,16 @@ Linux `.deb` installations are told about new versions but are updated by hand.
 - **Ask how some work goes** — write “how is ABC-123 going?” in the same field.
   Terminus shows at once which terminals have to do with it, what they do, and
   what was said last; Enter lets your own Claude sum it up.
+- **Tell an agent something** — write “tell the agent with the refunds to add
+  tests” in the same field. Terminus shows which Claude Code session it is and
+  the sentence that goes there; change it if you like, and Enter passes it on.
+  Not on Windows yet.
+- **Answer your agents in one place** — press **⌘⇧↩** (elsewhere Ctrl+Shift+A)
+  and go through what the Claude Code sessions in all terminals ask, the longest
+  wait first. Questions that you have put off or already seen in their terminal
+  are left out. Choose with the number keys or write your own answer; *Explain*
+  lets your own Claude say in simple words what is asked. Permissions are still
+  given in the terminal. On Windows you answer in the terminal for now.
 - **Search in all terminals** — find a text in the output of every terminal and
   in their Claude Code conversations, and go to the terminal. Jump from command
   to command with **⌘⇧↑** and **⌘⇧↓**.
@@ -242,7 +252,7 @@ in [AGENTS.md](AGENTS.md) and [CLAUDE.md](CLAUDE.md).
   Windows it types nothing: it starts the shell of the terminal again with that
   command, and asks first when you have typed something there.
   `--dangerously-skip-permissions` is added only if you turn it on.
-- Two things ask your own Claude Code, which then runs once without tools and
+- Three things ask your own Claude Code, which then runs once without tools and
   keeps no record of it, and only when you press Enter or their button.
 - **Ask Claude** in the import dialog sends the names of the project and its
   folder, the names, folders (inside the project), branches, dates and state of
@@ -257,8 +267,15 @@ in [AGENTS.md](AGENTS.md) and [CLAUDE.md](CLAUDE.md).
   many messages and lines of output words of your request occur, and, while the
   field stays open, your last two questions with their answers. The output
   itself is not sent.
-- Terminus reads what a Claude Code session does from the file that Claude Code
-  keeps about it. It never writes to a running session.
+- **Explain** in the window with the questions sends what the agent there asks:
+  its questions with their options, or what it wants to be allowed to do, and
+  what it wrote right before that.
+- Terminus reads what a Claude Code session does and asks from the files that
+  Claude Code keeps about it.
+- It writes to a running session only what you pass on or answer there, after you
+  press Enter or click that button, and never decides anything for you. Before
+  every key it checks that it is still the same session with the same question
+  and that nobody has typed there meanwhile; otherwise it stops and says so.
 - Searching in all terminals also reads what was said in the Claude Code
   sessions of these terminals. It stays on this computer.
 - A file in terminal output opens only when you click it, in an editor that

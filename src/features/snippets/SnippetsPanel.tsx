@@ -27,6 +27,7 @@ import {
   WorkbenchSectionHeader,
 } from "@/components/workbench/WorkbenchPanel";
 import { useSnippetStore } from "@/features/snippets/snippetStore";
+import { currentPane } from "@/features/workspaces/layout";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import type { Snippet } from "@/lib/tauri/snippets";
 import {
@@ -95,6 +96,13 @@ export function SnippetsPanel({ projectId, open, onClose }: SnippetsPanelProps) 
   }, [open, projectId, refresh, scanMakefile]);
 
   if (!open) return null;
+
+  // Asked on the click: the pane selected last can still wait to be saved.
+  const insert = (body: string) =>
+    void insertIntoSession(
+      activeWorkspaceId && currentPane(activeWorkspaceId),
+      body,
+    );
 
   const canCreate = Boolean(
     projectId && draftName.trim() && !loading && !busy,
@@ -193,9 +201,7 @@ export function SnippetsPanel({ projectId, open, onClose }: SnippetsPanelProps) 
                       <button
                         type="button"
                         className="min-w-0 flex-1 rounded-lg border border-transparent px-2 py-1.5 text-left outline-none hover:border-border/50 hover:bg-surface-raised focus-visible:ring-2 focus-visible:ring-ring/35 disabled:opacity-60"
-                        onClick={() =>
-                          void insertIntoSession(focusedSessionId, snippet.body)
-                        }
+                        onClick={() => insert(snippet.body)}
                         title={t("snippets.insertFocused")}
                         disabled={busy}
                       >
@@ -214,12 +220,7 @@ export function SnippetsPanel({ projectId, open, onClose }: SnippetsPanelProps) 
                             name: snippet.name,
                           })}
                           disabled={busy}
-                          onClick={() =>
-                            void insertIntoSession(
-                              focusedSessionId,
-                              snippet.body,
-                            )
-                          }
+                          onClick={() => insert(snippet.body)}
                         >
                           <Play className="size-3.5" aria-hidden />
                         </ToolbarIconButton>
@@ -273,12 +274,7 @@ export function SnippetsPanel({ projectId, open, onClose }: SnippetsPanelProps) 
                       <button
                         type="button"
                         className="w-full rounded-lg px-2 py-1.5 text-left outline-none hover:bg-surface-raised focus-visible:ring-2 focus-visible:ring-ring/35"
-                        onClick={() =>
-                          void insertIntoSession(
-                            focusedSessionId,
-                            `${target.command}\n`,
-                          )
-                        }
+                        onClick={() => insert(`${target.command}\n`)}
                         disabled={busy}
                       >
                         <span className="block truncate font-mono text-xs text-foreground">

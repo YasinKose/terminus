@@ -26,6 +26,7 @@ import { useUiStore } from "@/features/ui/uiStore";
 import {
   activePaneOf,
   changeLayout,
+  currentPane,
   toRecord,
   updateLayout,
 } from "@/features/workspaces/layout";
@@ -76,7 +77,7 @@ export async function addTerminal(
   options: { direction?: SplitDirection; leaf?: Partial<TerminalLeaf> } = {},
 ): Promise<string | null> {
   const store = () => useWorkspaceStore.getState();
-  const beside = activePaneOf(store().getWorkspace(workspaceId));
+  const beside = currentPane(workspaceId);
   const initialCwd =
     options.leaf?.initialCwd ?? (beside ? await resolveSplitCwd(beside) : "");
   return changeLayout(async () => {

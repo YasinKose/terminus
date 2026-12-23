@@ -2,7 +2,13 @@ import type { PaneNode, TreeResult } from "@/features/panes/model";
 import { parseRoot } from "@/features/panes/parseRoot";
 import { collectTerminalIds, collectVisibleIds } from "@/features/panes/tree";
 import type { WorkspaceRecord, WorkspaceView } from "@/lib/tauri/contracts";
-import { noteSelection } from "./selection";
+import {
+  endWish,
+  noteSelection,
+  wishedInstead,
+  wishedPane,
+  wishPane,
+} from "./selection";
 import { useWorkspaceStore } from "./workspaceStore";
 
 export type LayoutChange = (root: PaneNode) => TreeResult<PaneNode>;
@@ -55,6 +61,12 @@ export function activePaneOf(
   return active && visible.includes(active) ? active : (visible[0] ?? null);
 }
 
+/** Where the user works: the pane they went to last, saved or not yet. */
+export function currentPane(workspaceId: string): string | null {
+  const workspace = useWorkspaceStore.getState().getWorkspace(workspaceId);
+  return (workspace && wishedInstead(workspace)) ?? activePaneOf(workspace);
+}
+
 /** Changes the layout of one workspace; nothing happens when it is gone. */
 export function updateLayout(
   workspaceId: string,
@@ -77,12 +89,18 @@ export function activatePane(
   paneId: string,
 ): Promise<void> {
   noteSelection();
+  const wish = wishPane(workspaceId, paneId);
   return changeLayout(async () => {
-    const store = useWorkspaceStore.getState();
-    const workspace = store.getWorkspace(workspaceId);
-    const root = parseRoot(workspace?.rootJson);
-    if (!workspace || workspace.activePaneId === paneId) return;
-    if (!collectVisibleIds(root).includes(paneId)) return;
-    await store.saveWorkspace(toRecord(workspace, root, paneId));
+    if (wishedPane(workspaceId) !== wish) return;
+    try {
+      const store = useWorkspaceStore.getState();
+      const workspace = store.getWorkspace(workspaceId);
+      const root = parseRoot(workspace?.rootJson);
+      if (!workspace || !collectVisibleIds(root).includes(paneId)) return;
+      if (workspace.activePaneId === paneId && !wish.unsaved) return;
+      await store.saveWorkspace(toRecord(workspace, root, paneId));
+    } finally {
+      endWish(workspaceId, wish);
+    }
   });
 }

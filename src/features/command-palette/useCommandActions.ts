@@ -14,7 +14,7 @@ import {
   showSession,
 } from "@/features/sessions/sessionActions";
 import { useUiStore } from "@/features/ui/uiStore";
-import { activatePane, activePaneOf } from "@/features/workspaces/layout";
+import { activatePane, currentPane } from "@/features/workspaces/layout";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import type { WorkspaceRecord } from "@/lib/tauri/contracts";
 import type { CommandContext } from "./commandRegistry";
@@ -75,25 +75,20 @@ export function useCommandActions(options: {
   );
 
   /** The terminal the user works in; a hidden one never is. */
-  const currentPane = useCallback(
-    () =>
-      activeWorkspaceId
-        ? activePaneOf(
-            useWorkspaceStore.getState().getWorkspace(activeWorkspaceId),
-          )
-        : null,
+  const findCurrent = useCallback(
+    () => (activeWorkspaceId ? currentPane(activeWorkspaceId) : null),
     [activeWorkspaceId],
   );
 
   const closePane = useCallback(() => {
-    const paneId = currentPane();
+    const paneId = findCurrent();
     if (paneId) requestCloseSession(paneId);
-  }, [currentPane]);
+  }, [findCurrent]);
 
   const hidePane = useCallback(async () => {
-    const paneId = currentPane();
+    const paneId = findCurrent();
     if (paneId) await hideSession(paneId);
-  }, [currentPane]);
+  }, [findCurrent]);
 
   const nextWaiting = useCallback(async () => {
     const sessionId = nextWaitingSession();
@@ -105,13 +100,13 @@ export function useCommandActions(options: {
   }, [t]);
 
   const findInTerminal = useCallback(() => {
-    const paneId = currentPane();
+    const paneId = findCurrent();
     if (paneId) useUiStore.getState().openTerminalSearch(paneId);
-  }, [currentPane]);
+  }, [findCurrent]);
 
   const focusNeighborPane = useCallback(
     async (side: Edge) => {
-      const current = currentPane();
+      const current = findCurrent();
       if (!activeWorkspaceId || !current) return;
       const ws = useWorkspaceStore.getState().getWorkspace(activeWorkspaceId);
       const root = parseRoot(ws?.rootJson);
@@ -123,7 +118,7 @@ export function useCommandActions(options: {
       }
       await activatePane(activeWorkspaceId, target);
     },
-    [activeWorkspaceId, currentPane],
+    [activeWorkspaceId, findCurrent],
   );
 
   const toggleFocusPane = useCallback(async () => {
@@ -134,13 +129,13 @@ export function useCommandActions(options: {
       return;
     }
     const ws = useWorkspaceStore.getState().getWorkspace(activeWorkspaceId);
-    const target = currentPane();
+    const target = findCurrent();
     if (!target || collectVisibleIds(parseRoot(ws?.rootJson)).length < 2) {
       return;
     }
     ui.setFocusedPane(activeWorkspaceId, target);
     await activatePane(activeWorkspaceId, target);
-  }, [activeWorkspaceId, currentPane]);
+  }, [activeWorkspaceId, findCurrent]);
 
   const nextWorkspace = useCallback(async () => {
     if (!activeProjectId) return;

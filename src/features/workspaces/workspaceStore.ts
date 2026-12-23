@@ -4,6 +4,7 @@ import {
   tauriWorkspaceApi,
   type WorkspaceApi,
 } from "@/lib/tauri/workspaces";
+import { keepWish } from "./selection";
 
 export interface WorkspaceStoreApi {
   hydrateFromBootstrap: (workspaces: WorkspaceRecord[]) => void;
@@ -65,7 +66,8 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
       .slice()
       .sort((a, b) => a.position - b.position),
 
-  upsertWorkspace: (workspace, opts) => {
+  upsertWorkspace: (record, opts) => {
+    const workspace = keepWish(record);
     set((s) => {
       const existing = s.workspaces.find((w) => w.id === workspace.id);
       const initialized = opts?.initialize

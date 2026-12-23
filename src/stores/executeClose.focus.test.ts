@@ -13,11 +13,21 @@ import {
   signalAttention,
   useAttentionStore,
 } from "@/features/notifications/attention";
-import { addTerminal } from "@/features/sessions/sessionActions";
+import { openTerminal } from "@/features/notifications/openTerminal";
+import { useProjectStore } from "@/features/projects/projectStore";
+import {
+  addTerminal,
+  hideSession,
+  moveSession,
+} from "@/features/sessions/sessionActions";
 import { useSessionMemory } from "@/features/sessions/sessionMemory";
 import * as runtime from "@/features/terminal/runtime";
 import { useUiStore } from "@/features/ui/uiStore";
-import { changeLayout } from "@/features/workspaces/layout";
+import {
+  activatePane,
+  changeLayout,
+  terminalsIn,
+} from "@/features/workspaces/layout";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import {
   resetCloseRequestStoreForTests,
@@ -396,6 +406,152 @@ describe("closing what the user agreed to", () => {
     );
     leave();
     await quitting;
+  });
+
+  describe("while the programs of a workspace end", () => {
+    const save = vi.fn(async (record: WorkspaceRecord) => {
+      useWorkspaceStore.getState().upsertWorkspace(record);
+      return { ...record, initialized: true };
+    });
+    const saveTwo = vi.fn(async (a: WorkspaceRecord, b: WorkspaceRecord) => {
+      const both = [await save(a), await save(b)] as const;
+      return [both[0], both[1]] as [WorkspaceView, WorkspaceView];
+    });
+    const project: CloseRequest = {
+      kind: "project",
+      projectId: "p1",
+      name: "Shop",
+      terminalIds: ["t-1", "t-2"],
+      workspaceCount: 1,
+    };
+    let end = () => {};
+    const other = view({
+      id: "ws-2",
+      projectId: "p2",
+      rootJson: JSON.stringify({
+        type: "split",
+        id: "s-2",
+        direction: "row",
+        children: [createTerminalLeaf("u-1"), createTerminalLeaf("u-2")],
+        sizes: [50, 50],
+      }),
+      activePaneId: "u-1",
+    });
+    const get = (id: string) => useWorkspaceStore.getState().getWorkspace(id);
+
+    let closing: Promise<void>;
+
+    /** Returns while the first program is still ending. */
+    async function begin(request: CloseRequest): Promise<void> {
+      closing = executeClose(request, deps);
+      await vi.waitFor(() => expect(fakePtyApi.closePty).toHaveBeenCalled());
+    }
+
+    beforeEach(() => {
+      vi.mocked(fakePtyApi.closePty).mockImplementationOnce(
+        () => new Promise<void>((resolve) => (end = resolve)),
+      );
+      removeWorkspace.mockImplementation(async () => {
+        useWorkspaceStore.setState((state) => ({
+          workspaces: state.workspaces.filter(({ id }) => id !== "ws-1"),
+        }));
+      });
+      useWorkspaceStore.setState({
+        workspaces: [view(), other],
+        activeWorkspaceId: "ws-2",
+        saveWorkspace: save,
+        saveTwoWorkspaces: saveTwo,
+      });
+    });
+
+    it("changes other workspaces at once", async () => {
+      await begin(workspaceRequest(["t-1", "t-2"]));
+      await activatePane("ws-2", "u-2");
+      expect(get("ws-2")?.activePaneId).toBe("u-2");
+      expect(get("ws-1")).not.toBeNull();
+      end();
+      await closing;
+      expect(get("ws-1")).toBeNull();
+      expect(status("t-1")).toBeUndefined();
+    });
+
+    it("changes other terminals while one ends", async () => {
+      await begin(terminalRequest);
+      await activatePane("ws-2", "u-2");
+      expect(get("ws-2")?.activePaneId).toBe("u-2");
+      await hideSession("t-1");
+      end();
+      await closing;
+      expect(terminalsIn([get("ws-1")!])).toEqual(["t-2"]);
+    });
+
+    it("takes nothing in or out of that workspace", async () => {
+      await begin(workspaceRequest(["t-1", "t-2"]));
+      await moveSession("u-1", "ws-1");
+      await moveSession("t-2", "ws-2");
+      await openTerminal("t-2");
+      expect(await addTerminal("ws-1", { leaf: { initialCwd: "/x" } })).toBeNull();
+      expect(save).not.toHaveBeenCalled();
+      expect(useWorkspaceStore.getState().activeWorkspaceId).toBe("ws-2");
+      end();
+      await closing;
+      expect(terminalsIn([get("ws-2")!])).toEqual(["u-1", "u-2"]);
+    });
+
+    it("asks again when its project got a terminal meanwhile", async () => {
+      useProjectStore.setState({ removeProject: vi.fn(async () => undefined) });
+      for (const id of ["t-1", "t-2"]) {
+        useTerminalStore.getState().ensureSession(id, "p1");
+      }
+      await begin(project);
+      useWorkspaceStore.getState().upsertWorkspace(
+        view({
+          id: "ws-3",
+          rootJson: JSON.stringify(createTerminalLeaf("t-3")),
+        }),
+      );
+      end();
+      await closing;
+      expect(useProjectStore.getState().removeProject).not.toHaveBeenCalled();
+      expect(fakePtyApi.closePty).toHaveBeenCalledTimes(2);
+      expect(useCloseRequestStore.getState().request).toMatchObject({
+        kind: "project",
+        terminalIds: ["t-1", "t-2", "t-3"],
+        workspaceCount: 2,
+      });
+      // What has ended stays that way until the user decides.
+      expect([status("t-1"), status("t-2")]).toEqual(["exited", "exited"]);
+      expect(fakeRegistry.delete).not.toHaveBeenCalled();
+      expect(useUiStore.getState().closingWorkspaces).toEqual([]);
+    });
+
+    it("starts nothing again when it cannot be removed", async () => {
+      for (const id of ["t-1", "t-2"]) {
+        useTerminalStore.getState().ensureSession(id, "p1");
+      }
+      removeWorkspace.mockRejectedValueOnce(new Error("disk full"));
+      await begin(workspaceRequest(["t-1", "t-2"]));
+      end();
+      await expect(closing).rejects.toThrow("disk full");
+      expect([status("t-1"), status("t-2")]).toEqual(["exited", "exited"]);
+      expect(fakeRegistry.delete).not.toHaveBeenCalled();
+      expect(useUiStore.getState().closingWorkspaces).toEqual([]);
+    });
+
+    it("can be closed together with its project", async () => {
+      useProjectStore.setState({
+        removeProject: vi.fn(async () =>
+          useWorkspaceStore.getState().removeProjectWorkspaces("p1"),
+        ),
+      });
+      await begin(workspaceRequest(["t-1", "t-2"]));
+      await executeClose(project, deps);
+      expect(get("ws-1")).toBeNull();
+      end();
+      await closing;
+      expect(removeWorkspace).not.toHaveBeenCalled();
+      expect(useUiStore.getState().closingWorkspaces).toEqual([]);
+    });
   });
 
   it("leaves the question about another terminal open", async () => {

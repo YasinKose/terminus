@@ -5,7 +5,7 @@ import { getDefaultTerminalRuntimeRegistryIfInitialized } from "@/features/termi
 import { useUiStore } from "@/features/ui/uiStore";
 import { parseRoot } from "@/features/panes/parseRoot";
 import { setPaneHidden } from "@/features/panes/tree";
-import { changeLayout, toRecord } from "@/features/workspaces/layout";
+import { changeLayout, isClosing, toRecord } from "@/features/workspaces/layout";
 import { lastSelection, noteSelection } from "@/features/workspaces/selection";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import { findTerminal, type FoundTerminal } from "./findTerminal";
@@ -18,8 +18,13 @@ const MAX_TRIES = 3;
  * when the user has gone somewhere else meanwhile.
  */
 export async function openTerminal(sessionId: string): Promise<void> {
-  const locate = () =>
-    findTerminal(useWorkspaceStore.getState().workspaces, sessionId);
+  const locate = () => {
+    const found = findTerminal(
+      useWorkspaceStore.getState().workspaces,
+      sessionId,
+    );
+    return found && !isClosing(found.workspace.id) ? found : null;
+  };
   let selection = noteSelection();
   const superseded = () => lastSelection() !== selection;
 

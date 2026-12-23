@@ -1,6 +1,7 @@
 import type { PaneNode, TreeResult } from "@/features/panes/model";
 import { parseRoot } from "@/features/panes/parseRoot";
 import { collectTerminalIds, collectVisibleIds } from "@/features/panes/tree";
+import { useUiStore } from "@/features/ui/uiStore";
 import type { WorkspaceRecord, WorkspaceView } from "@/lib/tauri/contracts";
 import {
   endWish,
@@ -18,7 +19,8 @@ let queue: Promise<unknown> = Promise.resolve();
 /**
  * Runs layout changes one after the other. A change is saved before the store
  * shows it, so two at once would start from the same layout and one would be
- * lost, together with the terminals it added. Do not nest.
+ * lost, together with the terminals it added. Do not nest, and wait for no
+ * program in here: until it ends, all that the user does would wait as well.
  */
 export function changeLayout<T>(change: () => Promise<T>): Promise<T> {
   const run = queue.then(change, change);
@@ -41,6 +43,18 @@ export function toRecord(
     createdAt: workspace.createdAt,
     updatedAt: Date.now(),
   };
+}
+
+/** A workspace takes no more changes while its programs are being ended. */
+export function isClosing(workspaceId: string): boolean {
+  return useUiStore.getState().closingWorkspaces.includes(workspaceId);
+}
+
+/** A workspace whose layout can be changed. */
+export function openWorkspace(workspaceId: string): WorkspaceView | null {
+  return isClosing(workspaceId)
+    ? null
+    : useWorkspaceStore.getState().getWorkspace(workspaceId);
 }
 
 /** Every terminal of some workspaces, hidden ones included. */
@@ -74,13 +88,14 @@ export function updateLayout(
   activePaneId?: string,
 ): Promise<void> {
   return changeLayout(async () => {
-    const store = useWorkspaceStore.getState();
-    const workspace = store.getWorkspace(workspaceId);
+    const workspace = openWorkspace(workspaceId);
     const root = parseRoot(workspace?.rootJson);
     if (!workspace || !root) return;
     const next = change(root);
     if (!next.ok) throw new Error(next.error);
-    await store.saveWorkspace(toRecord(workspace, next.value, activePaneId));
+    await useWorkspaceStore
+      .getState()
+      .saveWorkspace(toRecord(workspace, next.value, activePaneId));
   });
 }
 
@@ -93,12 +108,13 @@ export function activatePane(
   return changeLayout(async () => {
     if (wishedPane(workspaceId) !== wish) return;
     try {
-      const store = useWorkspaceStore.getState();
-      const workspace = store.getWorkspace(workspaceId);
+      const workspace = openWorkspace(workspaceId);
       const root = parseRoot(workspace?.rootJson);
       if (!workspace || !collectVisibleIds(root).includes(paneId)) return;
       if (workspace.activePaneId === paneId && !wish.unsaved) return;
-      await store.saveWorkspace(toRecord(workspace, root, paneId));
+      await useWorkspaceStore
+        .getState()
+        .saveWorkspace(toRecord(workspace, root, paneId));
     } finally {
       endWish(workspaceId, wish);
     }

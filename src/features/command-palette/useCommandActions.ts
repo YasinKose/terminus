@@ -13,12 +13,22 @@ import {
   requestCloseSession,
   showSession,
 } from "@/features/sessions/sessionActions";
+import { getDefaultTerminalRuntimeRegistryIfInitialized } from "@/features/terminal/runtime";
 import { useUiStore } from "@/features/ui/uiStore";
 import { activatePane, currentPane } from "@/features/workspaces/layout";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import type { WorkspaceRecord } from "@/lib/tauri/contracts";
 import type { CommandContext } from "./commandRegistry";
 import { useTranslation } from "react-i18next";
+
+/** Selects a pane and takes the keyboard along, even back to the saved one. */
+async function goToPane(workspaceId: string, paneId: string): Promise<void> {
+  await activatePane(workspaceId, paneId);
+  const { activeWorkspaceId } = useWorkspaceStore.getState();
+  if (activeWorkspaceId !== workspaceId) return;
+  if (currentPane(workspaceId) !== paneId) return;
+  getDefaultTerminalRuntimeRegistryIfInitialized()?.get(paneId)?.focus();
+}
 
 export function useCommandActions(options: {
   setPaletteOpen: (open: boolean) => void;
@@ -116,7 +126,7 @@ export function useCommandActions(options: {
       if (ui.focusedPanes[activeWorkspaceId]) {
         ui.setFocusedPane(activeWorkspaceId, target);
       }
-      await activatePane(activeWorkspaceId, target);
+      await goToPane(activeWorkspaceId, target);
     },
     [activeWorkspaceId, findCurrent],
   );
@@ -134,7 +144,7 @@ export function useCommandActions(options: {
       return;
     }
     ui.setFocusedPane(activeWorkspaceId, target);
-    await activatePane(activeWorkspaceId, target);
+    await goToPane(activeWorkspaceId, target);
   }, [activeWorkspaceId, findCurrent]);
 
   const nextWorkspace = useCallback(async () => {

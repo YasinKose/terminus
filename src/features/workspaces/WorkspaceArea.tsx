@@ -10,6 +10,7 @@ import { dropSession } from "@/features/sessions/sessionActions";
 import {
   activatePane,
   changeLayout,
+  openWorkspace,
   toRecord,
   updateLayout,
   type LayoutChange,
@@ -23,11 +24,12 @@ import { useTranslation } from "react-i18next";
 /** The first terminal of an empty workspace, in the project folder. */
 function startFirstTerminal(workspaceId: string): Promise<void> {
   return changeLayout(async () => {
-    const store = useWorkspaceStore.getState();
-    const workspace = store.getWorkspace(workspaceId);
+    const workspace = openWorkspace(workspaceId);
     if (!workspace || workspace.rootJson) return;
     const leaf = createTerminalLeaf(crypto.randomUUID());
-    await store.saveWorkspace(toRecord(workspace, leaf, leaf.id));
+    await useWorkspaceStore
+      .getState()
+      .saveWorkspace(toRecord(workspace, leaf, leaf.id));
   });
 }
 

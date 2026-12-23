@@ -38,7 +38,8 @@ export interface UiStoreState {
   stopKeepingEmpty: (workspaceId: string) => void;
   /** Workspaces whose terminals are being ended; none may start there. */
   closingWorkspaces: string[];
-  setClosingWorkspaces: (workspaceIds: string[]) => void;
+  startClosing: (workspaceIds: string[]) => void;
+  stopClosing: (workspaceIds: string[]) => void;
   /** The user agreed to quit; no workspace shows its panes, not even a new one. */
   quitting: boolean;
   setQuitting: (quitting: boolean) => void;
@@ -114,8 +115,20 @@ export const useUiStore = create<UiStoreState>((set, get) => ({
       return { keptEmpty };
     }),
   closingWorkspaces: [],
-  setClosingWorkspaces: (workspaceIds) =>
-    set({ closingWorkspaces: workspaceIds }),
+  startClosing: (workspaceIds) =>
+    set((s) => ({
+      closingWorkspaces: [...s.closingWorkspaces, ...workspaceIds],
+    })),
+  // One of each: a workspace and its project can be closing at the same time.
+  stopClosing: (workspaceIds) =>
+    set((s) => {
+      const closingWorkspaces = [...s.closingWorkspaces];
+      for (const id of workspaceIds) {
+        const index = closingWorkspaces.indexOf(id);
+        if (index >= 0) closingWorkspaces.splice(index, 1);
+      }
+      return { closingWorkspaces };
+    }),
   quitting: false,
   setQuitting: (quitting) => set({ quitting }),
 }));

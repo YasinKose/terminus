@@ -66,41 +66,62 @@ function letGo(sessionId: string, registry: FindRegistry): void {
 }
 
 /**
- * Ends every terminal of some workspaces, then removes them. Layout changes
- * wait and panes are off meanwhile: a terminal opened or shown in between
- * would go on without a place in any list. Does nothing and returns false when
- * a terminal is there that the user did not agree to end.
+ * Ends every terminal of some workspaces, then removes them. Panes are off
+ * meanwhile and nothing can be moved in or out, while other workspaces go on.
+ * Returns false when a terminal is there that the user did not agree to end.
  */
-function closeWorkspaces(
+async function closeWorkspaces(
   listIds: () => string[],
   agreed: string[],
   remove: () => Promise<void>,
   ptyApi: PtyApi,
   registry: FindRegistry,
 ): Promise<boolean> {
-  return changeLayout(async () => {
-    const ids = listIds();
-    const terminals = terminalsIn(
+  const ui = useUiStore.getState();
+  const listTerminals = (ids: string[]) =>
+    terminalsIn(
       useWorkspaceStore
         .getState()
         .workspaces.filter(({ id }) => ids.includes(id)),
     );
-    if (terminals.some((id) => !agreed.includes(id))) return false;
-    const ui = useUiStore.getState();
-    ui.setClosingWorkspaces(ids);
-    try {
-      for (const terminal of terminals) {
-        await endProgram(terminal, ptyApi);
-        letGo(terminal, registry);
-        useSessionMemory.getState().forget(terminal);
-      }
-      await remove();
-      ui.clearFocusedPanes(ids);
-    } finally {
-      ui.setClosingWorkspaces([]);
-    }
-    return true;
+  // After the changes that are being saved, as one may be adding a terminal.
+  const ids = await changeLayout(async () => {
+    const found = listIds();
+    if (listTerminals(found).some((id) => !agreed.includes(id))) return null;
+    ui.startClosing(found);
+    return found;
   });
+  if (!ids) return false;
+
+  const ended: string[] = [];
+  try {
+    for (const id of listTerminals(ids)) {
+      await endProgram(id, ptyApi);
+      ended.push(id);
+    }
+    const removed = await changeLayout(async () => {
+      // A project can have got another workspace since.
+      const left = listTerminals(listIds());
+      if (left.some((id) => !ended.includes(id))) return false;
+      await remove();
+      return true;
+    });
+    if (!removed) {
+      ended.forEach(keepEnded);
+      return false;
+    }
+  } catch (error) {
+    ended.forEach(keepEnded);
+    throw error;
+  } finally {
+    ui.stopClosing(ids);
+  }
+  ui.clearFocusedPanes(ids);
+  for (const id of ended) {
+    letGo(id, registry);
+    useSessionMemory.getState().forget(id);
+  }
+  return true;
 }
 
 function workspacesOf(projectId: string): WorkspaceView[] {
@@ -113,38 +134,38 @@ function keepEnded(sessionId: string): void {
   forgetTerminal(sessionId);
 }
 
-/** Removes a terminal from its workspace, and gives it back if that fails. */
+/** Removes a terminal from the workspace it is in by now. */
+async function takeOut(sessionId: string): Promise<void> {
+  const store = useWorkspaceStore.getState();
+  const workspace = findTerminal(store.workspaces, sessionId)?.workspace;
+  const root = parseRoot(workspace?.rootJson);
+  if (!workspace || !root) return;
+  const ui = useUiStore.getState();
+  ui.stopKeepingEmpty(workspace.id);
+  if (ui.focusedPanes[workspace.id] === sessionId) {
+    ui.setFocusedPane(workspace.id, null);
+  }
+  const removed = removePane(root, sessionId);
+  if (!removed.ok) throw new Error(removed.error);
+  const rootJson = removed.value ? JSON.stringify(removed.value) : null;
+  const active = activePaneOf({
+    rootJson,
+    activePaneId: workspace.activePaneId,
+  });
+  await store.saveWorkspace(toRecord(workspace, removed.value, active));
+}
+
+/** Ends a terminal and removes it, and gives it back if that fails. */
 async function closeTerminal(
   { sessionId, projectId }: Extract<CloseRequest, { kind: "terminal" }>,
   ptyApi: PtyApi,
   registry: FindRegistry,
 ): Promise<void> {
-  // Known as closing, no shell starts in it should it come on screen now.
+  // Known as closing, no shell starts in it should it come on screen meanwhile.
   useTerminalStore.getState().ensureSession(sessionId, projectId);
   await endProgram(sessionId, ptyApi);
   try {
-    const store = useWorkspaceStore.getState();
-    const workspace = findTerminal(store.workspaces, sessionId)?.workspace;
-    const root = parseRoot(workspace?.rootJson);
-    if (workspace && root) {
-      const ui = useUiStore.getState();
-      ui.stopKeepingEmpty(workspace.id);
-      if (ui.focusedPanes[workspace.id] === sessionId) {
-        ui.setFocusedPane(workspace.id, null);
-      }
-      const removed = removePane(root, sessionId);
-      if (!removed.ok) throw new Error(removed.error);
-      await store.saveWorkspace(
-        toRecord(
-          workspace,
-          removed.value,
-          activePaneOf({
-            rootJson: removed.value ? JSON.stringify(removed.value) : null,
-            activePaneId: workspace.activePaneId,
-          }),
-        ),
-      );
-    }
+    await changeLayout(() => takeOut(sessionId));
   } catch (error) {
     keepEnded(sessionId);
     throw error;
@@ -206,8 +227,7 @@ export async function executeClose(
       if (!findTerminal(useWorkspaceStore.getState().workspaces, sessionId)) {
         throw new Error(`terminal not found: ${sessionId}`);
       }
-      // Nothing may show or move it while its shell ends.
-      await changeLayout(() => closeTerminal(request, ptyApi, registry));
+      await closeTerminal(request, ptyApi, registry);
       break;
     }
     case "workspace": {
@@ -219,7 +239,12 @@ export async function executeClose(
       const closed = await closeWorkspaces(
         () => [workspaceId],
         request.terminalIds,
-        () => store().removeWorkspace(workspaceId),
+        // It can be gone together with its project by then.
+        async () => {
+          if (store().getWorkspace(workspaceId)) {
+            await store().removeWorkspace(workspaceId);
+          }
+        },
         ptyApi,
         registry,
       );

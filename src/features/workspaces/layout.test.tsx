@@ -11,6 +11,7 @@ import { useCommandActions } from "@/features/command-palette/useCommandActions"
 import { createTerminalLeaf } from "@/features/panes/model";
 import { SnippetsPanel } from "@/features/snippets/SnippetsPanel";
 import { useSnippetStore } from "@/features/snippets/snippetStore";
+import * as runtime from "@/features/terminal/runtime";
 import type { WorkspaceRecord } from "@/lib/tauri/contracts";
 import { useCloseRequestStore } from "@/stores/closeRequestStore";
 import { activatePane, changeLayout, currentPane } from "./layout";
@@ -97,6 +98,31 @@ it("puts a snippet into the pane the user went to", async () => {
   expect(insertIntoSession).toHaveBeenCalledWith("b", "make clean\n");
   done();
   await act(() => going);
+});
+
+it("takes the keyboard along when it goes back before that is saved", async () => {
+  const focus = vi.fn();
+  const find = vi
+    .spyOn(runtime, "getDefaultTerminalRuntimeRegistryIfInitialized")
+    .mockReturnValue({
+      get: (id: string) => ({ focus: () => focus(id) }),
+    } as never);
+  const { result } = renderHook(() =>
+    useCommandActions({ setPaletteOpen: () => {} }),
+  );
+  const done = busy();
+  await Promise.resolve();
+  // The click gave the keyboard to b; a is still the saved one.
+  const going = activatePane("w1", "b");
+  const back = result.current.focusNeighborPane("left");
+  done();
+  await act(async () => {
+    await Promise.all([going, back]);
+  });
+  expect(saved).not.toHaveBeenCalled();
+  expect(currentPane("w1")).toBe("a");
+  expect(focus).toHaveBeenLastCalledWith("a");
+  find.mockRestore();
 });
 
 it("saves only the last of several selections", async () => {

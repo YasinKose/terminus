@@ -27,6 +27,8 @@ import {
   activePaneOf,
   changeLayout,
   currentPane,
+  isClosing,
+  openWorkspace,
   toRecord,
   updateLayout,
 } from "@/features/workspaces/layout";
@@ -36,6 +38,7 @@ import { useCloseRequestStore } from "@/stores/closeRequestStore";
 import { currentSessionTitle } from "./sessionTitle";
 import { listWaiting } from "./waitingSessions";
 
+/** Where a terminal is, unless its whole workspace is being closed. */
 function locate(
   sessionId: string,
 ): { workspace: WorkspaceView; leaf: TerminalLeaf; root: PaneNode } | null {
@@ -44,7 +47,9 @@ function locate(
     sessionId,
   );
   const root = parseRoot(found?.workspace.rootJson);
-  return found && root ? { ...found, root } : null;
+  return found && root && !isClosing(found.workspace.id)
+    ? { ...found, root }
+    : null;
 }
 
 function unwrap<T>(result: TreeResult<T>): T {
@@ -76,12 +81,11 @@ export async function addTerminal(
   workspaceId: string,
   options: { direction?: SplitDirection; leaf?: Partial<TerminalLeaf> } = {},
 ): Promise<string | null> {
-  const store = () => useWorkspaceStore.getState();
   const beside = currentPane(workspaceId);
   const initialCwd =
     options.leaf?.initialCwd ?? (beside ? await resolveSplitCwd(beside) : "");
   return changeLayout(async () => {
-    const workspace = store().getWorkspace(workspaceId);
+    const workspace = openWorkspace(workspaceId);
     if (!workspace) return null;
     const leaf = createTerminalLeaf(crypto.randomUUID(), {
       ...options.leaf,
@@ -103,7 +107,9 @@ export async function addTerminal(
         : leaf;
     // Otherwise the new terminal would be behind the maximised one.
     leaveMaximised(workspaceId);
-    await store().saveWorkspace(toRecord(workspace, next, leaf.id));
+    await useWorkspaceStore
+      .getState()
+      .saveWorkspace(toRecord(workspace, next, leaf.id));
     return leaf.id;
   });
 }
@@ -114,8 +120,7 @@ export function addHiddenTerminals(
   leaves: TerminalLeaf[],
 ): Promise<void> {
   return changeLayout(async () => {
-    const store = useWorkspaceStore.getState();
-    const workspace = store.getWorkspace(workspaceId);
+    const workspace = openWorkspace(workspaceId);
     if (!workspace) throw new Error(`workspace not found: ${workspaceId}`);
     const root = leaves.reduce<PaneNode | null>(
       (current, leaf) =>
@@ -124,7 +129,9 @@ export function addHiddenTerminals(
         ),
       parseRoot(workspace.rootJson),
     );
-    await store.saveWorkspace(toRecord(workspace, root));
+    await useWorkspaceStore
+      .getState()
+      .saveWorkspace(toRecord(workspace, root));
   });
 }
 
@@ -172,7 +179,7 @@ export function moveSession(
   return changeLayout(async () => {
     const store = useWorkspaceStore.getState();
     const found = locate(sessionId);
-    const target = store.getWorkspace(workspaceId);
+    const target = openWorkspace(workspaceId);
     if (!found || !target || found.workspace.id === workspaceId) return;
     const { workspace: source, root, leaf } = found;
     const initialCwd = await folderAfterMove(
@@ -228,7 +235,7 @@ export async function dropSession(drag: DragState): Promise<void> {
       leaveMaximised(from.id);
       return null;
     }
-    const target = store.getWorkspace(result.destWorkspaceId);
+    const target = openWorkspace(result.destWorkspaceId);
     const leaf = locate(paneId)?.leaf;
     if (!target || !leaf) return null;
     const initialCwd = await folderAfterMove(

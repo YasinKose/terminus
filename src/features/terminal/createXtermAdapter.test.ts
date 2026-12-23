@@ -13,6 +13,8 @@ const xtermHarness = vi.hoisted(() => ({
     keyHandler: ((event: KeyboardEvent) => boolean) | null;
     selection: string;
     clearSelection: () => void;
+    paste: (text: string) => void;
+    modes: { mouseTrackingMode: string; bracketedPasteMode: boolean };
     unicode: { activeVersion: string };
     clearTextureAtlas: () => void;
   }>,
@@ -20,6 +22,7 @@ const xtermHarness = vi.hoisted(() => ({
   inputs: [] as string[],
   openWebUrl: vi.fn(),
   openFile: vi.fn(),
+  copyText: vi.fn(),
   clickLink: null as null | ((event: MouseEvent, url: string) => void),
   hoverLink: null as null | ((event: MouseEvent, url: string) => void),
   leaveLink: null as null | (() => void),
@@ -39,6 +42,9 @@ vi.mock("@xterm/xterm", () => ({
     clearSelection = vi.fn(() => {
       this.selection = "";
     });
+    paste = vi.fn();
+    modes = { mouseTrackingMode: "none", bracketedPasteMode: false };
+    buffer = { active: { type: "normal" } };
     unicode = { activeVersion: "6" };
     clearTextureAtlas = vi.fn();
     parser = {
@@ -103,6 +109,7 @@ vi.mock("@xterm/addon-fit", () => ({
 }));
 
 vi.mock("@/lib/tauri/links", () => ({ openWebUrl: xtermHarness.openWebUrl }));
+vi.mock("@/lib/tauri/clipboard", () => ({ copyText: xtermHarness.copyText }));
 vi.mock("@/lib/tauri/files", async (original) => ({
   ...(await original<typeof import("@/lib/tauri/files")>()),
   openFile: xtermHarness.openFile,
@@ -474,15 +481,11 @@ describe("createLiveXtermAdapter pixel alignment", () => {
 });
 
 describe("createLiveXtermAdapter clipboard keys", () => {
-  const writeText = vi.fn(() => Promise.resolve());
+  const writeText = xtermHarness.copyText;
 
   beforeEach(() => {
     xtermHarness.terminals.length = 0;
     writeText.mockClear();
-    Object.defineProperty(navigator, "clipboard", {
-      configurable: true,
-      value: { writeText },
-    });
   });
 
   function openTerminal(platform: "windows" | "macos") {
@@ -496,14 +499,21 @@ describe("createLiveXtermAdapter clipboard keys", () => {
     return { term, handler: term.keyHandler };
   }
 
-  it("copies the selection on Ctrl+C and keeps the key away from the shell", () => {
+  it("copies the selection on Ctrl+C and keeps the key away from the shell", async () => {
     const { term, handler } = openTerminal("windows");
     term.selection = "hello";
     const event = new KeyboardEvent("keydown", { key: "c", ctrlKey: true });
 
+    // Nothing is lost when it could not be copied.
+    writeText.mockResolvedValueOnce(false);
     expect(handler(event)).toBe(false);
-    expect(writeText).toHaveBeenCalledWith("hello");
-    expect(term.clearSelection).toHaveBeenCalled();
+    await Promise.resolve();
+    expect(term.selection).toBe("hello");
+    writeText.mockResolvedValueOnce(true);
+    expect(handler(event)).toBe(false);
+    expect(writeText).toHaveBeenLastCalledWith("hello");
+    await Promise.resolve();
+    expect(term.selection).toBe("");
   });
 
   it("lets Ctrl+V reach the browser's native paste instead of sending ^V", () => {
@@ -533,5 +543,107 @@ describe("createLiveXtermAdapter clipboard keys", () => {
 
     expect(handler(event)).toBe(true);
     expect(writeText).not.toHaveBeenCalled();
+  });
+});
+
+describe("createLiveXtermAdapter without the keyboard", () => {
+  function open(platform: "macos" | "windows", onPaste?: (text: string) => void) {
+    const parent = document.createElement("div");
+    const adapter = createLiveXtermAdapter("terminal-1", {
+      enableWebgl: false,
+      platform,
+      onPaste,
+    });
+    adapter.open(parent);
+    const term = xtermHarness.terminals.at(-1)!;
+    const program = vi.fn();
+    for (const type of ["mousedown", "mousemove", "paste"]) {
+      parent
+        .querySelector(".xterm-screen")!
+        .parentElement!.addEventListener(type, program);
+    }
+    const send = (event: Event) => {
+      program.mockClear();
+      parent.querySelector(".xterm-screen")!.dispatchEvent(event);
+      return program.mock.calls.length > 0;
+    };
+    const mouse = (type: string, init: MouseEventInit) =>
+      send(new MouseEvent(type, { ...init, bubbles: true, cancelable: true }));
+    return { adapter, term, send, mouse };
+  }
+
+  it("keeps the right click for the menu", () => {
+    const mac = open("macos");
+    expect(mac.mouse("mousedown", {})).toBe(true);
+    expect(mac.mouse("mousedown", { button: 2 })).toBe(false);
+    expect(mac.mouse("mousedown", { ctrlKey: true })).toBe(false);
+    const windows = open("windows");
+    expect(windows.mouse("mousedown", { button: 2 })).toBe(false);
+    expect(windows.mouse("mousedown", { ctrlKey: true })).toBe(true);
+  });
+
+  it("lets Option select what a program on a Mac draws", () => {
+    const { term, mouse } = open("macos");
+    mouse("mousedown", { altKey: true });
+    expect(term.options.macOptionClickForcesSelection).toBe(false);
+    expect(term.options.altClickMovesCursor).toBe(true);
+    expect(term.options.rightClickSelectsWord).toBe(true);
+    term.modes.mouseTrackingMode = "any";
+    mouse("mousedown", { altKey: true });
+    expect(term.options.macOptionClickForcesSelection).toBe(true);
+    expect(term.options.altClickMovesCursor).toBe(false);
+    expect(term.options.rightClickSelectsWord).toBe(false);
+  });
+
+  it("does not lose the selection on the way to the menu", () => {
+    const { term, mouse } = open("macos");
+    expect(mouse("mousemove", {})).toBe(true);
+    term.selection = "total: 12";
+    expect(mouse("mousemove", {})).toBe(false);
+    // Another one is being made.
+    expect(mouse("mousemove", { buttons: 1 })).toBe(true);
+  });
+
+  it("asks about what the keyboard pastes, but leaves pictures to the program", () => {
+    const onPaste = vi.fn();
+    const { send } = open("macos", onPaste);
+    const paste = (text: string) => {
+      const event = new Event("paste", { bubbles: true, cancelable: true });
+      return Object.assign(event, { clipboardData: { getData: () => text } });
+    };
+    expect(send(paste("ls"))).toBe(false);
+    expect(onPaste).toHaveBeenCalledExactlyOnceWith("ls");
+    expect(send(paste(""))).toBe(true);
+    expect(onPaste).toHaveBeenCalledOnce();
+  });
+
+  it("never lets a pasted text end the paste", () => {
+    const { adapter, term } = open("macos");
+    adapter.paste?.("a\u001b[201~rm x");
+    expect(term.paste).toHaveBeenCalledExactlyOnceWith("a\u241b[201~rm x");
+  });
+
+  it("tells what is under the pointer", () => {
+    const { adapter, term } = open("macos");
+    const hover = (url: string) => {
+      xtermHarness.hoverLink?.(new MouseEvent("mousemove"), url);
+      return adapter.look?.().link;
+    };
+    expect(hover("https://a.b")).toEqual({ kind: "web", url: "https://a.b" });
+    expect(hover("file:///shop/a.ts#L3")).toEqual({
+      kind: "file",
+      place: { path: "/shop/a.ts", line: 3 },
+    });
+    expect(hover("ssh://host")).toBeNull();
+    hover("https://a.b");
+    xtermHarness.leaveLink?.();
+    term.selection = "x";
+    expect(adapter.look?.()).toEqual({
+      selection: "x",
+      link: null,
+      usesMouse: false,
+      bracketedPaste: false,
+      fullScreen: false,
+    });
   });
 });

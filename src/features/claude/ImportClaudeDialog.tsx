@@ -1,4 +1,4 @@
-import { LoaderCircle } from "lucide-react";
+import { Spinner } from "@/components/Spinner";
 import { useTranslation } from "react-i18next";
 import {
   Dialog,
@@ -42,10 +42,7 @@ export function ImportClaudeDialog() {
             role="status"
             className="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground"
           >
-            <LoaderCircle
-              aria-hidden
-              className="size-4 animate-spin motion-reduce:animate-none"
-            />
+            <Spinner />
             {t("claude.import.loading")}
           </div>
         )}

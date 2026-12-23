@@ -192,12 +192,6 @@
       "title": "Klavye kısayolları",
       "description": "Bir tuş birleşimine tıklayın, ardından yeni birleşime basın.",
       "resetDefaults": "Varsayılanları sıfırla",
-      "navigator": {
-        "title": "Çalışma Alanı Gezgini",
-        "description": "Değiştirici tuşları basılı tutun, ardından projeler ve çalışma alanları arasında hareket etmek için ok tuşlarını kullanın.",
-        "change": "Çalışma alanı gezgini kısayolunu değiştir",
-        "pressModifiers": "Değiştiricilere basın…"
-      },
       "changeCommand": "{{command}} kısayolunu değiştir",
       "pressKeys": "Tuşlara basın…",
       "keys": {
@@ -208,10 +202,8 @@
       "messages": {
         "empty": "Kısayollar boş olamaz",
         "unmodified": "Değiştiricisiz terminal tuşları atanamaz",
-        "modifiersOnly": "Yalnızca değiştirici tuşları kullanın",
-        "twoModifiers": "En az iki değiştirici tuş kullanın",
         "conflict": "Kısayol başka bir komutla çakışıyor",
-        "saveFailed": "Gezgin kısayolu kaydedilemedi. Tekrar deneyin."
+        "switchKeys": "Ctrl, Alt (Option) veya Command ile birlikte bir tuş seçin. Shift, listede geri gitmek için ayrıldı."
       },
       "unassigned": "Kısayol yok"
     },
@@ -297,6 +289,7 @@
     "hidePane": "Oturumu gizle",
     "nextWaiting": "Sonraki bekleyen oturuma git",
     "toggleWaiting": "Ajanlarım",
+    "switchTerminal": "Terminaller arasında geç (basılı tutun)",
     "previousTerminal": "Önceki terminale dön",
     "findInTerminals": "Tüm terminallerde ara",
     "prevCommand": "Önceki komuta git",
@@ -383,6 +376,15 @@
     }
   },
   "terminal": {
+    "paste": {
+      "noText": "Panoda yapıştırılacak metin yok.",
+      "title_one": "{{count}} satır yapıştırılsın mı?",
+      "title_other": "{{count}} satır yapıştırılsın mı?",
+      "description": "Bu kabuk her satırı ayrı bir komut olarak çalıştırır.",
+      "more_one": "ve {{count}} satır daha",
+      "more_other": "ve {{count}} satır daha",
+      "action": "Yapıştır"
+    },
     "search": {
       "label": "Terminalde bul",
       "previous": "Önceki eşleşme",
@@ -398,18 +400,6 @@
     "processExited": "İşlem sonlandı.",
     "processExitedCode": "İşlem {{code}} koduyla sonlandı.",
     "error": "Terminal hatası",
-    "status": {
-      "starting": "başlatılıyor",
-      "running": "çalışıyor",
-      "exited": "sonlandı",
-      "error": "hata",
-      "closing": "kapatılıyor"
-    },
-    "indicators": {
-      "unread": "Terminalde okunmamış çıktı var",
-      "active": "Terminal çıktı üretiyor",
-      "error": "Terminal bir hatayla karşılaştı"
-    },
     "wholeScreen": {
       "title": "Bu program tam ekran çalışıyor ve eski satırları kendisi tutuyor",
       "commands": "Claude Code'da Ctrl+O, ardından { ile önceki, } ile sonraki sorunuza gidin.",
@@ -454,45 +444,44 @@
     "drag": "Bölmeyi sürükle",
     "renameNamed": "Terminali yeniden adlandır: {{name}}",
     "rename": "Terminali yeniden adlandır",
-    "profile": "Profil: {{name}}",
     "renameTitle": "Terminali yeniden adlandır",
     "renameDescription": "Bu ad çalışma alanında kalır ve kabuğun ayarladığı başlıklardan önceliklidir.",
     "terminalName": "Terminal adı",
     "focus": "Bölmeye odaklan",
     "unfocus": "Odaktan çık",
     "menu": {
+      "openLink": "Bağlantıyı aç",
+      "copyLink": "Bağlantıyı kopyala",
+      "openFile": "Dosyayı aç",
+      "copyFilePath": "Dosya yolunu kopyala",
+      "copy": "Kopyala",
+      "selectWith": "{{key}} ile seçin",
+      "paste": "Yapıştır",
+      "selectAll": "Tümünü seç",
+      "find": "Terminalde bul…",
+      "showInfo": "Bilgileri göster",
+      "hideInfo": "Bilgileri gizle",
+      "git": "Git değişiklikleri",
+      "folder": "Klasör",
+      "copyPath": "Yolu kopyala",
+      "showFolder": {
+        "macos": "Finder'da göster",
+        "windows": "Dosya Gezgini'nde göster",
+        "linux": "Dosya yöneticisinde göster"
+      },
+      "openInEditor": "Düzenleyicide aç",
       "splitRight": "Sağa böl",
       "splitDown": "Aşağı böl",
-      "focus": "Odak",
+      "enlarge": "Büyüt",
+      "restoreSize": "Eski boyutuna getir",
+      "hide": "Gizle",
+      "move": "Taşı…",
       "rename": "Terminali yeniden adlandır…",
       "profile": "Profil",
       "globalDefault": "Genel varsayılan — {{name}}",
-      "close": "Terminali kapat…",
-      "hide": "Gizle"
+      "close": "Terminali kapat…"
     },
     "hide": "Gizle; program çalışmaya devam eder"
-  },
-  "navigator": {
-    "region": "Çalışma alanı gezgini",
-    "eyebrow": "Gezgin",
-    "title": "Projeler ve Çalışma Alanları",
-    "arrowNavigation": "Ok tuşlarıyla gezinme",
-    "upArrow": "Yukarı ok",
-    "downArrow": "Aşağı ok",
-    "leftArrow": "Sol ok",
-    "rightArrow": "Sağ ok",
-    "projects": "Projeler",
-    "workspaces": "Çalışma Alanları",
-    "projectPreview": "Proje önizlemesi",
-    "openWorkspaces": "Açık Çalışma Alanları",
-    "workspacePreview": "Çalışma alanı önizlemesi",
-    "ready": "Geçişe hazır",
-    "workspace": "Çalışma alanı",
-    "defaultWorkspace": "Varsayılan çalışma alanı",
-    "defaultDescription": "Geçiş yaptığınızda hazırlanacak.",
-    "hold": "Gezinmek için basılı tutun",
-    "cancelHint": "iptal eder · geçmek için bırakın",
-    "switchFailed": "Çalışma alanına geçilemedi. Tekrar deneyin."
   },
   "sourcePreview": {
     "region": "Kaynak önizlemesi",
@@ -516,8 +505,24 @@
     "noProjectTitle": "Proje seçilmedi",
     "noProjectBody": "Git çalışma ağacını incelemek için bir proje açın.",
     "notRepositoryTitle": "Git deposu değil",
-    "notRepositoryBody": "Bu proje klasöründe .git dizini yok. Burada kaynak kontrolü gerekiyorsa terminalden git'i başlatın.",
-    "detached": "HEAD (bağımsız)",
+    "notRepositoryBody": "Seçili terminal de proje klasörü de bir Git deposunda değil. Burada kaynak kontrolü gerekiyorsa terminalde git init çalıştırın.",
+    "movedTo": "Terminal artık {{name}} içinde çalışıyor.",
+    "showWork": "Göster",
+    "ofProject": "Bu terminal bir Git deposunda değil. Projenin deposu görünüyor.",
+    "problemTitle": "Git durumu okunamadı",
+    "changedMeanwhile": "Dal ya da hazırlanan değişiklikler bu arada değişti. Bakıp yeniden kaydedin.",
+    "moreFiles_one": "{{count}} dosya daha",
+    "moreFiles_other": "{{count}} dosya daha",
+    "commitTo": "{{branch}} dalına",
+    "worktree": "Worktree: {{name}}",
+    "followsTerminal": "Terminali izliyor",
+    "followTerminal": "Seçili terminali izle",
+    "pinned": "Sabit",
+    "pinWorktree": "Hep aynı worktree'yi göster",
+    "mainWorktree": "Ana worktree",
+    "openIn": "{{name}} içinde açık",
+    "detached": "Dalsız",
+    "detachedAt": "Dalsız, {{commit}} üzerinde",
     "noUpstream": "Üst dal yok",
     "conflicts": "Çakışmalar",
     "switchBranch": "Dal değiştir",
@@ -635,6 +640,9 @@
     "attach": "Bağlan"
   },
   "errors": {
+    "copy": "Metin kopyalanamadı",
+    "paste": "Pano okunamadı",
+    "openFolder": "Klasör açılamadı",
     "unexpected": "Beklenmeyen uygulama hatası",
     "interceptWindowClose": "Pencere kapatma işlemi yakalanamadı",
     "closeChanged": "Bu sırada içinde yeni bir terminal açıldı. Onu da kapatmak için yeniden kapatın.",
@@ -816,6 +824,18 @@
       "here": "Şu an burada"
     }
   },
+  "terminalInfo": {
+    "show": "Burada ne yapılıyor: {{name}}",
+    "summary": "Claude’un özeti",
+    "asked": "Son yazdığınız",
+    "told": "Claude’un son yazdığı",
+    "reading": "Konuşma okunuyor…",
+    "failed": "Konuşma okunamadı.",
+    "unknown": "Claude burada çalışıyor ama şu an hangi konuşmanın açık olduğu bilinmiyor.",
+    "empty": "Bu oturumda henüz bir şey yazılmadı.",
+    "ended": "Claude şu an burada çalışmıyor; bilgiler son oturumuna ait.",
+    "noClaude": "Bu terminalde Claude oturumu yok."
+  },
   "claude": {
     "untitled": "Adsız oturum",
     "resume": {
@@ -826,6 +846,10 @@
       "busy": "Kabuk henüz komut alamıyor. Önce burada çalışan programı bitirin.",
       "unfinished": "Önce terminalde Enter ya da Ctrl+C tuşuna basın, sonra devam edin.",
       "missing": "Claude bu oturumu artık bulamıyor.",
+      "used": "Bu terminalde yazdıklarınız silinir: kabuk, oturumla birlikte yeniden başlar.",
+      "startOver": "Yeniden başlat ve devam et",
+      "wrongShell": "Bu yalnızca Komut İstemi ve PowerShell ile çalışır. Burada claude --resume komutunu kendiniz çalıştırın.",
+      "noClaude": "claude programı bulunamadı.",
       "failed": "Claude oturumuna devam edilemedi"
     },
     "import": {
@@ -844,6 +868,7 @@
       "done_other": "{{count}} oturum listeye eklendi. Açmak için yanındaki göze basın.",
       "failed": "Claude oturumları getirilemedi",
       "unmovable": "Şu an çalışıyor, buraya alınamaz",
+      "closeThere": "Başka bir terminalde açık, önce orada kapatın",
       "kept_one": "{{count}} oturum diğer terminalde kapatılamadı. Orada kapatın, sonra listeden açın.",
       "kept_other": "{{count}} oturum diğer terminalde kapatılamadı. Orada kapatın, sonra listeden açın.",
       "move": {
@@ -902,7 +927,6 @@
     "description": "Hangi terminali istediğinizi yazın, Claude bulur ve o terminale geçilir. Bir işin durumunu sorarsanız cevabı burada görünür.",
     "placeholder": "Terminal arayın veya sorun. Örneğin: ABC-123 ne durumda?",
     "note": "Enter'a basınca kendi hesabınızla gönderilenler: terminallerin adı, klasörü, programı ve durumu, bir programın size sorduğu soru, sizin ve Claude'un yazdıklarından parçalar ve kelimelerinizin kaç mesajda ve satırda geçtiği. Terminal çıktısının kendisi gönderilmez.",
-    "notOnWindows": "Claude ile terminal bulma Windows'ta henüz kullanılamıyor.",
     "asking_one": "Claude {{count}} terminale bakıyor…",
     "asking_other": "Claude {{count}} terminale bakıyor…",
     "several": "Birden fazla terminal olabilir.",
@@ -924,5 +948,9 @@
       "nowhere": "“{{work}}” açık terminallerin hiçbirinde geçmiyor. Enter'a basarsanız Claude'a sorulur.",
       "sent": "Bunu Claude'a sormayı denediniz. Seçim yapmadan Enter'a basarsanız yeniden denenir."
     }
+  },
+  "switcher": {
+    "title": "Terminaller",
+    "notStartedDescription": "Tuşları bırakınca açılır ve kabuğu başlar."
   }
 }

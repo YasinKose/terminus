@@ -37,13 +37,18 @@ export const useClaudeImport = create<ClaudeImportState>(() => INITIAL);
 
 const defaultProfile = () => useProfileStore.getState().getDefault();
 
+let loads = 0;
+
 /** Sessions that no terminal here has yet. */
 async function load(projectId: string): Promise<ClaudeSession[]> {
+  loads += 1;
+  const own = loads;
   const checkedWith = defaultProfile();
   const { available, sessions } = await getClaudeApi().listSessions(projectId);
   // Another profile, with other sessions, can have become the default since.
   if (defaultProfile() !== checkedWith) return load(projectId);
-  useClaudeImport.setState({ available, checkedWith });
+  // A later answer knows better.
+  if (own === loads) useClaudeImport.setState({ available, checkedWith });
   return missing(sessions);
 }
 
@@ -65,6 +70,7 @@ export async function checkClaude(projectId: string): Promise<void> {
 }
 
 let openings = 0;
+let refreshes = 0;
 
 export async function openClaudeImport(projectId: string): Promise<void> {
   if (useClaudeImport.getState().saving) return;
@@ -81,6 +87,20 @@ export async function openClaudeImport(projectId: string): Promise<void> {
     if (!isOpen()) return;
     closeClaudeImport();
     throw error;
+  }
+}
+
+/** Looks again: the user can have closed some of them elsewhere. */
+export async function refreshClaudeImport(): Promise<void> {
+  const { projectId, saving } = useClaudeImport.getState();
+  if (!projectId || saving) return;
+  refreshes += 1;
+  const [opening, refresh] = [openings, refreshes];
+  const sessions = await load(projectId);
+  const now = useClaudeImport.getState();
+  const isLatest = opening === openings && refresh === refreshes;
+  if (isLatest && now.projectId === projectId && !now.saving) {
+    useClaudeImport.setState({ sessions });
   }
 }
 

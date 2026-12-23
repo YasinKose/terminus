@@ -10,12 +10,6 @@ import { useTmuxStore } from "@/features/tmux/tmuxStore";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import { reportError } from "@/lib/errors";
 import type { TmuxSession } from "@/lib/tauri/tmux";
-import {
-  FolderOpen,
-  Layers,
-  Link2,
-  SquareTerminal,
-} from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 export type TmuxPanelProps = {
@@ -67,7 +61,6 @@ export function TmuxPanel({ projectId, open, onClose }: TmuxPanelProps) {
   return (
     <WorkbenchPanel
       label="tmux"
-      icon={<Layers className="size-3.5" />}
       count={sessions.length}
       loading={loading}
       onRefresh={() => void refresh()}
@@ -75,13 +68,11 @@ export function TmuxPanel({ projectId, open, onClose }: TmuxPanelProps) {
     >
       {!projectId ? (
         <WorkbenchEmptyState
-          icon={<FolderOpen className="size-4" aria-hidden />}
           title={t("tmux.noProjectTitle")}
           body={t("tmux.noProjectBody")}
         />
       ) : detectInfo && !detectInfo.available ? (
         <WorkbenchEmptyState
-          icon={<SquareTerminal className="size-4" aria-hidden />}
           title={t("tmux.notFoundTitle")}
           body={t("tmux.notFoundBody")}
         />
@@ -139,7 +130,6 @@ export function TmuxPanel({ projectId, open, onClose }: TmuxPanelProps) {
                           onClick={() => void attach(session)}
                           disabled={!activeWorkspaceId || loading}
                         >
-                          <Link2 className="size-3.5" aria-hidden />
                           {t("tmux.attach")}
                         </Button>
                       </div>

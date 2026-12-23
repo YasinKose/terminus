@@ -1,4 +1,4 @@
-import { Bell, Plus } from "lucide-react";
+import { BellIcon, PlusIcon } from "@/components/icons";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -82,7 +82,7 @@ export function ProjectRail({
           )}
           onClick={onSelectWaiting}
         >
-          <Bell aria-hidden className="size-4.5" />
+          <BellIcon aria-hidden className="size-4.5" />
           <WaitingBadge
             testId="rail-waiting-count"
             count={total}
@@ -160,7 +160,7 @@ export function ProjectRail({
               )}
               onClick={onOpenProject}
             >
-              <Plus aria-hidden className="size-4" />
+              <PlusIcon aria-hidden className="size-4" />
             </button>
           </WithTooltip>
         </li>

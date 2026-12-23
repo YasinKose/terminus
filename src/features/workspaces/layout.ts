@@ -105,6 +105,8 @@ export function activatePane(
   paneId: string,
 ): Promise<void> {
   noteSelection();
+  // One that was picked before does not stay in front of it.
+  useUiStore.getState().setPreviewed(null);
   const wish = wishPane(workspaceId, paneId);
   return changeLayout(async () => {
     if (wishedPane(workspaceId) !== wish) return;

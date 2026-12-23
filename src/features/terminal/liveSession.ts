@@ -35,6 +35,8 @@ export type LiveSession = {
   write: (data: string) => Promise<void>;
   /** Counts the shells that were started here, to tell one from the next. */
   launches: () => number;
+  /** Counts those too that took the place of one without a launch, on Windows. */
+  shells: () => number;
 };
 
 const REDRAW_MS = 500;
@@ -60,6 +62,14 @@ export function findLiveSession(
   return (runtime && liveSessions.get(runtime)) ?? null;
 }
 
+/**
+ * What the last program can have left behind means nothing to the next shell:
+ * a screen of its own, the mouse, keys and pastes in other forms. Entering that
+ * screen first makes leaving it harmless when it was not there.
+ */
+export const FRESH_MODES =
+  "\u001b[?1049h\u001b[?1049l\u001b[?1000;1006l\u001b[!p";
+
 function createLiveSession(
   runtime: TerminalRuntimeHandle,
   pty: PtyApi,
@@ -70,8 +80,11 @@ function createLiveSession(
   let size = initialSize;
   let opened = false;
   let launches = 0;
+  let shells = 0;
   /** The launch whose shell is known to have ended. */
   let endedLaunch = 0;
+  /** The last launch whose first shell has started. */
+  let startedLaunch = 0;
   let resizedAt = 0;
 
   const tracker = createActivityTracker();
@@ -89,7 +102,7 @@ function createLiveSession(
   runtime.setOnProgramStatus((event) => reportProgramStatus(sessionId, event));
   runtime.setOnCwdChange((cwd) => {
     pty
-      .validateCwd(cwd)
+      .validateCwd(cwd, sessionId)
       .then((validated) => {
         if (validated) store.setCwd(sessionId, validated);
       })
@@ -132,8 +145,13 @@ function createLiveSession(
   const handleEvent = (event: PtyEvent) => {
     switch (event.event) {
       case "started":
+        if (startedLaunch === launches) shells += 1;
+        startedLaunch = launches;
         if (closing()) break;
-        store.markRunning(sessionId);
+        // After the last output of the shell before it, if there was one. On
+        // Windows another one can take its place without a restart.
+        runtime.write(FRESH_MODES);
+        store.markRunning(sessionId, event.data.cwd);
         tracker.reset();
         break;
       case "output":
@@ -164,6 +182,7 @@ function createLiveSession(
   ): Promise<void> => {
     opened = true;
     launches += 1;
+    shells += 1;
     const launch = launches;
     store.markStarting(sessionId);
     let state: PtySessionState;
@@ -191,6 +210,8 @@ function createLiveSession(
       return;
     }
     if (launch !== launches) return;
+    // A shell that ran before the page was loaded again does not say so.
+    startedLaunch = launch;
     store.setCwd(sessionId, state.cwd);
     // It can end before this answer arrives, which was written before that.
     if (endedLaunch === launch) return;
@@ -231,5 +252,6 @@ function createLiveSession(
     },
     write: (data) => pty.writePty(sessionId, data),
     launches: () => launches,
+    shells: () => shells,
   };
 }

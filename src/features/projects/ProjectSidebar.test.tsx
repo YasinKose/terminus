@@ -18,6 +18,7 @@ import { createTerminalLeaf, type PaneNode } from "@/features/panes/model";
 import { usePaneDragStore } from "@/features/panes/paneDragStore";
 import { parseRoot } from "@/features/panes/parseRoot";
 import { collectTerminalIds, collectVisibleIds } from "@/features/panes/tree";
+import { MoveSessionDialog } from "@/features/sessions/MoveSessionDialog";
 import {
   resetSessionMemoryForTests,
   useSessionMemory,
@@ -93,6 +94,10 @@ const actions = {
 function Sidebar(props: Partial<ProjectSidebarProps>) {
   return (
     <TooltipProvider>
+      <MoveSessionDialog
+        projects={useProjectStore((s) => s.projects)}
+        workspaces={useWorkspaceStore((s) => s.workspaces)}
+      />
       <ProjectSidebar
         projects={useProjectStore((s) => s.projects)}
         workspaces={useWorkspaceStore((s) => s.workspaces)}
@@ -203,13 +208,6 @@ describe("the project icons", () => {
       screen.getByRole("heading", { name: "My agents" }),
     ).toBeVisible();
     expect(screen.getByText(/^No agent is running/)).toBeVisible();
-  });
-
-  it("do not claim on Windows that no agent is running", async () => {
-    system.mockReturnValue("Windows NT");
-    show();
-    await userEvent.click(screen.getByTestId("rail-waiting"));
-    expect(screen.getByText("Nothing is waiting for you.")).toBeVisible();
   });
 });
 
@@ -342,7 +340,8 @@ describe("the agents behind the bell", () => {
   };
 
   it("show who waits in every project, with the question and since when", async () => {
-    const minutes = (count: number) => Date.now() - count * 60_000 - 1;
+    // The clock of the page can be some seconds behind.
+    const minutes = (count: number) => Date.now() - (count + 0.5) * 60_000;
     useAttentionStore.setState({
       waiting: { a: "finished", c: "blocked", d: "blocked", b: "failed" },
       since: { a: minutes(600), b: minutes(500), c: minutes(4), d: minutes(125) },

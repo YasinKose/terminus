@@ -11,6 +11,7 @@ export type ShortcutCommandId =
   | "hidePane"
   | "nextWaiting"
   | "toggleWaiting"
+  | "switchTerminal"
   | "previousTerminal"
   | "toggleFocus"
   | "toggleZen"
@@ -36,8 +37,6 @@ export type ShortcutChord = {
   shift: boolean;
 };
 
-export type ModifierChord = Omit<ShortcutChord, "key">;
-
 export type ShortcutMap = Record<ShortcutCommandId, ShortcutChord>;
 
 const UNASSIGNED: ShortcutChord = {
@@ -46,13 +45,6 @@ const UNASSIGNED: ShortcutChord = {
   ctrl: false,
   alt: false,
   shift: false,
-};
-
-export const DEFAULT_NAVIGATOR_MODIFIERS: ModifierChord = {
-  meta: false,
-  ctrl: true,
-  alt: true,
-  shift: true,
 };
 
 export const SHORTCUT_COMMANDS: {
@@ -68,6 +60,7 @@ export const SHORTCUT_COMMANDS: {
   { id: "hidePane", label: "Hide terminal" },
   { id: "nextWaiting", label: "Go to the next waiting terminal" },
   { id: "toggleWaiting", label: "My agents" },
+  { id: "switchTerminal", label: "Switch terminal" },
   { id: "previousTerminal", label: "Go back to the previous terminal" },
   { id: "toggleFocus", label: "Focus pane" },
   { id: "toggleZen", label: "Toggle zen mode" },
@@ -96,6 +89,7 @@ export const DEFAULT_SHORTCUTS: ShortcutMap = {
   hidePane: { key: "h", meta: true, ctrl: false, alt: false, shift: true },
   nextWaiting: { key: "u", meta: true, ctrl: false, alt: false, shift: true },
   toggleWaiting: { key: "b", meta: true, ctrl: false, alt: false, shift: true },
+  switchTerminal: { key: "tab", meta: false, ctrl: true, alt: false, shift: false },
   previousTerminal: { key: "j", meta: true, ctrl: false, alt: false, shift: true },
   toggleFocus: { key: "f", meta: true, ctrl: false, alt: false, shift: true },
   toggleZen: { key: "z", meta: true, ctrl: false, alt: false, shift: true },
@@ -193,6 +187,7 @@ export function defaultShortcutsForPlatform(
     hidePane: { key: "h", meta: false, ctrl: true, alt: false, shift: true },
     nextWaiting: { key: "j", meta: false, ctrl: true, alt: false, shift: true },
     toggleWaiting: { key: "l", meta: false, ctrl: true, alt: false, shift: true },
+    switchTerminal: { ...DEFAULT_SHORTCUTS.switchTerminal },
     previousTerminal: { key: "k", meta: false, ctrl: true, alt: false, shift: true },
     toggleFocus: {
       key: "f",
@@ -338,85 +333,6 @@ export function formatChord(
   return parts.join("+");
 }
 
-export function formatModifierChordMac(chord: ModifierChord): string {
-  const parts: string[] = [];
-  if (chord.ctrl) parts.push("⌃");
-  if (chord.alt) parts.push("⌥");
-  if (chord.shift) parts.push("⇧");
-  if (chord.meta) parts.push("⌘");
-  return parts.join("");
-}
-
-export function formatModifierChord(
-  chord: ModifierChord,
-  platform: DesktopPlatform,
-): string {
-  if (platform === "macos") return formatModifierChordMac(chord);
-  const parts: string[] = [];
-  if (chord.ctrl) parts.push("Ctrl");
-  if (chord.alt) parts.push("Alt");
-  if (chord.shift) parts.push("Shift");
-  if (chord.meta) parts.push(platform === "windows" ? "Win" : "Super");
-  return parts.join("+");
-}
-
-export function isModifierKey(key: string): boolean {
-  return (
-    key === "Control" || key === "Alt" || key === "Shift" || key === "Meta"
-  );
-}
-
-export function modifierChordFromKeyboardEvent(event: {
-  key: string;
-  metaKey: boolean;
-  ctrlKey: boolean;
-  altKey: boolean;
-  shiftKey: boolean;
-}): ModifierChord {
-  return {
-    meta: event.metaKey || event.key === "Meta",
-    ctrl: event.ctrlKey || event.key === "Control",
-    alt: event.altKey || event.key === "Alt",
-    shift: event.shiftKey || event.key === "Shift",
-  };
-}
-
-export function isValidModifierChord(chord: ModifierChord): boolean {
-  return [chord.meta, chord.ctrl, chord.alt, chord.shift].filter(Boolean)
-    .length >= 2;
-}
-
-export function matchesModifierChord(
-  event: {
-    key: string;
-    metaKey: boolean;
-    ctrlKey: boolean;
-    altKey: boolean;
-    shiftKey: boolean;
-  },
-  chord: ModifierChord,
-): boolean {
-  const pressed = modifierChordFromKeyboardEvent(event);
-  return (
-    pressed.meta === chord.meta &&
-    pressed.ctrl === chord.ctrl &&
-    pressed.alt === chord.alt &&
-    pressed.shift === chord.shift
-  );
-}
-
-export function parseModifierChord(value: unknown): ModifierChord | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  const raw = value as Record<string, unknown>;
-  const chord: ModifierChord = {
-    meta: Boolean(raw.meta),
-    ctrl: Boolean(raw.ctrl),
-    alt: Boolean(raw.alt),
-    shift: Boolean(raw.shift),
-  };
-  return isValidModifierChord(chord) ? chord : null;
-}
-
 export function isUnmodifiedTerminalKeystroke(chord: ShortcutChord): boolean {
   if (chord.meta || chord.ctrl || chord.alt) return false;
   if (chord.key.length === 1) return true;
@@ -425,6 +341,29 @@ export function isUnmodifiedTerminalKeystroke(chord: ShortcutChord): boolean {
   }
   if (chord.key === "backspace" || chord.key === "delete") return true;
   return false;
+}
+
+/** The list stays open while the keys are held; Shift goes backwards in it. */
+export function isSwitchChord(chord: ShortcutChord): boolean {
+  const isHeld = chord.ctrl || chord.alt || chord.meta;
+  return Boolean(chord.key) && isHeld && !chord.shift;
+}
+
+function clash(
+  map: ShortcutMap,
+  a: ShortcutCommandId,
+  b: ShortcutCommandId,
+): boolean {
+  if (!map[a].key) return false;
+  if (a !== "switchTerminal" && b !== "switchTerminal") {
+    return chordsEqual(map[a], map[b]);
+  }
+  // It takes the same keys with Shift, too.
+  const [first, second] = [map[a], map[b]].map((chord) => ({
+    ...chord,
+    shift: false,
+  }));
+  return chordsEqual(first!, second!);
 }
 
 export function findConflicts(
@@ -436,7 +375,7 @@ export function findConflicts(
     for (let j = i + 1; j < ids.length; j++) {
       const a = ids[i]!;
       const b = ids[j]!;
-      if (map[a].key && chordsEqual(map[a], map[b])) {
+      if (clash(map, a, b)) {
         conflicts.push({ a, b });
       }
     }
@@ -481,7 +420,7 @@ export function parseShortcutMap(
   for (const { id } of SHORTCUT_COMMANDS) {
     if (id in raw) continue;
     const taken = SHORTCUT_COMMANDS.some(
-      (other) => other.id in raw && chordsEqual(result[other.id], result[id]),
+      (other) => other.id in raw && clash(result, other.id, id),
     );
     if (taken) result[id] = { ...UNASSIGNED };
   }

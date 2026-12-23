@@ -18,7 +18,7 @@ import { useRecoveryStore } from "@/features/settings/recoveryStore";
 import type { DialogApi } from "@/lib/tauri/dialog";
 import { tauriDialogApi } from "@/lib/tauri/dialog";
 import { useCloseRequestStore } from "@/stores/closeRequestStore";
-import { FolderOpen, LoaderCircle, SquareTerminal } from "lucide-react";
+import { Spinner } from "@/components/Spinner";
 import { Button } from "@/components/ui/button";
 import { reportError } from "@/lib/errors";
 import { useTranslation } from "react-i18next";
@@ -118,7 +118,7 @@ export function App({
         aria-live="polite"
       >
         <div className="flex items-center gap-2">
-          <LoaderCircle aria-hidden className="size-4 animate-spin text-primary" />
+          <Spinner />
           {t("app.loading")}
         </div>
       </main>
@@ -139,9 +139,6 @@ export function App({
               }}
             />
             <div className="relative flex w-full max-w-md flex-col items-center rounded-2xl border border-border/80 bg-surface/80 px-8 py-10 text-center shadow-panel">
-              <div className="mb-6 inline-flex size-14 items-center justify-center rounded-2xl border border-border bg-surface-raised text-primary shadow-[0_1px_0_rgb(255_255_255/0.06)_inset]">
-                <SquareTerminal aria-hidden className="size-6" />
-              </div>
               <p className="font-mono text-[10px] font-medium tracking-[0.22em] text-primary">
                 {t("app.empty.eyebrow")}
               </p>
@@ -162,7 +159,6 @@ export function App({
                   );
                 }}
               >
-                <FolderOpen aria-hidden className="size-4" />
                 {t("app.empty.openProject")}
               </Button>
               <p className="mt-4 text-xs text-muted-foreground">

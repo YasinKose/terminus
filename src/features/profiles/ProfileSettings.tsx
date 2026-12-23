@@ -8,7 +8,6 @@ import {
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
-  AlertDialogMedia,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Input } from "@/components/ui/input";
@@ -17,13 +16,7 @@ import { Switch } from "@/components/ui/switch";
 import type { ProfileRecord } from "@/lib/tauri/contracts";
 import { draftFromRecord, type ProfileDraft } from "./profileModel";
 import { useProfileStore } from "./profileStore";
-import {
-  Check,
-  LoaderCircle,
-  Plus,
-  Save,
-  Trash2,
-} from "lucide-react";
+import { CheckIcon } from "@/components/icons";
 import { useTranslation } from "react-i18next";
 
 function emptyDraft(): ProfileDraft {
@@ -154,7 +147,6 @@ export function ProfileSettings() {
           variant="outline"
           onClick={() => loadProfile(null)}
         >
-          <Plus aria-hidden className="size-3.5" />
           {t("settings.profiles.new")}
         </Button>
       </div>
@@ -182,7 +174,7 @@ export function ProfileSettings() {
               >
                 <span className="truncate">{p.name}</span>
                 {p.isDefault ? (
-                  <Check
+                  <CheckIcon
                     aria-label={t("settings.profiles.defaultProfile")}
                     className="size-3 shrink-0 text-primary"
                   />
@@ -309,11 +301,6 @@ export function ProfileSettings() {
               disabled={busy}
               onClick={() => void handleSave()}
             >
-              {busy ? (
-                <LoaderCircle aria-hidden className="size-3.5 animate-spin" />
-              ) : (
-                <Save aria-hidden className="size-3.5" />
-              )}
               {busy
                 ? t("common.states.saving")
                 : t("settings.profiles.save")}
@@ -327,7 +314,6 @@ export function ProfileSettings() {
                 disabled={busy}
                 onClick={() => setDeleteConfirmOpen(true)}
               >
-                <Trash2 aria-hidden className="size-3.5" />
                 {t("settings.profiles.delete")}
               </Button>
             )}
@@ -341,9 +327,6 @@ export function ProfileSettings() {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogMedia className="border-destructive/25 bg-destructive/10 text-destructive">
-              <Trash2 aria-hidden />
-            </AlertDialogMedia>
             <AlertDialogTitle>
               {t("settings.profiles.deleteTitle")}
             </AlertDialogTitle>
@@ -365,11 +348,6 @@ export function ProfileSettings() {
                 void handleDelete();
               }}
             >
-              {busy ? (
-                <LoaderCircle aria-hidden className="size-3.5 animate-spin" />
-              ) : (
-                <Trash2 aria-hidden className="size-3.5" />
-              )}
               {busy
                 ? t("common.states.deleting")
                 : t("settings.profiles.delete")}

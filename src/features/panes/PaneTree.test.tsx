@@ -1,7 +1,15 @@
 import { usePaneDragStore } from "./paneDragStore";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render as renderAlone,
+  screen,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import type { ProfileRecord } from "@/lib/tauri/contracts";
 import { useProfileStore } from "@/features/profiles/profileStore";
 import { PaneTree, type PaneTreeProps } from "./PaneTree";
@@ -17,6 +25,9 @@ vi.mock("@/features/terminal/TerminalPane", () => ({
     <div data-testid={`terminal-${sessionId}`}>terminal:{sessionId}</div>
   ),
 }));
+
+const render = (ui: ReactNode) =>
+  renderAlone(ui, { wrapper: TooltipProvider });
 
 function profile(overrides: Partial<ProfileRecord> = {}): ProfileRecord {
   return {
@@ -429,7 +440,7 @@ describe("PaneTree", () => {
     expect(next.sizes[0]).toBeCloseTo(25, 0);
   });
 
-  it("shows profile label and pins a profile from the context menu", async () => {
+  it("pins a profile from the context menu", async () => {
     const onTreeChange = vi.fn();
     const root = createTerminalLeaf("terminal-1");
 
@@ -442,10 +453,8 @@ describe("PaneTree", () => {
       />,
     );
 
-    expect(screen.getByTestId("pane-profile-terminal-1")).toHaveTextContent(
-      "Zsh",
-    );
-
+    // Only the menu tells which one it is.
+    expect(screen.queryByText("Zsh")).toBeNull();
     fireEvent.contextMenu(screen.getByTestId("pane-leaf-terminal-1"));
     fireEvent.click(await screen.findByText("Profile"));
     fireEvent.click(await screen.findByText("Fish"));

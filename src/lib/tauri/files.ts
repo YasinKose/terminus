@@ -32,6 +32,18 @@ export function openFile(place: {
   });
 }
 
+/** Those that Terminus can ask to open a whole folder. */
+export const FOLDER_EDITORS: readonly EditorId[] = ["vscode", "cursor", "zed"];
+
+/** Shows the folder that a terminal is in; failures show a toast. */
+export function openSessionFolder(sessionId: string, inEditor: boolean): void {
+  invoke<void>("open_session_folder", { sessionId, inEditor }).catch(
+    (error) => {
+      reportError(i18n.t("errors.openFolder"), error);
+    },
+  );
+}
+
 /** What the user can choose from; the first one is used until then. */
 export function listEditors(): Promise<EditorId[]> {
   return invoke("list_editors");

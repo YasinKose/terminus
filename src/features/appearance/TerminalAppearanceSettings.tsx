@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { TerminalSquare, Type } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -98,22 +97,16 @@ export function TerminalAppearanceSettings() {
       className="space-y-4 rounded-xl border border-border bg-surface-sunken/45 p-4"
       aria-labelledby="terminal-typography-title"
     >
-      <div className="flex items-start gap-2.5">
-        <TerminalSquare
-          aria-hidden
-          className="mt-0.5 size-4 shrink-0 text-primary"
-        />
-        <div>
-          <h3
-            id="terminal-typography-title"
-            className="text-xs font-medium text-foreground"
-          >
-            {t("settings.appearance.terminal.title")}
-          </h3>
-          <p className="mt-0.5 text-[11px] leading-4 text-muted-foreground">
-            {t("settings.appearance.terminal.description")}
-          </p>
-        </div>
+      <div>
+        <h3
+          id="terminal-typography-title"
+          className="text-xs font-medium text-foreground"
+        >
+          {t("settings.appearance.terminal.title")}
+        </h3>
+        <p className="mt-0.5 text-[11px] leading-4 text-muted-foreground">
+          {t("settings.appearance.terminal.description")}
+        </p>
       </div>
 
       <div
@@ -160,10 +153,7 @@ export function TerminalAppearanceSettings() {
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <div className="space-y-2">
           <Label htmlFor="terminal-font-family" className="text-xs">
-            <span className="inline-flex items-center gap-1.5">
-              <Type aria-hidden className="size-3.5 text-muted-foreground" />
-              {t("settings.appearance.terminal.fontFamily.label")}
-            </span>
+            {t("settings.appearance.terminal.fontFamily.label")}
           </Label>
           <select
             id="terminal-font-family"

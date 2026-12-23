@@ -1,6 +1,5 @@
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import { Download, LoaderCircle } from "lucide-react";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -8,7 +7,6 @@ import {
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
-  AlertDialogMedia,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
@@ -58,13 +56,6 @@ export function UpdateHost() {
     <AlertDialog open onOpenChange={setDialogOpen}>
       <AlertDialogContent data-testid="update-dialog">
         <AlertDialogHeader>
-          <AlertDialogMedia>
-            {busy ? (
-              <LoaderCircle aria-hidden className="animate-spin" />
-            ) : (
-              <Download aria-hidden />
-            )}
-          </AlertDialogMedia>
           <AlertDialogTitle>
             {t("updates.dialog.title", { version })}
           </AlertDialogTitle>
@@ -75,11 +66,11 @@ export function UpdateHost() {
             {RELEASES_URL}
           </p>
         ) : null}
-        {phase === "downloading" ? (
+        {busy ? (
           <progress
             className="h-1.5 w-full accent-primary"
-            aria-label={t("updates.dialog.downloading")}
-            value={progress ?? undefined}
+            aria-label={t(`updates.dialog.${phase}`)}
+            value={phase === "downloading" ? (progress ?? undefined) : undefined}
           />
         ) : null}
         {error ? (

@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useOverlays } from "@/components/ui/overlay-mark";
 import type { CommandContext } from "@/features/command-palette/commandRegistry";
+import { isDropped } from "@/lib/utils/dropHeldKey";
 import {
   chordFromKeyboardEvent,
   isUnmodifiedTerminalKeystroke,
@@ -55,6 +56,9 @@ function runCommand(id: ShortcutCommandId, ctx: CommandContext): void {
       break;
     case "nextWaiting":
       void ctx.nextWaiting();
+      break;
+    case "switchTerminal":
+      // Lives for as long as its keys are held: TerminalSwitcher.
       break;
     case "previousTerminal":
       void ctx.previousTerminal();
@@ -124,9 +128,9 @@ export function ShortcutHost({ context }: { context: CommandContext }) {
       if (isUnmodifiedTerminalKeystroke(chord)) {
         return;
       }
-      if (useOverlays.getState().isNavigating) return;
+      if (useOverlays.getState().isNavigating || isDropped(e)) return;
       const id = matchCommand(shortcuts, chord);
-      if (!id) return;
+      if (!id || id === "switchTerminal") return;
       e.preventDefault();
       e.stopPropagation();
       // What it would act on is behind a dialog or a menu.

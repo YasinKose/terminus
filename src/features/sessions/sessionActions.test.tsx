@@ -1,5 +1,6 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { OverlayMark } from "@/components/ui/overlay-mark";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   resetAttentionForTests,
@@ -120,7 +121,7 @@ const showArea = () => {
       activeWorkspaceId="w1"
     />
   );
-  return render(<Area />);
+  return render(<Area />, { wrapper: TooltipProvider });
 };
 
 it("has no selected terminal in a workspace that is not on screen", () => {

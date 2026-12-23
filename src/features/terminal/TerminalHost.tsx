@@ -11,6 +11,7 @@ import {
   type LaunchOptions,
   type LiveSession,
 } from "./liveSession";
+import { pasteText } from "./paste";
 import { useTerminalStore } from "./terminalStore";
 import { useAppearanceStore } from "@/features/appearance/appearanceStore";
 import { useSettingsStore } from "@/features/settings/settingsStore";
@@ -44,6 +45,7 @@ function ensureDefaultRegistry(): TerminalRuntimeRegistry {
         useAppearanceStore.getState().appearance,
       ),
       optionAsMeta: () => useSettingsStore.getState().optionAsMeta,
+      onPaste: (text) => pasteText(sessionId, text),
     }),
   );
 }

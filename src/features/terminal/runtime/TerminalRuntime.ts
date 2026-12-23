@@ -5,6 +5,7 @@ import type { TextFindings, TextMatch } from "../findText";
 import type {
   RuntimeLifecycle,
   TerminalAdapter,
+  TerminalLook,
   TerminalRuntimeHandle,
   TerminalSearchDirection,
   TerminalSearchResults,
@@ -172,6 +173,27 @@ export class TerminalRuntime implements TerminalRuntimeHandle {
       return;
     }
     this.adapter.paste?.(text);
+  }
+
+  input(data: string): void {
+    if (this.disposed) {
+      return;
+    }
+    this.adapter.input?.(data);
+  }
+
+  look(): TerminalLook | null {
+    if (this.disposed) {
+      return null;
+    }
+    return this.adapter.look?.() ?? null;
+  }
+
+  selectAll(): void {
+    if (this.disposed) {
+      return;
+    }
+    this.adapter.selectAll?.();
   }
 
   search(

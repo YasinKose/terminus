@@ -6,11 +6,9 @@ import {
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
-  AlertDialogMedia,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import type { CloseRequest } from "@/stores/closeRequestStore";
-import { FolderX } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 export type CloseProjectDialogProps = {
@@ -39,9 +37,6 @@ export function CloseProjectDialog({
     >
       <AlertDialogContent data-testid="close-project-dialog">
         <AlertDialogHeader>
-          <AlertDialogMedia className="border-destructive/25 bg-destructive/10 text-destructive">
-            <FolderX aria-hidden />
-          </AlertDialogMedia>
           <AlertDialogTitle>{t("closeDialogs.project.title")}</AlertDialogTitle>
           <AlertDialogDescription>
             {t("closeDialogs.project.description", {

@@ -8,9 +8,11 @@ export {
   type TerminalRuntimeRegistryOptions,
 } from "./TerminalRuntimeRegistry";
 export type {
+  LinkTarget,
   RuntimeLifecycle,
   TerminalAdapter,
   TerminalAdapterFactory,
+  TerminalLook,
   TerminalRuntimeHandle,
   TerminalSearchDirection,
   TerminalSearchResults,

@@ -1,4 +1,4 @@
-import { Download } from "lucide-react";
+import { DownloadSimpleIcon } from "@/components/icons";
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { useProfileStore } from "@/features/profiles/profileStore";
@@ -33,7 +33,7 @@ export function ImportClaudeButton({ projectId }: { projectId: string }) {
           );
         }}
       >
-        <Download aria-hidden className="size-3.5 shrink-0" />
+        <DownloadSimpleIcon aria-hidden className="size-3.5 shrink-0" />
         <span className="truncate">{t("claude.import.button")}</span>
       </button>
     </div>

@@ -79,7 +79,8 @@ export function setNotificationsApi(next: NotificationsApi): void {
  * because another app may be in front or something may cover it.
  */
 export function getWatchedPane(): string | null {
-  return useOverlays.getState().open > 0 ? null : getPaneInFront();
+  const { open, isNavigating } = useOverlays.getState();
+  return open > 0 || isNavigating ? null : getPaneInFront();
 }
 
 /** The same, but a dialog or menu may be open over it. */

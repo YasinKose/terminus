@@ -1,22 +1,18 @@
 import { describe, expect, it } from "vitest";
 import {
   chordFromKeyboardEvent,
-  DEFAULT_NAVIGATOR_MODIFIERS,
   DEFAULT_SHORTCUTS,
   defaultShortcutsForPlatform,
   findConflicts,
   formatChordMac,
-  formatModifierChordMac,
+  isSwitchChord,
   isUnmodifiedTerminalKeystroke,
-  isValidModifierChord,
   matchCommand,
-  matchesModifierChord,
-  modifierChordFromKeyboardEvent,
   normalizeKey,
-  parseModifierChord,
   parseShortcutMap,
   resetShortcuts,
   upgradeLegacyMacShortcuts,
+  type ShortcutChord,
   type ShortcutMap,
 } from "./shortcutModel";
 
@@ -198,100 +194,45 @@ describe("shortcutModel", () => {
     });
   });
 
-  it("uses Control+Option+Shift as the default navigator trigger", () => {
-    expect(DEFAULT_NAVIGATOR_MODIFIERS).toEqual({
+  describe("the keys that go through the terminals", () => {
+    const chord = (key: string, more: Partial<ShortcutChord> = {}) => ({
+      key,
       meta: false,
-      ctrl: true,
-      alt: true,
-      shift: true,
-    });
-    expect(formatModifierChordMac(DEFAULT_NAVIGATOR_MODIFIERS)).toBe("⌃⌥⇧");
-  });
-
-  it("requires at least two modifiers for navigator mode", () => {
-    expect(
-      isValidModifierChord({
-        meta: false,
-        ctrl: true,
-        alt: false,
-        shift: false,
-      }),
-    ).toBe(false);
-    expect(
-      isValidModifierChord({
-        meta: true,
-        ctrl: false,
-        alt: false,
-        shift: true,
-      }),
-    ).toBe(true);
-  });
-
-  it("captures the modifier key currently being pressed", () => {
-    expect(
-      modifierChordFromKeyboardEvent({
-        key: "Shift",
-        metaKey: false,
-        ctrlKey: true,
-        altKey: true,
-        shiftKey: false,
-      }),
-    ).toEqual(DEFAULT_NAVIGATOR_MODIFIERS);
-  });
-
-  it("matches navigator modifiers exactly", () => {
-    expect(
-      matchesModifierChord(
-        {
-          key: "ArrowDown",
-          metaKey: false,
-          ctrlKey: true,
-          altKey: true,
-          shiftKey: true,
-        },
-        DEFAULT_NAVIGATOR_MODIFIERS,
-      ),
-    ).toBe(true);
-    expect(
-      matchesModifierChord(
-        {
-          key: "ArrowDown",
-          metaKey: true,
-          ctrlKey: true,
-          altKey: true,
-          shiftKey: true,
-        },
-        DEFAULT_NAVIGATOR_MODIFIERS,
-      ),
-    ).toBe(false);
-  });
-
-  it("falls back when a persisted navigator trigger is invalid", () => {
-    expect(parseModifierChord({ ctrl: true })).toBeNull();
-    expect(
-      parseModifierChord({
-        meta: true,
-        ctrl: false,
-        alt: true,
-        shift: false,
-      }),
-    ).toEqual({
-      meta: true,
       ctrl: false,
-      alt: true,
+      alt: false,
       shift: false,
+      ...more,
     });
-  });
-});
 
-describe("commands added by an update", () => {
-  it("do not take a key the user already gave to another command", () => {
-    const { nextWaiting, hidePane, ...before } = DEFAULT_SHORTCUTS;
-    const map = parseShortcutMap({ ...before, newTerminal: nextWaiting });
-    if (!map) throw new Error("the shortcuts were not read");
-    expect(map.newTerminal).toEqual(nextWaiting);
-    expect(map.nextWaiting.key).toBe("");
-    expect(map.hidePane).toEqual(hidePane);
-    expect(findConflicts(map)).toEqual([]);
+    it("are Control and Tab everywhere", () => {
+      for (const platform of ["macos", "windows", "linux"] as const) {
+        const { switchTerminal } = defaultShortcutsForPlatform(platform);
+        expect(switchTerminal).toEqual(chord("tab", { ctrl: true }));
+      }
+    });
+
+    it("need one to hold, and keep Shift for the way back", () => {
+      expect(isSwitchChord(chord("tab", { alt: true }))).toBe(true);
+      expect(isSwitchChord(chord("tab", { ctrl: true, shift: true }))).toBe(false);
+      expect(isSwitchChord(chord("f5"))).toBe(false);
+      expect(isSwitchChord(chord(""))).toBe(false);
+    });
+
+    it("are taken with Shift, too", () => {
+      const map = {
+        ...DEFAULT_SHORTCUTS,
+        openSettings: chord("tab", { ctrl: true, shift: true }),
+      };
+      expect(findConflicts(map)).toEqual([
+        { a: "switchTerminal", b: "openSettings" },
+      ]);
+    });
+
+    it("stay free when the user gave them to something else before", () => {
+      const own = chord("tab", { ctrl: true, shift: true });
+      const map = parseShortcutMap({ nextWorkspace: own });
+      expect(map?.nextWorkspace).toEqual(own);
+      expect(map?.switchTerminal.key).toBe("");
+    });
   });
 });

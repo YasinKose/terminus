@@ -99,6 +99,8 @@ it("tells folders only as far as they are inside the project", () => {
   expect(folderInside("/w/shop", "/w/shop/")).toBe(".");
   expect(folderInside("/w/shop-2/api", "/w/shop")).toBe("…/api");
   expect(folderInside("C:\\w\\shop\\api", "C:\\w\\shop")).toBe("api");
+  expect(folderInside("c:\\w\\Shop\\Api", "C:\\w\\shop")).toBe("Api");
+  expect(folderInside("/w/Shop/api", "/w/shop")).toBe("…/api");
   expect(folderInside("/", "/w/shop")).toBe("…/");
   expect(folderInside("/srv/data", undefined)).toBe("…/data");
 });

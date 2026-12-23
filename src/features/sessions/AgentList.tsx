@@ -1,4 +1,4 @@
-import { BellOff, ChevronRight } from "lucide-react";
+import { CaretRightIcon } from "@/components/icons";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
@@ -6,7 +6,6 @@ import { useAttentionStore } from "@/features/notifications/attention";
 import { useTerminalStore } from "@/features/terminal/terminalStore";
 import type { WorkspaceView } from "@/lib/tauri/contracts";
 import { cn } from "@/lib/utils/cn";
-import { detectDesktopPlatform } from "@/platform/detection";
 import { SessionRow, type SessionRowProps } from "./SessionRow";
 import {
   AGENT_GROUPS,
@@ -50,12 +49,9 @@ export function AgentList({
   const shown = AGENT_GROUPS.filter((group) => groups[group].length > 0);
 
   if (shown.length === 0) {
-    // What runs in a terminal is not known on Windows.
-    const isSure = detectDesktopPlatform() !== "windows";
     return (
-      <div className="flex flex-col items-center gap-2 px-4 py-10 text-center text-xs text-muted-foreground">
-        <BellOff aria-hidden className="size-4" />
-        <p>{t(isSure ? "sessions.waiting.noAgents" : "sessions.waiting.empty")}</p>
+      <div className="px-4 py-10 text-center text-xs text-muted-foreground">
+        <p>{t("sessions.waiting.noAgents")}</p>
       </div>
     );
   }
@@ -102,7 +98,7 @@ function Group({
             className="flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-muted-foreground outline-none transition-colors duration-150 hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
             onClick={() => setOpen(!open)}
           >
-            <ChevronRight
+            <CaretRightIcon
               aria-hidden
               className={cn(
                 "size-3 shrink-0 transition-transform duration-150 motion-reduce:transition-none",

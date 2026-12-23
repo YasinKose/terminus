@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProfileRecord } from "@/lib/tauri/contracts";
 import {
   applyDefaultUniqueness,
@@ -24,6 +24,14 @@ function sample(overrides: Partial<ProfileRecord> = {}): ProfileRecord {
 }
 
 describe("profileModel", () => {
+  const system = vi.spyOn(navigator, "userAgent", "get");
+  beforeEach(() => {
+    system.mockReturnValue("Macintosh");
+  });
+  afterAll(() => {
+    system.mockRestore();
+  });
+
   it("parses ordered args array", () => {
     expect(parseArgsJson('["-l","-i"]')).toEqual(["-l", "-i"]);
   });
@@ -104,6 +112,29 @@ describe("profileModel", () => {
     if (!result.ok) {
       expect(result.errors.some((e) => e.field === "cwdOverride")).toBe(true);
     }
+  });
+
+  it("knows how Windows writes a folder", () => {
+    const isFine = (cwdOverride: string) =>
+      validateProfileDraft({
+        name: "x",
+        executable: null,
+        args: [],
+        env: {},
+        cwdOverride,
+        isDefault: false,
+      }).ok;
+    system.mockReturnValue("Windows NT");
+    expect(["C:\\Users\\me", "d:/work", "\\\\server\\share"].map(isFine)).toEqual(
+      [true, true, true],
+    );
+    expect(["C:work", "\\work", "work"].map(isFine)).toEqual([
+      false,
+      false,
+      false,
+    ]);
+    system.mockReturnValue("Macintosh");
+    expect(isFine("C:\\Users\\me")).toBe(false);
   });
 
   it("rejects invalid env keys", () => {

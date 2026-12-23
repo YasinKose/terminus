@@ -78,7 +78,7 @@ function AlertDialogHeader({
     <div
       data-slot="alert-dialog-header"
       className={cn(
-        "grid grid-rows-[auto_1fr] place-items-start gap-1.5 text-left has-data-[slot=alert-dialog-media]:grid-cols-[auto_1fr] has-data-[slot=alert-dialog-media]:grid-rows-[auto_auto] has-data-[slot=alert-dialog-media]:gap-x-4",
+        "grid grid-rows-[auto_1fr] place-items-start gap-1.5 text-left",
         className
       )}
       {...props}
@@ -110,7 +110,7 @@ function AlertDialogTitle({
     <AlertDialogPrimitive.Title
       data-slot="alert-dialog-title"
       className={cn(
-        "text-lg leading-tight font-semibold tracking-[-0.015em] text-pretty group-has-data-[slot=alert-dialog-media]/alert-dialog-content:col-start-2",
+        "text-lg leading-tight font-semibold tracking-[-0.015em] text-pretty",
         className
       )}
       {...props}
@@ -125,23 +125,7 @@ function AlertDialogDescription({
   return (
     <AlertDialogPrimitive.Description
       data-slot="alert-dialog-description"
-      className={cn("text-sm leading-6 text-muted-foreground text-pretty group-has-data-[slot=alert-dialog-media]/alert-dialog-content:col-start-2", className)}
-      {...props}
-    />
-  )
-}
-
-function AlertDialogMedia({
-  className,
-  ...props
-}: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="alert-dialog-media"
-      className={cn(
-        "row-span-2 inline-flex size-10 items-center justify-center rounded-xl border border-border bg-muted text-muted-foreground *:[svg:not([class*='size-'])]:size-5",
-        className
-      )}
+      className={cn("text-sm leading-6 text-muted-foreground text-pretty", className)}
       {...props}
     />
   )
@@ -191,7 +175,6 @@ export {
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
-  AlertDialogMedia,
   AlertDialogOverlay,
   AlertDialogPortal,
   AlertDialogTitle,

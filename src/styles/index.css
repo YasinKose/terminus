@@ -49,15 +49,6 @@
   --animate-dialog-out: dialog-out 140ms ease-in;
   --animate-sheet-in-right: sheet-in-right 220ms cubic-bezier(0.16, 1, 0.3, 1);
   --animate-sheet-out-right: sheet-out-right 160ms ease-in;
-  --animate-navigator-in: navigator-in 200ms cubic-bezier(0.16, 1, 0.3, 1);
-  --animate-navigator-project-next: navigator-project-next 180ms
-    cubic-bezier(0.16, 1, 0.3, 1);
-  --animate-navigator-project-previous: navigator-project-previous 180ms
-    cubic-bezier(0.16, 1, 0.3, 1);
-  --animate-navigator-workspace-next: navigator-workspace-next 180ms
-    cubic-bezier(0.16, 1, 0.3, 1);
-  --animate-navigator-workspace-previous: navigator-workspace-previous 180ms
-    cubic-bezier(0.16, 1, 0.3, 1);
 
   @keyframes overlay-in {
     from {
@@ -121,60 +112,6 @@
     }
   }
 
-  @keyframes navigator-in {
-    from {
-      opacity: 0;
-      transform: translateY(10px) scale(0.985);
-    }
-    to {
-      opacity: 1;
-      transform: translateY(0) scale(1);
-    }
-  }
-
-  @keyframes navigator-project-next {
-    from {
-      opacity: 0.72;
-      transform: translateY(14px);
-    }
-    to {
-      opacity: 1;
-      transform: translateY(0);
-    }
-  }
-
-  @keyframes navigator-project-previous {
-    from {
-      opacity: 0.72;
-      transform: translateY(-14px);
-    }
-    to {
-      opacity: 1;
-      transform: translateY(0);
-    }
-  }
-
-  @keyframes navigator-workspace-next {
-    from {
-      opacity: 0.72;
-      transform: translateX(18px);
-    }
-    to {
-      opacity: 1;
-      transform: translateX(0);
-    }
-  }
-
-  @keyframes navigator-workspace-previous {
-    from {
-      opacity: 0.72;
-      transform: translateX(-18px);
-    }
-    to {
-      opacity: 1;
-      transform: translateX(0);
-    }
-  }
 }
 
 :root,
@@ -348,7 +285,11 @@
 
 [data-theme="paper"] {
   --destructive-foreground: #ffffff;
+  /* The light ones of the dark themes are hard to see on paper. */
+  --status-info: #0369a1;
+  --status-success: #047857;
   --status-warning: #92400e;
+  --status-special: #7e22ce;
   --surface-sunken: color-mix(in oklab, var(--background) 94%, #8f8678);
   --shadow-panel:
     0 1px 0 rgb(255 255 255 / 0.8) inset,
@@ -464,9 +405,19 @@ button:not(:disabled),
   }
 }
 
-.terminus-navigator-workspace-card {
-  min-height: 7rem;
-  padding: 0.75rem;
+/* The outer dots of the sign for work, see DotMark.tsx. */
+.dot-mark-ring {
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M0 1a1 1 0 1 0 2 0a1 1 0 1 0-2 0M3 1a1 1 0 1 0 2 0a1 1 0 1 0-2 0M6 1a1 1 0 1 0 2 0a1 1 0 1 0-2 0M9 1a1 1 0 1 0 2 0a1 1 0 1 0-2 0M12 1a1 1 0 1 0 2 0a1 1 0 1 0-2 0M12 4a1 1 0 1 0 2 0a1 1 0 1 0-2 0M12 7a1 1 0 1 0 2 0a1 1 0 1 0-2 0M12 10a1 1 0 1 0 2 0a1 1 0 1 0-2 0M12 13a1 1 0 1 0 2 0a1 1 0 1 0-2 0M9 13a1 1 0 1 0 2 0a1 1 0 1 0-2 0M6 13a1 1 0 1 0 2 0a1 1 0 1 0-2 0M3 13a1 1 0 1 0 2 0a1 1 0 1 0-2 0M0 13a1 1 0 1 0 2 0a1 1 0 1 0-2 0M0 10a1 1 0 1 0 2 0a1 1 0 1 0-2 0M0 7a1 1 0 1 0 2 0a1 1 0 1 0-2 0M0 4a1 1 0 1 0 2 0a1 1 0 1 0-2 0'/%3E%3C/svg%3E")
+    0 0 / 100% 100% no-repeat;
+}
+
+.dot-mark-light {
+  background: conic-gradient(
+    transparent 55%,
+    currentColor 96%,
+    transparent 100%
+  );
+  animation: spin 1.2s linear infinite;
 }
 
 .terminus-pane {
@@ -522,10 +473,6 @@ html[data-active-pane-highlight="on"]
 }
 
 @media (max-height: 420px) {
-  .terminus-navigator-workspace-card {
-    min-height: 0;
-    padding: 0.5rem;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {

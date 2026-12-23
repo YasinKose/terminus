@@ -10,12 +10,12 @@ export interface SourceFileDocument {
 }
 
 export interface SourceFileApi {
-  read: (projectId: string, path: string) => Promise<SourceFileDocument>;
+  read: (root: string, path: string) => Promise<SourceFileDocument>;
 }
 
 export const tauriSourceFileApi: SourceFileApi = {
-  read: (projectId, path) =>
+  read: (root, path) =>
     invoke<SourceFileDocument>("git_read_file", {
-      input: { projectId, path },
+      input: { root, path },
     }),
 };

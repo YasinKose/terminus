@@ -35,7 +35,6 @@ import type { WorkspaceApi } from "@/lib/tauri/workspaces";
 import { useRecoveryStore } from "@/features/settings/recoveryStore";
 import { useSettingsStore } from "@/features/settings/settingsStore";
 import {
-  DEFAULT_NAVIGATOR_MODIFIERS,
   DEFAULT_SHORTCUTS,
 } from "@/features/settings/shortcutModel";
 import type { RecoveryApi } from "@/lib/tauri/recovery";
@@ -214,7 +213,6 @@ function resetStores(api: WorkspaceApi) {
   });
   useSettingsStore.setState({
     shortcuts: { ...DEFAULT_SHORTCUTS },
-    navigatorModifiers: { ...DEFAULT_NAVIGATOR_MODIFIERS },
     shortcutRecording: false,
     settingsOpen: false,
     zenMode: false,
@@ -329,68 +327,6 @@ describe("App shell", () => {
     ).toHaveAttribute("aria-current", "page");
   });
 
-  it("switches to the navigator preview when hold modifiers are released", async () => {
-    const p1 = project("p1", "/alpha", "w1");
-    const p2 = project("p2", "/beta", "w2");
-    const w1 = workspace("w1", "p1", "Main", 0);
-    const w2 = workspace("w2", "p2", "API", 0);
-    const w3 = workspace("w3", "p2", "Tests", 1);
-    const api = createMockApi({
-      projects: [p1, p2],
-      workspaces: [w1, w2, w3],
-    });
-    const persistSelection = vi.spyOn(api, "setLastActiveWorkspace");
-    resetStores(api);
-    await useProjectStore.getState().bootstrap();
-    persistSelection.mockClear();
-    render(
-      <AppShell
-        dialogApi={{ openDirectory: async () => null }}
-        workspaceApi={api}
-      />,
-    );
-
-    fireEvent.keyDown(window, { key: "Control", ctrlKey: true });
-    fireEvent.keyDown(window, {
-      key: "Alt",
-      ctrlKey: true,
-      altKey: true,
-    });
-    fireEvent.keyDown(window, {
-      key: "Shift",
-      ctrlKey: true,
-      altKey: true,
-      shiftKey: true,
-    });
-    fireEvent.keyDown(window, {
-      key: "ArrowDown",
-      ctrlKey: true,
-      altKey: true,
-      shiftKey: true,
-    });
-    fireEvent.keyDown(window, {
-      key: "ArrowRight",
-      ctrlKey: true,
-      altKey: true,
-      shiftKey: true,
-    });
-
-    expect(screen.getByRole("status")).toHaveTextContent("beta — Tests");
-
-    fireEvent.keyUp(window, {
-      key: "Shift",
-      ctrlKey: true,
-      altKey: true,
-      shiftKey: false,
-    });
-
-    await waitFor(() => {
-      expect(useProjectStore.getState().activeProjectId).toBe("p2");
-      expect(useWorkspaceStore.getState().activeWorkspaceId).toBe("w3");
-      expect(persistSelection).toHaveBeenCalledWith("p2", "w3");
-    });
-  });
-
   it("shows what Claude finds in another project, and comes back", async () => {
     const withTerminal = (ws: WorkspaceRecord, id: string) => ({
       ...ws,
@@ -466,6 +402,50 @@ describe("App shell", () => {
     useTerminalStore.setState({ sessions: {} });
   });
 
+  it("goes to the last terminal of another project with Control and Tab", async () => {
+    const withTerminal = (ws: WorkspaceRecord, id: string) => ({
+      ...ws,
+      rootJson: JSON.stringify(createTerminalLeaf(id, { titleOverride: id })),
+      activePaneId: id,
+    });
+    const api = createMockApi({
+      projects: [project("p1", "/a", "w1"), project("p2", "/b", "w2")],
+      workspaces: [
+        withTerminal(workspace("w1", "p1", "Alpha", 0), "here"),
+        withTerminal(workspace("w2", "p2", "Beta", 0), "there"),
+        withTerminal(workspace("w3", "p2", "Gamma", 1), "late"),
+      ],
+    });
+    resetStores(api);
+    await useProjectStore.getState().bootstrap();
+    await useProjectStore.getState().selectProject("p2");
+    await useProjectStore.getState().selectProject("p1");
+    useTerminalStore.getState().ensureSession("here", "p1");
+    useTerminalStore.getState().ensureSession("there", "p2");
+    render(<AppShell workspaceApi={api} />);
+    expect(await screen.findByTestId("terminal-here")).toBeVisible();
+
+    const tab = { key: "Tab", ctrlKey: true };
+    fireEvent.keyDown(window, tab);
+    fireEvent.keyDown(window, tab);
+    const list = await screen.findByRole("listbox", { name: "Terminals" });
+    expect(within(list).getAllByRole("option")).toHaveLength(3);
+    expect(
+      await screen.findByText(/shell starts when you let the keys go/),
+    ).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "ArrowUp", ctrlKey: true });
+    fireEvent.keyUp(window, { key: "Control" });
+
+    await waitFor(() => {
+      expect(useProjectStore.getState().activeProjectId).toBe("p2");
+      expect(useWorkspaceStore.getState().activeWorkspaceId).toBe("w2");
+      expect(useUiStore.getState().previewed).toBeNull();
+    });
+    expect(screen.getByTestId("terminal-there")).toBeInTheDocument();
+    expect(screen.queryByRole("listbox")).toBeNull();
+    useTerminalStore.setState({ sessions: {} });
+  });
+
   it("persists workspace selection from the project tree", async () => {
     const p1 = project("p1", "/a", "w1");
     const w1 = workspace("w1", "p1", "One", 0);
@@ -504,9 +484,17 @@ describe("App shell", () => {
     await useProjectStore.getState().selectProject("p1");
 
     const gitApi: GitApi = {
+      locate: vi.fn(async () => ({
+        root: "/a",
+        worktrees: [{ root: "/a", name: "a", branch: "main", isMain: true }],
+        work: null,
+        isOfProject: false,
+      })),
       status: vi.fn(async () => ({
         isRepo: true,
+        commitKey: "",
         branch: "main",
+        detachedAt: null,
         upstream: null,
         ahead: 0,
         behind: 0,
@@ -557,7 +545,7 @@ describe("App shell", () => {
     expect(
       await screen.findByRole("region", { name: "Source preview" }),
     ).toBeVisible();
-    expect(sourceApi.read).toHaveBeenCalledWith("p1", "src/app.ts");
+    expect(sourceApi.read).toHaveBeenCalledWith("/a", "src/app.ts");
     const view = screen.getByTestId("source-code-view");
     expect(view).toHaveTextContent("export const app = true;");
 

@@ -15,17 +15,16 @@ import { ConfirmationSettings } from "./ConfirmationSettings";
 import { ShortcutSettings } from "./ShortcutSettings";
 import { useSettingsStore } from "./settingsStore";
 import {
-  Bell,
-  Bot,
-  Download,
-  Keyboard,
-  Palette,
-  ShieldCheck,
-  SquareTerminal,
-  UserRound,
-} from "lucide-react";
+  AsteriskIcon,
+  BellIcon,
+  DownloadSimpleIcon,
+  KeyboardIcon,
+  PaletteIcon,
+  ShieldCheckIcon,
+  TerminalWindowIcon,
+  UserIcon,
+} from "@/components/icons";
 import { cn } from "@/lib/utils/cn";
-import { detectDesktopPlatform } from "@/platform/detection";
 import { useTranslation } from "react-i18next";
 
 const SETTINGS_TABS = [
@@ -33,49 +32,49 @@ const SETTINGS_TABS = [
     id: "profiles",
     labelKey: "settings.tabs.profiles.label",
     descriptionKey: "settings.tabs.profiles.description",
-    icon: UserRound,
+    icon: UserIcon,
   },
   {
     id: "shortcuts",
     labelKey: "settings.tabs.shortcuts.label",
     descriptionKey: "settings.tabs.shortcuts.description",
-    icon: Keyboard,
+    icon: KeyboardIcon,
   },
   {
     id: "confirmations",
     labelKey: "settings.tabs.confirmations.label",
     descriptionKey: "settings.tabs.confirmations.description",
-    icon: ShieldCheck,
+    icon: ShieldCheckIcon,
   },
   {
     id: "appearance",
     labelKey: "settings.tabs.appearance.label",
     descriptionKey: "settings.tabs.appearance.description",
-    icon: Palette,
+    icon: PaletteIcon,
   },
   {
     id: "notifications",
     labelKey: "settings.tabs.notifications.label",
     descriptionKey: "settings.tabs.notifications.description",
-    icon: Bell,
+    icon: BellIcon,
   },
   {
     id: "terminal",
     labelKey: "settings.tabs.terminal.label",
     descriptionKey: "settings.tabs.terminal.description",
-    icon: SquareTerminal,
+    icon: TerminalWindowIcon,
   },
   {
     id: "claude",
     labelKey: "settings.tabs.claude.label",
     descriptionKey: "settings.tabs.claude.description",
-    icon: Bot,
+    icon: AsteriskIcon,
   },
   {
     id: "updates",
     labelKey: "settings.tabs.updates.label",
     descriptionKey: "settings.tabs.updates.description",
-    icon: Download,
+    icon: DownloadSimpleIcon,
   },
 ] as const;
 
@@ -85,10 +84,6 @@ export function SettingsSheet() {
   const tab = useSettingsStore((s) => s.settingsTab);
   const setSettingsOpen = useSettingsStore((s) => s.setSettingsOpen);
   const setSettingsTab = useSettingsStore((s) => s.setSettingsTab);
-
-  // Terminus does not find the sessions of Claude Code there yet.
-  const isWindows = detectDesktopPlatform() === "windows";
-  const tabs = SETTINGS_TABS.filter(({ id }) => id !== "claude" || !isWindows);
 
   return (
     <Sheet open={open} onOpenChange={setSettingsOpen}>
@@ -109,7 +104,7 @@ export function SettingsSheet() {
             className="grid shrink-0 grid-cols-2 gap-1 border-b border-border/80 bg-chrome p-2 sm:flex sm:w-48 sm:flex-col sm:border-r sm:border-b-0"
             aria-label={t("settings.sheet.categories")}
           >
-            {tabs.map(
+            {SETTINGS_TABS.map(
               ({ id, labelKey, descriptionKey, icon: Icon }) => (
               <button
                 key={id}

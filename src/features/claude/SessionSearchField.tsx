@@ -1,4 +1,3 @@
-import { Sparkles } from "lucide-react";
 import { useId, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -63,7 +62,6 @@ export function SessionSearchField({ search }: { search: SessionSearch }) {
               ask();
             }}
           >
-            <Sparkles aria-hidden />
             {t("claude.search.ask")}
           </Button>
         )}
@@ -79,10 +77,6 @@ export function SessionSearchField({ search }: { search: SessionSearch }) {
           </p>
         ) : answer.state === "found" ? (
           <div className="flex items-start gap-2 rounded-lg bg-primary/10 px-3 py-2">
-            <Sparkles
-              aria-hidden
-              className="mt-0.5 size-4 shrink-0 text-primary"
-            />
             <p className="min-w-0 flex-1 break-words">
               {answer.reply ??
                 t("claude.search.found", { count: search.shown.length })}

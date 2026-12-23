@@ -77,6 +77,7 @@ beforeEach(() => {
     cancelSearch: async () => undefined,
     findText: async () => ({}),
     findMentions: async () => ({}),
+    recap: async () => null,
   });
   resume.mockReset().mockResolvedValue("started");
   sessionOf.mockReset().mockResolvedValue(now(A));
@@ -120,7 +121,7 @@ describe("after a restart", () => {
 
     fireEvent.click(continueButton()!);
     await settle();
-    expect(resume).toHaveBeenCalledExactlyOnceWith("t1", A, false);
+    expect(resume).toHaveBeenCalledExactlyOnceWith("t1", A, false, false);
     expect(continueButton()).toBeNull();
   });
 
@@ -137,6 +138,8 @@ describe("after a restart", () => {
     ["busy", /not ready/, true],
     ["unfinished", /Press Enter or Ctrl\+C/, true],
     ["missing", /no longer has/, false],
+    ["wrongShell", /Command Prompt and PowerShell only/, false],
+    ["noClaude", /was not found/, true],
   ])("explains %s", async (result, text, canRetry) => {
     resume.mockResolvedValue(result);
     show({ claude: A });
@@ -145,6 +148,25 @@ describe("after a restart", () => {
     await settle();
     expect(screen.getByRole("status")).toHaveTextContent(text);
     expect(continueButton() !== null).toBe(canRetry);
+  });
+
+  it("starts a used shell again only after a second press", async () => {
+    resume.mockResolvedValueOnce("used");
+    show({ claude: A });
+    act(() => terminal().markRunning("t1"));
+    fireEvent.click(continueButton()!);
+    await settle();
+    expect(screen.getByRole("status")).toHaveTextContent(/typed.*is lost/);
+    expect(continueButton()).toBeNull();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Start again and continue" }),
+    );
+    await settle();
+    expect(resume.mock.calls).toEqual([
+      ["t1", A, false, false],
+      ["t1", A, false, true],
+    ]);
+    expect(screen.queryByRole("status")).toBeNull();
   });
 
   it("ignores an answer about the shell before a restart", async () => {
@@ -219,14 +241,14 @@ describe("an imported session", () => {
 });
 
 describe("an imported session that cannot go on by itself", () => {
-  it.each<ClaudeResume>(["busy", "unfinished"])(
+  it.each<ClaudeResume>(["busy", "unfinished", "used"])(
     "is offered without a complaint when the shell is %s",
     async (result) => {
       resume.mockResolvedValue(result);
       show({ claude: A, claudeTitle: "Refund flow", autoResume: true });
       act(() => terminal().markRunning("t1"));
       await settle();
-      expect(resume).toHaveBeenCalledExactlyOnceWith("t1", A, true);
+      expect(resume).toHaveBeenCalledExactlyOnceWith("t1", A, true, false);
       expect(screen.getByText("Refund flow")).toBeVisible();
       expect(continueButton()).toBeVisible();
     },

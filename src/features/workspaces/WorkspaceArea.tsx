@@ -20,8 +20,10 @@ import {
 } from "@/features/workspaces/layout";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import { reportError } from "@/lib/errors";
+import { cn } from "@/lib/utils/cn";
 import { Button } from "@/components/ui/button";
-import { EyeOff, SquareTerminal } from "lucide-react";
+import { useOverlays } from "@/components/ui/overlay-mark";
+import { EyeSlashIcon } from "@/components/icons";
 import { useTranslation } from "react-i18next";
 
 /** The first terminal of an empty workspace, in the project folder. */
@@ -58,6 +60,7 @@ export function WorkspaceArea({
 
   const closing = useUiStore((s) => s.closingWorkspaces);
   const quitting = useUiStore((s) => s.quitting);
+  const isNavigating = useOverlays((s) => s.isNavigating);
 
   const report = useCallback(
     (change: Promise<unknown>) => {
@@ -115,10 +118,6 @@ export function WorkspaceArea({
     return (
       <div className="flex h-full items-center justify-center bg-surface-sunken p-8">
         <div className="text-center">
-          <SquareTerminal
-            aria-hidden
-            className="mx-auto mb-3 size-6 text-muted-foreground"
-          />
           <p className="text-sm font-medium text-foreground">
             {t("workspaces.area.selectTitle")}
           </p>
@@ -155,9 +154,6 @@ export function WorkspaceArea({
           >
             {!root ? (
               <div className="flex h-full flex-col items-center justify-center p-6 text-center">
-                <div className="mb-4 inline-flex size-11 items-center justify-center rounded-2xl border border-border bg-surface-raised text-primary">
-                  <SquareTerminal aria-hidden className="size-5" />
-                </div>
                 <p className="text-sm font-medium text-foreground">
                   {t("workspaces.area.startTitle")}
                 </p>
@@ -170,13 +166,12 @@ export function WorkspaceArea({
                   className="mt-4"
                   onClick={() => report(startFirstTerminal(ws.id))}
                 >
-                  <SquareTerminal aria-hidden className="size-3.5" />
                   {t("commands.newTerminal")}
                 </Button>
               </div>
             ) : collectVisibleIds(layout.root).length === 0 ? (
               <div className="flex h-full flex-col items-center justify-center p-6 text-center">
-                <EyeOff
+                <EyeSlashIcon
                   aria-hidden
                   className="mb-3 size-5 text-muted-foreground"
                 />
@@ -210,16 +205,22 @@ export function WorkspaceArea({
         );
       })}
       {notStarted ? (
-        <div className="absolute inset-1.5 flex flex-col items-center justify-center p-6 text-center">
-          <SquareTerminal
-            aria-hidden
-            className="mb-3 size-6 text-muted-foreground"
-          />
+        <div
+          className={cn(
+            "absolute inset-1.5 flex flex-col items-center justify-center p-6 text-center",
+            // The list of terminals covers the middle.
+            isNavigating && "justify-end pb-[14vh]",
+          )}
+        >
           <p className="text-sm font-medium text-foreground">
             {t("terminalFinder.notStartedTitle")}
           </p>
           <p className="mt-1 max-w-xs text-xs leading-5 text-muted-foreground">
-            {t("terminalFinder.notStartedDescription")}
+            {t(
+              isNavigating
+                ? "switcher.notStartedDescription"
+                : "terminalFinder.notStartedDescription",
+            )}
           </p>
         </div>
       ) : null}

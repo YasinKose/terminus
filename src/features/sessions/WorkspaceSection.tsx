@@ -1,4 +1,4 @@
-import { Plus, X } from "lucide-react";
+import { PlusIcon, XIcon } from "@/components/icons";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useAttentionStore } from "@/features/notifications/attention";
@@ -109,7 +109,7 @@ export function WorkspaceSection({
           className={ACTION}
           onClick={onAddTerminal}
         >
-          <Plus aria-hidden className="size-3.5" />
+          <PlusIcon aria-hidden className="size-3.5" />
         </button>
         <button
           type="button"
@@ -119,7 +119,7 @@ export function WorkspaceSection({
           className={ACTION}
           onClick={onCloseWorkspace}
         >
-          <X aria-hidden className="size-3.5" />
+          <XIcon aria-hidden className="size-3.5" />
         </button>
       </div>
       {leaves.length > 0 ? (

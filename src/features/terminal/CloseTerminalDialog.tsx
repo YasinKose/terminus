@@ -6,11 +6,9 @@ import {
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
-  AlertDialogMedia,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import type { CloseRequest } from "@/stores/closeRequestStore";
-import { SquareTerminal } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -37,9 +35,6 @@ export function CloseTerminalDialog({
     >
       <AlertDialogContent data-testid="close-terminal-dialog">
         <AlertDialogHeader>
-          <AlertDialogMedia className="border-destructive/25 bg-destructive/10 text-destructive">
-            <SquareTerminal aria-hidden />
-          </AlertDialogMedia>
           <AlertDialogTitle>{t("closeDialogs.terminal.title")}</AlertDialogTitle>
           <AlertDialogDescription>
             {t("closeDialogs.terminal.description", { name: request.title })}

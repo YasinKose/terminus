@@ -4,6 +4,7 @@ import { SearchAddon, type ISearchOptions } from "@xterm/addon-search";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import type {
+  LinkTarget,
   TerminalAdapter,
   TerminalSearchDirection,
   TerminalSearchResults,
@@ -13,6 +14,7 @@ import {
   PROGRAM_STATUS_REPLY,
   type ProgramStatusEvent,
 } from "@/features/notifications/programStatus";
+import { copyText } from "@/lib/tauri/clipboard";
 import { findFiles, openFile } from "@/lib/tauri/files";
 import { openWebUrl } from "@/lib/tauri/links";
 import { createCommandMarks, type CommandMarks } from "./commandMarks";
@@ -51,6 +53,8 @@ export type XtermAdapterHooks = {
   onBell?: () => void;
   onCwdChange?: (cwd: string) => void;
   onAttention?: () => void;
+  /** The user pastes with the keyboard; without it the text just goes in. */
+  onPaste?: (text: string) => void;
 };
 
 export type LiveXtermHandle = TerminalAdapter & {
@@ -109,34 +113,76 @@ export function createLiveXtermAdapter(
   // Links need the modifier, so plain clicks keep selecting text and reaching
   // apps that use the mouse.
   const opensLinks = (event: MouseEvent) =>
-    platform === "macos" ? event.metaKey : event.ctrlKey;
-  let overLink = false;
+    event.button === 0 &&
+    (platform === "macos" ? event.metaKey : event.ctrlKey);
+  let link: LinkTarget | null = null;
+  const targetOf = (url: string): LinkTarget | null => {
+    const place = parseFileUrl(url);
+    if (place) return { kind: "file", place };
+    return /^https?:/i.test(url) ? { kind: "web", url } : null;
+  };
+  const hoverLink = (target: LinkTarget | null, title: string) => {
+    link = target;
+    if (parentElement) parentElement.title = title;
+  };
   const linkHandler = {
     // Programs link to files too; anything else than those is ignored.
     allowNonHttpProtocols: true,
     activate(event: MouseEvent, url: string) {
       if (!opensLinks(event)) return;
-      const file = parseFileUrl(url);
-      if (file) openFile(file);
-      else if (/^https?:/i.test(url)) openWebUrl(url);
+      const target = targetOf(url);
+      if (target?.kind === "file") openFile(target.place);
+      else if (target) openWebUrl(target.url);
     },
     // An OSC 8 link can show any text, so reveal where it really goes.
     hover(_event: MouseEvent, url: string) {
-      overLink = true;
-      if (parentElement) parentElement.title = url;
+      hoverLink(targetOf(url), url);
     },
     leave() {
-      overLink = false;
+      link = null;
       parentElement?.removeAttribute("title");
     },
   };
 
   // A program that uses the mouse would take it for a click on what it shows.
   // xterm's own listener for links comes first and still gets it.
-  const keepLinkClicks = (event: MouseEvent) => {
-    if (!overLink || !opensLinks(event)) return;
+  const keepClick = (event: MouseEvent) => {
+    if (!term) return;
+    const isMac = platform === "macos";
+    // The menu opens for it. Claude Code would paste as well, and any program
+    // that gets it takes the selection away.
+    const opensMenu =
+      event.button === 2 || (isMac && event.button === 0 && event.ctrlKey);
+    // xterm reads these right after this, for the same click.
+    const isPlain = term.modes.mouseTrackingMode === "none";
+    // It moves the cursor there with arrow keys, which only a shell expects.
+    term.options.altClickMovesCursor = isPlain;
+    if (isMac) {
+      // What a program draws can be selected with Option, as with Shift
+      // elsewhere; without a program that key selects a block. The word under
+      // the pointer is only in a plain shell what the user means.
+      term.options.macOptionClickForcesSelection = !isPlain;
+      term.options.rightClickSelectsWord = isPlain;
+    }
+    if (!opensMenu && !(link && opensLinks(event))) return;
     event.preventDefault();
     event.stopPropagation();
+  };
+
+  // A program that follows the pointer would get each step of it as input, and
+  // input ends the selection before anybody can copy it.
+  const keepSelection = (event: MouseEvent) => {
+    if (event.buttons === 0 && term?.hasSelection()) event.stopPropagation();
+  };
+
+  const pasteWithKeys = (event: ClipboardEvent) => {
+    const text = event.clipboardData?.getData("text/plain");
+    // Without text it may be a picture, and xterm says that something was
+    // pasted; Claude Code looks for the picture then.
+    if (!text || !options.onPaste) return;
+    event.preventDefault();
+    event.stopPropagation();
+    options.onPaste(text);
   };
 
   const alignedFontSize = (): number => {
@@ -210,7 +256,8 @@ export function createLiveXtermAdapter(
             activate: (event, place) => {
               if (opensLinks(event)) openFile(place);
             },
-            hover: linkHandler.hover,
+            hover: (_event, place) =>
+              hoverLink({ kind: "file", place }, place.path),
             leave: linkHandler.leave,
           }),
         ),
@@ -231,10 +278,10 @@ export function createLiveXtermAdapter(
         });
         if (action === "copy") {
           event.preventDefault();
-          void navigator.clipboard
-            ?.writeText(t.getSelection())
-            .catch(() => undefined);
-          t.clearSelection();
+          const copied = t.getSelection();
+          void copyText(copied).then((isDone) => {
+            if (isDone && t.getSelection() === copied) t.clearSelection();
+          });
           return false;
         }
         if (action === "ignore") {
@@ -358,9 +405,10 @@ export function createLiveXtermAdapter(
       parentElement = parent;
       const t = ensure();
       t.open(parent);
-      t.element
-        ?.querySelector<HTMLElement>(".xterm-screen")
-        ?.addEventListener("mousedown", keepLinkClicks);
+      const screen = t.element?.querySelector<HTMLElement>(".xterm-screen");
+      screen?.addEventListener("mousedown", keepClick);
+      screen?.addEventListener("mousemove", keepSelection);
+      parent.addEventListener("paste", pasteWithKeys, true);
       fitAddon?.fit();
       refitAfterFontLoad();
       watchPixelRatio();
@@ -422,7 +470,25 @@ export function createLiveXtermAdapter(
       webglAddon = null;
     },
     paste(text: string) {
-      ensure().paste(text);
+      // Otherwise a text could say that the paste ends in the middle of it, and
+      // a shell would run the rest.
+      ensure().paste(text.replaceAll("\u001b", "\u241b"));
+    },
+    input(data: string) {
+      ensure().input(data);
+    },
+    look() {
+      const { modes, buffer } = ensure();
+      return {
+        selection: ensure().getSelection(),
+        link,
+        usesMouse: modes.mouseTrackingMode !== "none",
+        bracketedPaste: modes.bracketedPasteMode,
+        fullScreen: buffer.active.type === "alternate",
+      };
+    },
+    selectAll() {
+      ensure().selectAll();
     },
     search(
       searchTerm: string,

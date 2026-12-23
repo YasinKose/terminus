@@ -1,4 +1,4 @@
-import { History, X } from "lucide-react";
+import { XIcon } from "@/components/icons";
 import { useTranslation } from "react-i18next";
 import { useSessionMemory } from "@/features/sessions/sessionMemory";
 import { showSession } from "@/features/sessions/sessionActions";
@@ -17,6 +17,7 @@ export function ResumeBar({ sessionId }: { sessionId: string }) {
   });
   if (!memory?.claude || memory.autoResume || !atPrompt) return null;
   if (lastTry === "started") return null;
+  const cannot = lastTry === "missing" || lastTry === "wrongShell";
 
   // With the keyboard, another pane can still be the selected one.
   const select = () => showSession(sessionId);
@@ -26,7 +27,6 @@ export function ResumeBar({ sessionId }: { sessionId: string }) {
       role="status"
       className="flex shrink-0 items-center gap-2 border-b border-border bg-surface-raised py-1 pr-1 pl-2.5 text-xs"
     >
-      <History aria-hidden className="size-3.5 shrink-0 text-primary" />
       <span className="min-w-0 flex-1 truncate text-muted-foreground">
         {lastTry ? (
           t(`claude.resume.${lastTry}`)
@@ -39,7 +39,7 @@ export function ResumeBar({ sessionId }: { sessionId: string }) {
           </>
         )}
       </span>
-      {lastTry === "missing" ? null : (
+      {cannot ? null : (
         <button
           type="button"
           className="h-6 shrink-0 rounded-md bg-primary px-2 font-medium text-primary-foreground outline-none transition-opacity duration-150 hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring"
@@ -49,7 +49,11 @@ export function ResumeBar({ sessionId }: { sessionId: string }) {
             );
           }}
         >
-          {t("claude.resume.continue")}
+          {t(
+            lastTry === "used"
+              ? "claude.resume.startOver"
+              : "claude.resume.continue",
+          )}
         </button>
       )}
       <button
@@ -62,7 +66,7 @@ export function ResumeBar({ sessionId }: { sessionId: string }) {
           select().catch((error) => reportError(t("errors.openTerminal"), error));
         }}
       >
-        <X aria-hidden className="size-3.5" />
+        <XIcon aria-hidden className="size-3.5" />
       </button>
     </div>
   );

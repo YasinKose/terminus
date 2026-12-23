@@ -7,7 +7,6 @@ import {
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
-  AlertDialogMedia,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
@@ -29,15 +28,11 @@ import {
 import { useTaskStore } from "@/features/tasks/taskStore";
 import type { TaskCard } from "@/lib/tauri/tasks";
 import {
-  ArrowLeft,
-  ArrowRight,
-  CheckSquare,
-  Columns3,
-  FolderOpen,
-  Pencil,
-  Plus,
-  Trash2,
-} from "lucide-react";
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  PencilSimpleIcon,
+  TrashIcon,
+} from "@/components/icons";
 import { useTranslation } from "react-i18next";
 
 export type TasksPanelProps = {
@@ -133,7 +128,6 @@ export function TasksPanel({ projectId, open, onClose }: TasksPanelProps) {
     <>
       <WorkbenchPanel
         label={t("tasks.title")}
-        icon={<CheckSquare className="size-3.5" />}
         count={total}
         loading={loading}
         refreshDisabled={!projectId || mutationDisabled}
@@ -151,7 +145,6 @@ export function TasksPanel({ projectId, open, onClose }: TasksPanelProps) {
       >
         {!projectId ? (
           <WorkbenchEmptyState
-            icon={<FolderOpen className="size-4" aria-hidden />}
             title={t("tasks.noProjectTitle")}
             body={t("tasks.noProjectBody")}
           />
@@ -180,7 +173,6 @@ export function TasksPanel({ projectId, open, onClose }: TasksPanelProps) {
                   disabled={!canAdd}
                   onClick={() => void addCard(firstColumnId)}
                 >
-                  <Plus className="size-3.5" aria-hidden />
                   {t("common.actions.add")}
                 </Button>
               </div>
@@ -226,7 +218,6 @@ export function TasksPanel({ projectId, open, onClose }: TasksPanelProps) {
                   onClick={() => setAddingColumn(true)}
                   disabled={mutationDisabled}
                 >
-                  <Columns3 className="size-3.5" aria-hidden />
                   {t("tasks.addColumn")}
                 </Button>
               )}
@@ -255,7 +246,7 @@ export function TasksPanel({ projectId, open, onClose }: TasksPanelProps) {
                               })
                             }
                           >
-                            <Pencil className="size-3.5" aria-hidden />
+                            <PencilSimpleIcon className="size-3.5" aria-hidden />
                           </ToolbarIconButton>
                           <ToolbarIconButton
                             label={t("tasks.deleteColumnNamed", {
@@ -272,7 +263,7 @@ export function TasksPanel({ projectId, open, onClose }: TasksPanelProps) {
                               })
                             }
                           >
-                            <Trash2
+                            <TrashIcon
                               className="size-3.5 text-destructive"
                               aria-hidden
                             />
@@ -322,7 +313,7 @@ export function TasksPanel({ projectId, open, onClose }: TasksPanelProps) {
                                     )
                                   }
                                 >
-                                  <ArrowLeft className="size-3.5" aria-hidden />
+                                  <ArrowLeftIcon className="size-3.5" aria-hidden />
                                 </ToolbarIconButton>
                               ) : null}
                               {next ? (
@@ -340,7 +331,7 @@ export function TasksPanel({ projectId, open, onClose }: TasksPanelProps) {
                                     )
                                   }
                                 >
-                                  <ArrowRight className="size-3.5" aria-hidden />
+                                  <ArrowRightIcon className="size-3.5" aria-hidden />
                                 </ToolbarIconButton>
                               ) : null}
                               <ToolbarIconButton
@@ -357,7 +348,7 @@ export function TasksPanel({ projectId, open, onClose }: TasksPanelProps) {
                                   })
                                 }
                               >
-                                <Trash2
+                                <TrashIcon
                                   className="size-3.5 text-destructive"
                                   aria-hidden
                                 />
@@ -505,9 +496,6 @@ export function TasksPanel({ projectId, open, onClose }: TasksPanelProps) {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogMedia className="border-destructive/25 bg-destructive/10 text-destructive">
-              <Trash2 className="size-5" aria-hidden />
-            </AlertDialogMedia>
             <AlertDialogTitle>
               {deleteTarget?.kind === "column"
                 ? t("tasks.deleteColumnTitle")

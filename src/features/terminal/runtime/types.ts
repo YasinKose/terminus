@@ -1,10 +1,28 @@
 import type { ProgramStatusEvent } from "@/features/notifications/programStatus";
 import type { TerminalPresentation } from "@/features/appearance/presets";
 import type { TextFindings, TextMatch } from "../findText";
+import type { FilePlace } from "../links/fileLinks";
 
 export type TerminalSearchDirection = "next" | "previous";
 /** `index` is -1 when there are more matches than the terminal highlights. */
 export type TerminalSearchResults = { index: number; count: number };
+
+export type LinkTarget =
+  | { kind: "web"; url: string }
+  | { kind: "file"; place: FilePlace };
+
+/** What is on a terminal right now. */
+export type TerminalLook = {
+  selection: string;
+  /** Under the pointer. */
+  link: LinkTarget | null;
+  /** The program gets the clicks, so selecting needs a key. */
+  usesMouse: boolean;
+  /** The program can tell pasted text from typed text. */
+  bracketedPaste: boolean;
+  /** The program draws on the whole screen. */
+  fullScreen: boolean;
+};
 
 export type TerminalAdapter = {
   open: (parent: HTMLElement) => void;
@@ -22,6 +40,9 @@ export type TerminalAdapter = {
   setOnAttention?: (handler: () => void) => void;
   setOnProgramStatus?: (handler: (event: ProgramStatusEvent) => void) => void;
   paste?: (text: string) => void;
+  input?: (data: string) => void;
+  look?: () => TerminalLook;
+  selectAll?: () => void;
   search?: (
     term: string,
     direction: TerminalSearchDirection,
@@ -64,6 +85,11 @@ export type TerminalRuntimeHandle = {
   setOnProgramStatus: (handler: (event: ProgramStatusEvent) => void) => void;
   /** Inserts text the way a paste does, honouring bracketed paste mode. */
   paste: (text: string) => void;
+  /** Sends keys as if they were typed. */
+  input: (data: string) => void;
+  /** Null when it is closed. */
+  look: () => TerminalLook | null;
+  selectAll: () => void;
   /** `fromLatest` restarts at the newest output, e.g. when the text changed. */
   search: (
     term: string,

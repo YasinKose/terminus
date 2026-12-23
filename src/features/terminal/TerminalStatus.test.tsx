@@ -1,53 +1,59 @@
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { act, render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it } from "vitest";
+import { useAttentionStore } from "@/features/notifications/attention";
+import { useTerminalStore } from "./terminalStore";
 import { TerminalStatus } from "./TerminalStatus";
 
+const shape = () =>
+  screen
+    .getByTestId("terminal-status")
+    .querySelector("[data-shape]")
+    ?.getAttribute("data-shape");
+
 describe("TerminalStatus", () => {
-  it("does not show a decorative indicator for a quiet terminal", () => {
-    render(
-      <TerminalStatus
-        title="Shell"
-        status="starting"
-        activity="quiet"
-        unread={false}
-        attention={null}
-      />,
-    );
-
-    expect(document.querySelector("[data-terminal-indicator]")).toBeNull();
-    expect(screen.getByTestId("terminal-status").querySelector("[aria-hidden]"))
-      .toBeNull();
+  beforeEach(() => {
+    useTerminalStore.setState({ sessions: {} });
+    useAttentionStore.setState({ waiting: {}, programs: {} });
+    useTerminalStore.getState().ensureSession("t1", "p1");
+    useTerminalStore.getState().markRunning("t1", "/shop");
   });
 
-  it("labels an active output indicator", () => {
-    render(
-      <TerminalStatus
-        title="Shell"
-        status="running"
-        activity="active"
-        unread={false}
-        attention={null}
-      />,
-    );
+  it("shows what the list shows: the program, before its output", () => {
+    render(<TerminalStatus sessionId="t1" title="Shell" />);
+    expect(shape()).toBe("dash");
 
-    expect(screen.getByLabelText("Terminal is producing output")).toBeVisible();
+    act(() => {
+      const { sessions } = useTerminalStore.getState();
+      useTerminalStore.setState({
+        sessions: { t1: { ...sessions.t1!, activity: "active" } },
+      });
+    });
+    expect(screen.getByRole("img", { name: "Producing output" })).toBeVisible();
+
+    act(() =>
+      useAttentionStore.setState({
+        programs: { t1: { state: "working", message: null, since: 1 } },
+      }),
+    );
+    expect(shape()).toBe("working");
+    expect(screen.getByRole("img", { name: "Working" })).toBeVisible();
+
+    act(() => useAttentionStore.setState({ waiting: { t1: "blocked" } }));
+    expect(shape()).toBe("exclamation");
   });
 
-  it("keeps the icon and title apart when the caller sets a layout class", () => {
+  it("keeps the mark and the title apart when the caller sets a layout class", () => {
     render(
       <TerminalStatus
+        sessionId="t1"
         title="Shell"
-        status="running"
-        activity="active"
-        unread={false}
-        attention={null}
         className="min-w-0 flex-1"
       />,
     );
 
     expect(screen.getByTestId("terminal-status")).toHaveClass(
       "inline-flex",
-      "gap-1.5",
+      "gap-2",
       "flex-1",
     );
   });

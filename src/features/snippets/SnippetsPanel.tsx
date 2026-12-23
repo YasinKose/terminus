@@ -7,7 +7,6 @@ import {
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
-  AlertDialogMedia,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { ToolbarIconButton } from "@/components/chrome/ToolbarIconButton";
@@ -27,17 +26,11 @@ import {
   WorkbenchSectionHeader,
 } from "@/components/workbench/WorkbenchPanel";
 import { useSnippetStore } from "@/features/snippets/snippetStore";
-import { currentPane } from "@/features/workspaces/layout";
+import { findTerminal } from "@/features/notifications/findTerminal";
+import { shownTerminal } from "@/features/notifications/goToTerminal";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import type { Snippet } from "@/lib/tauri/snippets";
-import {
-  FileCode2,
-  FolderOpen,
-  Pencil,
-  Play,
-  Plus,
-  Trash2,
-} from "lucide-react";
+import { PencilSimpleIcon, PlayIcon, TrashIcon } from "@/components/icons";
 import { useTranslation } from "react-i18next";
 
 export type SnippetsPanelProps = {
@@ -98,11 +91,13 @@ export function SnippetsPanel({ projectId, open, onClose }: SnippetsPanelProps) 
   if (!open) return null;
 
   // Asked on the click: the pane selected last can still wait to be saved.
-  const insert = (body: string) =>
-    void insertIntoSession(
-      activeWorkspaceId && currentPane(activeWorkspaceId),
-      body,
-    );
+  const insert = (body: string) => {
+    const shown = shownTerminal();
+    const found = shown && findTerminal(workspaces, shown);
+    // What another project has does not belong into this one.
+    const isHere = found && found.workspace.projectId === projectId;
+    void insertIntoSession(isHere ? shown : null, body);
+  };
 
   const canCreate = Boolean(
     projectId && draftName.trim() && !loading && !busy,
@@ -119,7 +114,6 @@ export function SnippetsPanel({ projectId, open, onClose }: SnippetsPanelProps) 
     <>
       <WorkbenchPanel
         label={t("snippets.title")}
-        icon={<FileCode2 className="size-3.5" />}
         count={snippets.length}
         loading={loading}
         refreshDisabled={!projectId || busy}
@@ -139,7 +133,6 @@ export function SnippetsPanel({ projectId, open, onClose }: SnippetsPanelProps) 
       >
         {!projectId ? (
           <WorkbenchEmptyState
-            icon={<FolderOpen className="size-4" aria-hidden />}
             title={t("snippets.noProjectTitle")}
             body={t("snippets.noProjectBody")}
           />
@@ -176,7 +169,6 @@ export function SnippetsPanel({ projectId, open, onClose }: SnippetsPanelProps) 
                   disabled={!canCreate}
                   onClick={() => void create()}
                 >
-                  <Plus className="size-3.5" aria-hidden />
                   {busy ? t("common.states.adding") : t("snippets.add")}
                 </Button>
               </div>
@@ -222,7 +214,7 @@ export function SnippetsPanel({ projectId, open, onClose }: SnippetsPanelProps) 
                           disabled={busy}
                           onClick={() => insert(snippet.body)}
                         >
-                          <Play className="size-3.5" aria-hidden />
+                          <PlayIcon className="size-3.5" aria-hidden />
                         </ToolbarIconButton>
                         <ToolbarIconButton
                           label={t("snippets.editNamed", {
@@ -231,7 +223,7 @@ export function SnippetsPanel({ projectId, open, onClose }: SnippetsPanelProps) 
                           disabled={busy}
                           onClick={() => openEditor(snippet)}
                         >
-                          <Pencil className="size-3.5" aria-hidden />
+                          <PencilSimpleIcon className="size-3.5" aria-hidden />
                         </ToolbarIconButton>
                         <ToolbarIconButton
                           label={t("snippets.deleteNamed", {
@@ -240,7 +232,7 @@ export function SnippetsPanel({ projectId, open, onClose }: SnippetsPanelProps) 
                           disabled={busy}
                           onClick={() => setDeleteTarget(snippet)}
                         >
-                          <Trash2
+                          <TrashIcon
                             className="size-3.5 text-destructive"
                             aria-hidden
                           />
@@ -376,9 +368,6 @@ export function SnippetsPanel({ projectId, open, onClose }: SnippetsPanelProps) 
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogMedia className="border-destructive/25 bg-destructive/10 text-destructive">
-              <Trash2 className="size-5" aria-hidden />
-            </AlertDialogMedia>
             <AlertDialogTitle>{t("snippets.deleteTitle")}</AlertDialogTitle>
             <AlertDialogDescription>
               {t("snippets.deleteDescription", {

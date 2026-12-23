@@ -2,7 +2,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { PRESET_ORDER, getPreset } from "./presets";
 import { useAppearanceStore } from "./appearanceStore";
-import { Check, CircleDot, Languages } from "lucide-react";
+import { CheckIcon } from "@/components/icons";
 import { useTranslation } from "react-i18next";
 import { useSettingsStore } from "@/features/settings/settingsStore";
 import type { SupportedLanguage } from "@/i18n";
@@ -33,19 +33,13 @@ export function AppearanceSettings() {
       </header>
 
       <section className="space-y-3 rounded-xl border border-border bg-surface-sunken/45 p-4">
-        <div className="flex items-start gap-2.5">
-          <Languages
-            aria-hidden
-            className="mt-0.5 size-4 shrink-0 text-primary"
-          />
-          <div>
-            <h3 className="text-xs font-medium text-foreground">
-              {t("settings.appearance.language.title")}
-            </h3>
-            <p className="mt-0.5 text-[11px] text-muted-foreground">
-              {t("settings.appearance.language.description")}
-            </p>
-          </div>
+        <div>
+          <h3 className="text-xs font-medium text-foreground">
+            {t("settings.appearance.language.title")}
+          </h3>
+          <p className="mt-0.5 text-[11px] text-muted-foreground">
+            {t("settings.appearance.language.description")}
+          </p>
         </div>
         <Label htmlFor="application-language" className="sr-only">
           {t("settings.appearance.language.label")}
@@ -118,7 +112,7 @@ export function AppearanceSettings() {
                 </span>
                 {selected ? (
                   <span className="absolute top-2 right-2 inline-flex size-4 items-center justify-center rounded-full bg-primary text-primary-foreground">
-                    <Check aria-hidden className="size-2.5" />
+                    <CheckIcon aria-hidden className="size-2.5" />
                   </span>
                 ) : null}
               </button>
@@ -193,21 +187,15 @@ export function AppearanceSettings() {
         </div>
 
         <div className="flex items-center justify-between gap-4 border-t border-border/70 pt-4">
-          <div className="flex min-w-0 gap-2.5">
-            <CircleDot
-              aria-hidden
-              className="mt-0.5 size-4 shrink-0 text-primary"
-            />
-            <div>
-              <Label htmlFor="active-pane-highlight" className="text-xs">
-                {t("settings.appearance.paneChrome.activeHighlight")}
-              </Label>
-              <p className="mt-0.5 text-[10px] leading-4 text-muted-foreground">
-                {t(
-                  "settings.appearance.paneChrome.activeHighlightDescription",
-                )}
-              </p>
-            </div>
+          <div className="min-w-0">
+            <Label htmlFor="active-pane-highlight" className="text-xs">
+              {t("settings.appearance.paneChrome.activeHighlight")}
+            </Label>
+            <p className="mt-0.5 text-[10px] leading-4 text-muted-foreground">
+              {t(
+                "settings.appearance.paneChrome.activeHighlightDescription",
+              )}
+            </p>
           </div>
           <Switch
             id="active-pane-highlight"

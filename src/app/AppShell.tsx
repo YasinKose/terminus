@@ -11,8 +11,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { CommandPalette } from "@/features/command-palette/CommandPalette";
 import { useCommandActions } from "@/features/command-palette/useCommandActions";
 import { ProjectSidebar } from "@/features/projects/ProjectSidebar";
-import { WorkspaceNavigatorHost } from "@/features/navigation/WorkspaceNavigatorHost";
-import type { NavigatorSelection } from "@/features/navigation/workspaceNavigatorModel";
+import { TerminalSwitcher } from "@/features/navigation/TerminalSwitcher";
 import { findTerminal } from "@/features/notifications/findTerminal";
 import { openProjectFolder } from "@/features/projects/openProjectFolder";
 import { useProjectStore } from "@/features/projects/projectStore";
@@ -36,8 +35,10 @@ import type { WorkspaceRecord } from "@/lib/tauri/contracts";
 import type { DialogApi } from "@/lib/tauri/dialog";
 import { tauriDialogApi } from "@/lib/tauri/dialog";
 import type { WorkspaceApi } from "@/lib/tauri/workspaces";
+import { MoveSessionDialog } from "@/features/sessions/MoveSessionDialog";
+import { useKeyboardHome } from "@/features/terminal/useKeyboardHome";
+import { PasteQuestion } from "@/features/terminal/PasteQuestion";
 import { useCloseRequestStore } from "@/stores/closeRequestStore";
-import { FolderOpen, Layers3 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils/cn";
 import { useTranslation } from "react-i18next";
@@ -125,6 +126,9 @@ export function AppShell({
     projects.find((project) => project.id === shownProjectId) ?? null;
   const shownWorkspace =
     workspaces.find((workspace) => workspace.id === shownWorkspaceId) ?? null;
+  const selectedSessionId =
+    workspaces.find((workspace) => workspace.id === activeWorkspaceId)
+      ?.activePaneId ?? null;
   const sourceOpen =
     sourceActive &&
     sourceProjectId !== null &&
@@ -136,6 +140,8 @@ export function AppShell({
       closeSource();
     }
   }, [activeProjectId, closeSource, sourceActive, sourceProjectId]);
+
+  useKeyboardHome();
 
   const runAction = useCallback(
     (title: string, action: () => Promise<void>): void => {
@@ -155,18 +161,6 @@ export function AppShell({
       await selectWorkspace(projectId, workspaceId);
     },
     [closeSource, selectWorkspace],
-  );
-
-  const handleNavigatorCommit = useCallback(
-    async ({ projectId, workspaceId }: NavigatorSelection) => {
-      closeSource();
-      if (workspaceId) {
-        await selectWorkspace(projectId, workspaceId);
-        return;
-      }
-      await selectProject(projectId);
-    },
-    [closeSource, selectProject, selectWorkspace],
   );
 
   const handleRenameWorkspace = useCallback(
@@ -370,11 +364,13 @@ export function AppShell({
                       {sidePanel === "git" ? (
                         <GitPanel
                           projectId={activeProjectId}
+                          sessionId={selectedSessionId}
                           open
                           onClose={() => setSidePanel(null)}
-                          onOpenSource={(file) => {
+                          onOpenSource={(root, file) => {
                             void openSource(
                               activeProjectId,
+                              root,
                               file.path,
                               file.status,
                             );
@@ -413,9 +409,6 @@ export function AppShell({
                 className="flex h-full flex-col items-center justify-center p-8 text-center outline-none"
               >
                 <div className="flex max-w-sm flex-col items-center">
-                  <div className="mb-5 inline-flex size-12 items-center justify-center rounded-2xl border border-border bg-surface-raised text-primary shadow-panel">
-                    <Layers3 aria-hidden className="size-5" />
-                  </div>
                   <h1 className="text-lg font-semibold tracking-[-0.015em]">
                     {t("app.shell.chooseProject")}
                   </h1>
@@ -430,7 +423,6 @@ export function AppShell({
                     runAction(t("errors.openProject"), handleOpenProject);
                   }}
                 >
-                  <FolderOpen aria-hidden className="size-4" />
                   {t("app.empty.openProject")}
                 </Button>
               </main>
@@ -448,14 +440,10 @@ export function AppShell({
           onOpenChange={setTerminalsSearchOpen}
         />
         <TerminalFinder />
+        <MoveSessionDialog projects={projects} workspaces={workspaces} />
+        <PasteQuestion />
         <ShortcutHost context={commandContext} />
-        <WorkspaceNavigatorHost
-          projects={projects}
-          workspaces={workspaces}
-          activeProjectId={activeProjectId}
-          activeWorkspaceId={activeWorkspaceId}
-          onCommit={handleNavigatorCommit}
-        />
+        <TerminalSwitcher />
       </div>
     </TooltipProvider>
   );

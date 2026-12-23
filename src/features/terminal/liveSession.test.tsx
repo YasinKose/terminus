@@ -1,7 +1,8 @@
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PtyApi, PtyEventHandler, SessionLifecycle } from "@/lib/tauri/pty";
-import { findLiveSession } from "./liveSession";
+import { Terminal } from "@xterm/xterm";
+import { findLiveSession, FRESH_MODES } from "./liveSession";
 import { TerminalRuntimeRegistry } from "./runtime";
 import { WEBGL_RELEASE_MS } from "./runtime/TerminalRuntime";
 import { TerminalPane } from "./TerminalPane";
@@ -31,13 +32,17 @@ function setup() {
     listPtyStates: async () => [],
     validateCwd: async (path) => path,
   };
+  const written: unknown[] = [];
   const attachWebgl = vi.fn(() => true);
   const detachWebgl = vi.fn();
   const focus = vi.fn();
   const registry = new TerminalRuntimeRegistry({
     createAdapter: () => ({
       open: () => undefined,
-      write: (_data, onParsed) => onParsed?.(),
+      write: (data, onParsed) => {
+        written.push(data);
+        onParsed?.();
+      },
       focus,
       fit: () => undefined,
       dispose: () => undefined,
@@ -58,6 +63,7 @@ function setup() {
     openPty,
     ptyApi,
     registry,
+    written,
     attachWebgl,
     detachWebgl,
     focus,
@@ -183,10 +189,68 @@ describe("a terminal without a panel", () => {
     });
     t.show();
     await waitFor(() => expect(t.openPty).toHaveBeenCalled());
-    t.emit({ event: "started", data: { sessionId: "t1" } });
+    t.emit({ event: "started", data: { sessionId: "t1", cwd: "/w" } });
     t.emit({ event: "exited", data: { sessionId: "t1", code: 1 } });
     await act(async () => answer());
     expect(session()).toMatchObject({ status: "exited", exitCode: 1 });
+  });
+
+  it("knows the folder of a shell that took the place of the first one", async () => {
+    const t = setup();
+    const started = (cwd: string) =>
+      t.emit({ event: "started", data: { sessionId: "t1", cwd } });
+    const opened = t.openPty.getMockImplementation()!;
+    let first = 0;
+    t.openPty.mockImplementationOnce(async (request, onEvent) => {
+      const state = await opened(request, onEvent);
+      first = findLiveSession(t.registry.get("t1"))!.shells();
+      onEvent({ event: "started", data: { sessionId: "t1", cwd: "/start" } });
+      return state;
+    });
+    t.show();
+    await waitFor(() => expect(session()?.status).toBe("running"));
+    expect(session()?.cwd).toBe("/start");
+    const live = findLiveSession(t.registry.get("t1"))!;
+    expect(live.shells()).toBe(first);
+    t.written.length = 0;
+    started("/other");
+    expect(live.shells()).toBe(first + 1);
+    expect(live.launches()).toBe(1);
+    expect(session()?.cwd).toBe("/other");
+    expect(t.written).toEqual([FRESH_MODES]);
+  });
+
+  it("notices another shell in a terminal that ran before the page", async () => {
+    const t = setup();
+    t.show();
+    await waitFor(() => expect(session()?.status).toBe("running"));
+    const live = findLiveSession(t.registry.get("t1"))!;
+    const before = live.shells();
+    t.emit({ event: "started", data: { sessionId: "t1", cwd: "/start" } });
+    expect(live.shells()).toBe(before + 1);
+  });
+
+  it("gives the next shell a terminal as a new one is", async () => {
+    const term = new Terminal({ cols: 20, rows: 5, allowProposedApi: true });
+    const write = (data: string) =>
+      new Promise<void>((resolve) => term.write(data, resolve));
+    const state = () => ({
+      modes: { ...term.modes },
+      screen: term.buffer.active.type,
+      cursor: [term.buffer.active.cursorX, term.buffer.active.cursorY],
+      line: term.buffer.active.getLine(0)?.translateToString(true),
+    });
+    await write("one\r\n$ ");
+    const before = state();
+    await write(FRESH_MODES);
+    expect(state()).toEqual(before);
+    // An editor that was killed.
+    await write("\u001b[?1049h\u001b[?1h\u001b[?2004h\u001b[?1003h\u001b[?1006h");
+    await write("\u001b[4;9Hx");
+    expect(state()).not.toEqual(before);
+    await write(FRESH_MODES);
+    expect(state()).toEqual(before);
+    term.dispose();
   });
 
   it("hears nothing more from the shell before a restart", async () => {
@@ -216,7 +280,7 @@ describe("a terminal without a panel", () => {
         answer = resolve;
       });
       const state = await opened(request, onEvent);
-      onEvent({ event: "started", data: { sessionId: "t1" } });
+      onEvent({ event: "started", data: { sessionId: "t1", cwd: "/w" } });
       return state;
     });
     t.show();

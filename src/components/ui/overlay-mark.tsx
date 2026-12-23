@@ -4,7 +4,7 @@ import { create } from "zustand"
 type Overlays = {
   /** How many dialogs and menus are open; they cover what lies behind them. */
   open: number
-  /** The workspace navigator is; the keys belong to it. */
+  /** The user goes through the terminals; the keys belong to that list. */
   isNavigating: boolean
 }
 

@@ -1,4 +1,4 @@
-import { Plus } from "lucide-react";
+import { PlusIcon } from "@/components/icons";
 import {
   useCallback,
   useEffect,
@@ -11,7 +11,6 @@ import { useTranslation } from "react-i18next";
 import { RenameDialog } from "@/components/RenameDialog";
 import { ImportClaudeButton } from "@/features/claude/ImportClaudeButton";
 import { AgentList } from "@/features/sessions/AgentList";
-import { MoveSessionDialog } from "@/features/sessions/MoveSessionDialog";
 import {
   addTerminal,
   renameSession,
@@ -75,7 +74,7 @@ export function ProjectSidebar({
   const setView = useUiStore((s) => s.setSidebarView);
   const toggleWaiting = useUiStore((s) => s.toggleWaiting);
   const [renaming, setRenaming] = useState<Renaming | null>(null);
-  const [moving, setMoving] = useState<string | null>(null);
+  const setMoving = useUiStore((s) => s.setMoving);
 
   const waitingSelected = view === "waiting" && !collapsed;
   const project = projects.find(({ id }) => id === activeProjectId);
@@ -145,7 +144,7 @@ export function ProjectSidebar({
                 className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors duration-150 hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
                 onClick={() => onCreateWorkspace(project.id)}
               >
-                <Plus aria-hidden className="size-4" />
+                <PlusIcon aria-hidden className="size-4" />
               </button>
             ) : null}
           </div>
@@ -216,12 +215,6 @@ export function ProjectSidebar({
           onClose={() => setRenaming(null)}
         />
       ) : null}
-      <MoveSessionDialog
-        sessionId={moving}
-        projects={projects}
-        workspaces={workspaces}
-        onClose={() => setMoving(null)}
-      />
     </>
   );
 }

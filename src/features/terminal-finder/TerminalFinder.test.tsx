@@ -408,7 +408,8 @@ it("asks once, and only when something is written", async () => {
 });
 
 describe("the name of some work", () => {
-  const ago = (minutes: number) => Date.now() - minutes * 60_000 - 1;
+  // The clock of the page can be some seconds behind.
+  const ago = (minutes: number) => Date.now() - (minutes + 0.5) * 60_000;
   const quote = (text: string, minutes: number, fromUser = false): ClaudeQuote => ({
     text,
     fromUser,

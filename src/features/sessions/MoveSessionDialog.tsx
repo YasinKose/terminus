@@ -1,4 +1,3 @@
-import { Check, SquareTerminal } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   Dialog,
@@ -8,6 +7,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { findTerminal } from "@/features/notifications/findTerminal";
+import { useUiStore } from "@/features/ui/uiStore";
 import { reportError } from "@/lib/errors";
 import type { ProjectRecord, WorkspaceView } from "@/lib/tauri/contracts";
 import { moveSession } from "./sessionActions";
@@ -15,17 +15,16 @@ import { currentSessionTitle } from "./sessionTitle";
 
 /** The way to move a terminal without dragging. */
 export function MoveSessionDialog({
-  sessionId,
   projects,
   workspaces,
-  onClose,
 }: {
-  sessionId: string | null;
   projects: ProjectRecord[];
   workspaces: WorkspaceView[];
-  onClose: () => void;
 }) {
   const { t } = useTranslation();
+  const sessionId = useUiStore((s) => s.moving);
+  const setMoving = useUiStore((s) => s.setMoving);
+  const onClose = () => setMoving(null);
   const found = sessionId ? findTerminal(workspaces, sessionId) : null;
 
   return (
@@ -71,14 +70,6 @@ export function MoveSessionDialog({
                             onClose();
                           }}
                         >
-                          {here ? (
-                            <Check aria-hidden className="size-3.5 shrink-0" />
-                          ) : (
-                            <SquareTerminal
-                              aria-hidden
-                              className="size-3.5 shrink-0"
-                            />
-                          )}
                           <span className="min-w-0 flex-1 truncate">
                             {workspace.name}
                           </span>

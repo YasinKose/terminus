@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronUp, X } from "lucide-react";
+import { CaretDownIcon, CaretUpIcon, XIcon } from "@/components/icons";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type {
@@ -73,6 +73,8 @@ export function TerminalSearchBar({
     <div
       role="search"
       className="absolute top-2 right-3 z-10 flex items-center gap-1 rounded-lg border border-border bg-surface-raised px-2 py-1 shadow-panel"
+      // The menu of the terminal would paste into that, and not in here.
+      onContextMenu={(event) => event.stopPropagation()}
     >
       <input
         ref={inputRef}
@@ -110,7 +112,7 @@ export function TerminalSearchBar({
         aria-label={t("terminal.search.previous")}
         onClick={() => search(term, "previous")}
       >
-        <ChevronUp aria-hidden className="size-3.5" />
+        <CaretUpIcon aria-hidden className="size-3.5" />
       </button>
       <button
         type="button"
@@ -118,7 +120,7 @@ export function TerminalSearchBar({
         aria-label={t("terminal.search.next")}
         onClick={() => search(term, "next")}
       >
-        <ChevronDown aria-hidden className="size-3.5" />
+        <CaretDownIcon aria-hidden className="size-3.5" />
       </button>
       <button
         type="button"
@@ -126,7 +128,7 @@ export function TerminalSearchBar({
         aria-label={t("terminal.search.close")}
         onClick={close}
       >
-        <X aria-hidden className="size-3.5" />
+        <XIcon aria-hidden className="size-3.5" />
       </button>
     </div>
   );

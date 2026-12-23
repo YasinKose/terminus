@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   WorkbenchEmptyState,
   WorkbenchPanel,
@@ -6,6 +6,7 @@ import {
 } from "@/components/workbench/WorkbenchPanel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useOverlays } from "@/components/ui/overlay-mark";
 import {
   Select,
   SelectContent,
@@ -18,29 +19,41 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { useGitStore } from "@/features/git/gitStore";
+import {
+  commitMessageOf,
+  useGitStore,
+  type GitTarget,
+} from "@/features/git/gitStore";
+import { WorktreePicker } from "@/features/git/WorktreePicker";
+import { useWorkState } from "@/features/sessions/useWorkState";
 import type { GitFileEntry } from "@/lib/tauri/git";
 import { cn } from "@/lib/utils/cn";
 import {
-  Archive,
-  ArchiveRestore,
-  FileCode2,
-  FileDiff,
-  FileSearch,
-  GitBranch,
-  GitCommitHorizontal,
-  Minus,
-  Plus,
-  X,
-} from "lucide-react";
+  FileMagnifyingGlassIcon,
+  MinusIcon,
+  PlusIcon,
+  XIcon,
+} from "@/components/icons";
+import { Spinner } from "@/components/Spinner";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 
+/** Claude can go to another worktree, and changes files all the time. */
+const LOOK_AGAIN_MS = 5_000;
+/** Someone can have forgotten to leave out a build folder. */
+const MAX_ROWS = 500;
+/** Leaves time to go past the terminals with the keyboard. */
+const SETTLE_MS = 80;
+/** A large repository is read less often, so that it keeps nothing busy. */
+const REST_PER_LOOK = 20;
+
 export type GitPanelProps = {
   projectId: string | null;
+  /** The terminal whose worktree is shown. */
+  sessionId: string | null;
   open: boolean;
   onClose: () => void;
-  onOpenSource?: (file: GitFileEntry) => void;
+  onOpenSource?: (root: string, file: GitFileEntry) => void;
 };
 
 function fileBaseName(path: string): string {
@@ -108,11 +121,18 @@ function statusMeta(file: GitFileEntry, t: TFunction): {
 
 export function GitPanel({
   projectId,
+  sessionId,
   open,
   onClose,
   onOpenSource,
 }: GitPanelProps) {
   const { t } = useTranslation();
+  const root = useGitStore((s) => s.root);
+  const worktrees = useGitStore((s) => s.worktrees);
+  const pin = useGitStore((s) => s.pin);
+  const movedTo = useGitStore((s) => s.movedTo);
+  const isOfProject = useGitStore((s) => s.isOfProject);
+  const problem = useGitStore((s) => s.problem);
   const status = useGitStore((s) => s.status);
   const branches = useGitStore((s) => s.branches);
   const stashes = useGitStore((s) => s.stashes);
@@ -120,7 +140,7 @@ export function GitPanel({
   const loading = useGitStore((s) => s.loading);
   const diffLoading = useGitStore((s) => s.diffLoading);
   const busy = useGitStore((s) => s.busy);
-  const commitMessage = useGitStore((s) => s.commitMessage);
+  const commitMessage = useGitStore(commitMessageOf);
   const setCommitMessage = useGitStore((s) => s.setCommitMessage);
   const refresh = useGitStore((s) => s.refresh);
   const openDiff = useGitStore((s) => s.openDiff);
@@ -133,43 +153,82 @@ export function GitPanel({
   const stashPush = useGitStore((s) => s.stashPush);
   const stashPop = useGitStore((s) => s.stashPop);
 
+  const isPinned = useGitStore((s) => Boolean(projectId && s.pins[projectId]));
+
   const [newBranch, setNewBranch] = useState("");
   const [creatingBranch, setCreatingBranch] = useState(false);
+
+  const panelRef = useRef<HTMLElement>(null);
+  const { state: workState } = useWorkState(sessionId ?? "");
+  const target = useMemo<GitTarget | null>(
+    () => (projectId ? { projectId, sessionId } : null),
+    [projectId, sessionId],
+  );
 
   useEffect(() => {
     setNewBranch("");
     setCreatingBranch(false);
-    if (!open) return;
-    void refresh(projectId);
-  }, [open, projectId, refresh]);
+  }, [open, root]);
 
   useEffect(() => {
-    if (!open || !projectId) return;
+    if (!open) return;
+    const timer = window.setTimeout(() => void refresh(target), SETTLE_MS);
+    return () => window.clearTimeout(timer);
+  }, [open, target, refresh]);
 
-    const refreshWhenIdle = () => {
-      const {
-        busy: storeBusy,
-        loading: storeLoading,
-        diffLoading: storeDiffLoading,
-      } = useGitStore.getState();
-      if (
-        storeBusy ||
-        storeLoading ||
-        storeDiffLoading ||
-        document.visibilityState === "hidden"
-      ) {
-        return;
+  const isNaming = useRef(false);
+  isNaming.current = newBranch !== "";
+  const isFirst = useRef(true);
+  useEffect(() => {
+    isFirst.current = true;
+  }, [open, target]);
+  useEffect(() => {
+    if (!open || !target) return;
+    let timer = 0;
+    let isOver = false;
+
+    // Nothing may change under the hands of the user.
+    const isInUse = () => {
+      const store = useGitStore.getState();
+      return (
+        store.selectedDiff !== null ||
+        store.diffLoading ||
+        commitMessageOf(store).trim() !== "" ||
+        isNaming.current ||
+        // A menu of the panel, which is not a part of it.
+        useOverlays.getState().open > 0 ||
+        Boolean(panelRef.current?.contains(document.activeElement))
+      );
+    };
+
+    const lookAgain = async () => {
+      window.clearTimeout(timer);
+      const began = performance.now();
+      const store = useGitStore.getState();
+      const isOccupied = store.busy || store.loading || store.diffLoading;
+      if (!isOccupied && document.visibilityState !== "hidden") {
+        await refresh(target, { quietly: true, isInUse });
       }
-      void refresh(projectId);
+      if (isOver) return;
+      window.clearTimeout(timer);
+      const took = performance.now() - began;
+      timer = window.setTimeout(
+        () => void lookAgain(),
+        Math.max(LOOK_AGAIN_MS, took * REST_PER_LOOK),
+      );
     };
+    const onFocus = () => void lookAgain();
 
-    window.addEventListener("focus", refreshWhenIdle);
-    const intervalId = window.setInterval(refreshWhenIdle, 30_000);
+    // Claude has just begun or ended something.
+    timer = window.setTimeout(onFocus, isFirst.current ? LOOK_AGAIN_MS : 0);
+    isFirst.current = false;
+    window.addEventListener("focus", onFocus);
     return () => {
-      window.removeEventListener("focus", refreshWhenIdle);
-      window.clearInterval(intervalId);
+      isOver = true;
+      window.clearTimeout(timer);
+      window.removeEventListener("focus", onFocus);
     };
-  }, [open, projectId, refresh]);
+  }, [open, target, refresh, workState]);
 
   const staged = useMemo(
     () => status.files.filter((f) => f.staged),
@@ -184,26 +243,44 @@ export function GitPanel({
     [branches],
   );
 
+  // All worktrees share them, and another one's work does not belong here.
+  const ownStash = stashes.find(({ message }) =>
+    [`WIP on ${status.branch}:`, `On ${status.branch}:`].some((start) =>
+      message.startsWith(start),
+    ),
+  );
+
   const changeCount = staged.length + unstaged.length;
   const canCommit =
     Boolean(commitMessage.trim()) && staged.length > 0 && !loading && !busy;
 
   if (!open) return null;
 
+  const picker = (
+    <WorktreePicker
+      worktrees={worktrees}
+      root={root}
+      isPinned={isPinned}
+      disabled={busy}
+      onPin={(next) => void pin(next)}
+    />
+  );
+
   return (
     <WorkbenchPanel
+      ref={panelRef}
       label={t("git.title")}
-      icon={<GitBranch className="size-3.5" />}
       count={status.isRepo ? changeCount : undefined}
       loading={loading}
       refreshDisabled={!projectId || busy}
-      onRefresh={() => void refresh(projectId)}
+      onRefresh={() => void refresh(target, { renew: true })}
       onClose={onClose}
       footer={
         status.isRepo ? (
           <CommitComposer
             message={commitMessage}
             stagedCount={staged.length}
+            branch={status.branch}
             canCommit={canCommit}
             busy={busy}
             onMessageChange={setCommitMessage}
@@ -214,23 +291,54 @@ export function GitPanel({
     >
       {!projectId ? (
         <WorkbenchEmptyState
-          icon={<FileCode2 className="size-4" aria-hidden />}
           title={t("git.noProjectTitle")}
           body={t("git.noProjectBody")}
         />
       ) : !status.isRepo ? (
-        <WorkbenchEmptyState
-          icon={<GitBranch className="size-4" aria-hidden />}
-          title={t("git.notRepositoryTitle")}
-          body={t("git.notRepositoryBody")}
-        />
+        loading ? null : (
+          <>
+            {/* There is a way out of a worktree that cannot be read. */}
+            <div className="shrink-0 px-3 pt-3">{picker}</div>
+            <WorkbenchEmptyState
+              title={t(problem ? "git.problemTitle" : "git.notRepositoryTitle")}
+              body={problem ?? t("git.notRepositoryBody")}
+            />
+          </>
+        )
       ) : (
         <>
           <div className="shrink-0 space-y-2.5 border-b border-border/70 bg-surface-raised/40 px-3 py-3">
+            {picker}
+            {movedTo ? (
+              <div
+                role="status"
+                className="flex items-center gap-2 text-[11px] leading-4 text-muted-foreground"
+              >
+                <span className="min-w-0 flex-1" title={movedTo.root}>
+                  {t("git.movedTo", { name: movedTo.name })}
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-6 shrink-0 px-2 text-[11px]"
+                  onClick={() => void (isPinned ? pin(null) : refresh(target))}
+                >
+                  {t("git.showWork")}
+                </Button>
+              </div>
+            ) : isOfProject && sessionId ? (
+              <p className="text-[11px] leading-4 text-muted-foreground">
+                {t("git.ofProject")}
+              </p>
+            ) : null}
             <div className="flex min-w-0 items-start justify-between gap-2">
               <div className="min-w-0">
                 <div className="truncate font-mono text-[13px] font-medium tracking-tight text-foreground">
-                  {status.branch ?? t("git.detached")}
+                  {status.branch ??
+                    (status.detachedAt
+                      ? t("git.detachedAt", { commit: status.detachedAt })
+                      : t("git.detached"))}
                 </div>
                 <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
                   {status.upstream ? (
@@ -265,9 +373,14 @@ export function GitPanel({
 
             <div className="flex gap-1.5">
               <Select
-                value={status.branch ?? undefined}
+                value={status.branch ?? ""}
                 onValueChange={(value) => {
-                  if (value && value !== status.branch) void checkout(value);
+                  if (!value || value === status.branch) return;
+                  // It cannot be checked out twice, but shown where it is.
+                  const openIn = localBranches.find(
+                    ({ name }) => name === value,
+                  )?.openIn;
+                  void (openIn ? pin(openIn) : checkout(value));
                 }}
                 disabled={localBranches.length === 0 || loading || busy}
               >
@@ -286,6 +399,13 @@ export function GitPanel({
                       className="font-mono text-xs"
                     >
                       {branch.name}
+                      {branch.openIn ? (
+                        <span className="ml-1.5 font-sans text-[11px] text-muted-foreground">
+                          {t("git.openIn", {
+                            name: fileBaseName(branch.openIn),
+                          })}
+                        </span>
+                      ) : null}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -299,7 +419,6 @@ export function GitPanel({
                 aria-expanded={creatingBranch}
                 aria-label={t("git.createBranch")}
               >
-                <Plus className="size-3.5" aria-hidden />
                 {t("git.branch")}
               </Button>
             </div>
@@ -349,7 +468,8 @@ export function GitPanel({
             ) : null}
           </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto">
+          {/* A click that began on one worktree must not end on another. */}
+          <div key={root} className="min-h-0 flex-1 overflow-y-auto">
             {selectedDiff || diffLoading ? (
               <DiffViewer
                 diff={selectedDiff}
@@ -371,8 +491,8 @@ export function GitPanel({
               }
               onFileAction={(path) => void unstage([path])}
               onOpenFile={(file) => {
-                if (onOpenSource) {
-                  onOpenSource(file);
+                if (onOpenSource && root) {
+                  onOpenSource(root, file);
                   return;
                 }
                 void openDiff(file.path, true);
@@ -394,8 +514,8 @@ export function GitPanel({
               }
               onFileAction={(path) => void stage([path])}
               onOpenFile={(file) => {
-                if (onOpenSource) {
-                  onOpenSource(file);
+                if (onOpenSource && root) {
+                  onOpenSource(root, file);
                   return;
                 }
                 void openDiff(file.path, false);
@@ -422,18 +542,20 @@ export function GitPanel({
                   disabled={loading || busy || changeCount === 0}
                   onClick={() => void stashPush()}
                 >
-                  <Archive className="size-3.5" aria-hidden />
                   {t("git.stash")}
                 </Button>
                 <Button
+                  // The keyboard must not go over to a stash that has just come.
+                  key={ownStash?.id}
                   type="button"
                   size="sm"
                   variant="outline"
                   className="h-8 flex-1 gap-1.5 text-xs"
-                  disabled={loading || busy || stashes.length === 0}
-                  onClick={() => void stashPop(stashes[0]?.index ?? 0)}
+                  disabled={loading || busy || !ownStash}
+                  onClick={() => {
+                    if (ownStash) void stashPop(ownStash);
+                  }}
                 >
-                  <ArchiveRestore className="size-3.5" aria-hidden />
                   {t("git.pop")}
                 </Button>
               </div>
@@ -444,7 +566,8 @@ export function GitPanel({
                 >
                   {stashes.map((stash) => (
                     <li
-                      key={stash.index}
+                      // The same work can have been put away twice.
+                      key={`${stash.id} ${stash.index}`}
                       className="flex items-center gap-2 rounded-md border border-border/60 bg-background/35 px-2 py-1.5"
                     >
                       <span className="min-w-0 flex-1 truncate text-[11px] text-foreground">
@@ -454,7 +577,7 @@ export function GitPanel({
                         type="button"
                         className="shrink-0 rounded px-1 py-0.5 text-[10px] font-medium text-primary outline-none hover:bg-primary/10 focus-visible:ring-2 focus-visible:ring-ring/35 disabled:opacity-50"
                         disabled={busy}
-                        onClick={() => void stashPop(stash.index)}
+                        onClick={() => void stashPop(stash)}
                       >
                         {t("git.pop")}
                       </button>
@@ -495,6 +618,7 @@ function ChangeSection({
   onOpenDiff: (path: string) => void;
   disabled: boolean;
 }) {
+  const { t } = useTranslation();
   return (
     <section className="border-b border-border/60">
       <WorkbenchSectionHeader
@@ -520,7 +644,7 @@ function ChangeSection({
         </p>
       ) : (
         <ul className="py-1">
-          {files.map((file) => (
+          {files.slice(0, MAX_ROWS).map((file) => (
             <FileRow
               key={`${action}:${file.path}`}
               file={file}
@@ -531,6 +655,11 @@ function ChangeSection({
               disabled={disabled}
             />
           ))}
+          {files.length > MAX_ROWS ? (
+            <li className="px-3 py-1.5 text-[11px] text-muted-foreground">
+              {t("git.moreFiles", { count: files.length - MAX_ROWS })}
+            </li>
+          ) : null}
         </ul>
       )}
     </section>
@@ -601,7 +730,7 @@ function FileRow({
               onOpenDiff();
             }}
           >
-            <FileSearch className="size-3.5" aria-hidden />
+            <FileMagnifyingGlassIcon className="size-3.5" aria-hidden />
           </button>
         </TooltipTrigger>
         <TooltipContent side="left" sideOffset={4}>
@@ -624,9 +753,9 @@ function FileRow({
             }}
           >
             {action === "stage" ? (
-              <Plus className="size-3.5" aria-hidden />
+              <PlusIcon className="size-3.5" aria-hidden />
             ) : (
-              <Minus className="size-3.5" aria-hidden />
+              <MinusIcon className="size-3.5" aria-hidden />
             )}
           </button>
         </TooltipTrigger>
@@ -666,14 +795,14 @@ function DiffViewer({
             onClick={onClose}
             aria-label={t("git.closeDiff")}
           >
-            <X className="size-3.5" aria-hidden />
+            <XIcon className="size-3.5" aria-hidden />
           </button>
         }
       />
       <div className="max-h-64 overflow-auto overscroll-contain">
         {loading && !diff ? (
           <div className="flex items-center gap-2 px-3 py-4 text-xs text-muted-foreground">
-            <FileDiff className="size-3.5 animate-pulse" aria-hidden />
+            <Spinner />
             {t("git.loadingDiff")}
           </div>
         ) : diff ? (
@@ -694,6 +823,7 @@ function DiffViewer({
 function CommitComposer({
   message,
   stagedCount,
+  branch,
   canCommit,
   busy,
   onMessageChange,
@@ -701,6 +831,7 @@ function CommitComposer({
 }: {
   message: string;
   stagedCount: number;
+  branch: string | null;
   canCommit: boolean;
   busy: boolean;
   onMessageChange: (value: string) => void;
@@ -738,8 +869,14 @@ function CommitComposer({
         disabled={!canCommit}
         onClick={onCommit}
       >
-        <GitCommitHorizontal className="size-4" aria-hidden />
-        {busy ? t("common.states.committing") : t("common.actions.commit")}
+        <span className="shrink-0">
+          {busy ? t("common.states.committing") : t("common.actions.commit")}
+        </span>
+        {branch && !busy ? (
+          <span className="min-w-0 truncate font-normal">
+            {t("git.commitTo", { branch })}
+          </span>
+        ) : null}
         {stagedCount > 0 ? (
           <span className="font-mono text-[11px] tabular-nums opacity-80">
             {stagedCount}

@@ -28,10 +28,16 @@ describe("v0.2 workbench panels", () => {
       },
     );
     useGitStore.setState({
-      projectId: null,
+      target: null,
+      root: null,
+      worktrees: [],
+      pins: {},
+      drafts: {},
       status: {
         isRepo: false,
+        commitKey: "",
         branch: null,
+        detachedAt: null,
         upstream: null,
         ahead: 0,
         behind: 0,
@@ -44,7 +50,6 @@ describe("v0.2 workbench panels", () => {
       loading: false,
       diffLoading: false,
       busy: false,
-      commitMessage: "",
     });
     useTaskStore.setState({
       projectId: null,
@@ -66,9 +71,19 @@ describe("v0.2 workbench panels", () => {
 
   it("opens a source workspace from the Git row while keeping diff and stage separate", async () => {
     const api: GitApi = {
+      locate: vi.fn(async () => ({
+        root: "/shop",
+        worktrees: [
+          { root: "/shop", name: "shop", branch: "main", isMain: true },
+        ],
+        work: null,
+        isOfProject: false,
+      })),
       status: vi.fn(async () => ({
         isRepo: true,
+        commitKey: "",
         branch: "main",
+        detachedAt: null,
         upstream: null,
         ahead: 0,
         behind: 0,
@@ -92,7 +107,7 @@ describe("v0.2 workbench panels", () => {
       unstage: vi.fn(async () => {}),
       commit: vi.fn(async () => "abc"),
       branches: vi.fn(async () => [
-        { name: "main", isCurrent: true, isRemote: false },
+        { name: "main", isCurrent: true, isRemote: false, openIn: null },
       ]),
       checkout: vi.fn(async () => {}),
       createBranch: vi.fn(async () => {}),
@@ -106,6 +121,7 @@ describe("v0.2 workbench panels", () => {
     renderPanel(
       <GitPanel
         projectId="project-1"
+        sessionId="s"
         open
         onClose={vi.fn()}
         onOpenSource={onOpenSource}
@@ -115,6 +131,7 @@ describe("v0.2 workbench panels", () => {
     await user.click(await screen.findByTitle("README.md"));
 
     expect(onOpenSource).toHaveBeenCalledWith(
+      "/shop",
       expect.objectContaining({
         path: "README.md",
         status: "modified",
@@ -127,7 +144,7 @@ describe("v0.2 workbench panels", () => {
     );
     expect(await screen.findByText("+new", { exact: false })).toBeVisible();
     expect(api.diffFile).toHaveBeenCalledWith(
-      "project-1",
+      "/shop",
       "README.md",
       false,
     );
@@ -135,15 +152,25 @@ describe("v0.2 workbench panels", () => {
 
     await user.click(screen.getByRole("button", { name: "Stage README.md" }));
     await waitFor(() =>
-      expect(api.stage).toHaveBeenCalledWith("project-1", ["README.md"]),
+      expect(api.stage).toHaveBeenCalledWith("/shop", ["README.md"]),
     );
   });
 
   it("refreshes Git status when the window regains focus", async () => {
     const api: GitApi = {
+      locate: vi.fn(async () => ({
+        root: "/shop",
+        worktrees: [
+          { root: "/shop", name: "shop", branch: "main", isMain: true },
+        ],
+        work: null,
+        isOfProject: false,
+      })),
       status: vi.fn(async () => ({
         isRepo: true,
+        commitKey: "",
         branch: "main",
+        detachedAt: null,
         upstream: null,
         ahead: 0,
         behind: 0,
@@ -155,7 +182,7 @@ describe("v0.2 workbench panels", () => {
       unstage: vi.fn(async () => {}),
       commit: vi.fn(async () => "abc"),
       branches: vi.fn(async () => [
-        { name: "main", isCurrent: true, isRemote: false },
+        { name: "main", isCurrent: true, isRemote: false, openIn: null },
       ]),
       checkout: vi.fn(async () => {}),
       createBranch: vi.fn(async () => {}),
@@ -164,7 +191,7 @@ describe("v0.2 workbench panels", () => {
       stashPop: vi.fn(async () => {}),
     };
     useGitStore.getState().setApi(api);
-    renderPanel(<GitPanel projectId="project-1" open onClose={vi.fn()} />);
+    renderPanel(<GitPanel projectId="project-1" sessionId={null} open onClose={vi.fn()} />);
 
     await waitFor(() => expect(api.status).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(useGitStore.getState().loading).toBe(false));
@@ -176,9 +203,19 @@ describe("v0.2 workbench panels", () => {
 
   it("does not interrupt a loading Git diff when the window regains focus", async () => {
     const api: GitApi = {
+      locate: vi.fn(async () => ({
+        root: "/shop",
+        worktrees: [
+          { root: "/shop", name: "shop", branch: "main", isMain: true },
+        ],
+        work: null,
+        isOfProject: false,
+      })),
       status: vi.fn(async () => ({
         isRepo: true,
+        commitKey: "",
         branch: "main",
+        detachedAt: null,
         upstream: null,
         ahead: 0,
         behind: 0,
@@ -198,7 +235,7 @@ describe("v0.2 workbench panels", () => {
       unstage: vi.fn(async () => {}),
       commit: vi.fn(async () => "abc"),
       branches: vi.fn(async () => [
-        { name: "main", isCurrent: true, isRemote: false },
+        { name: "main", isCurrent: true, isRemote: false, openIn: null },
       ]),
       checkout: vi.fn(async () => {}),
       createBranch: vi.fn(async () => {}),
@@ -208,7 +245,7 @@ describe("v0.2 workbench panels", () => {
     };
     useGitStore.getState().setApi(api);
     const user = userEvent.setup();
-    renderPanel(<GitPanel projectId="project-1" open onClose={vi.fn()} />);
+    renderPanel(<GitPanel projectId="project-1" sessionId={null} open onClose={vi.fn()} />);
 
     await user.click(await screen.findByTitle("slow.txt"));
     await waitFor(() =>

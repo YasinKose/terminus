@@ -1,19 +1,18 @@
 import {
-  CheckSquare,
-  ChevronRight,
-  Command,
-  Download,
-  FileCode2,
-  GitBranch,
-  Layers,
-  MoreHorizontal,
-  PanelLeft,
-  Settings,
-  SquareSplitHorizontal,
-  SquareSplitVertical,
-  SquareTerminal,
-  Terminal,
-} from "lucide-react";
+  CaretRightIcon,
+  CheckSquareIcon,
+  CommandIcon,
+  DotsThreeIcon,
+  DownloadSimpleIcon,
+  FileCodeIcon,
+  GearIcon,
+  GitBranchIcon,
+  SidebarSimpleIcon,
+  SquareSplitHorizontalIcon,
+  SquareSplitVerticalIcon,
+  StackIcon,
+  TerminalIcon,
+} from "@/components/icons";
 import { ToolbarIconButton } from "@/components/chrome/ToolbarIconButton";
 import { Button } from "@/components/ui/button";
 import {
@@ -109,7 +108,7 @@ export function Titlebar({
           onClick={toggleSidebar}
           data-testid="titlebar-toggle-sidebar"
         >
-          <PanelLeft aria-hidden className="size-4" />
+          <SidebarSimpleIcon aria-hidden className="size-4" />
         </ToolbarIconButton>
       </div>
       <div
@@ -121,7 +120,6 @@ export function Titlebar({
         className="flex min-w-0 items-center gap-1.5 text-muted-foreground"
         data-tauri-drag-region
       >
-        <SquareTerminal aria-hidden className="size-3.5 text-primary" />
         {projectName ? (
           <div
             className="flex min-w-0 items-center gap-1.5 text-xs"
@@ -140,7 +138,7 @@ export function Titlebar({
             </span>
             {workspaceName ? (
               <>
-                <ChevronRight
+                <CaretRightIcon
                   aria-hidden
                   className="size-3 shrink-0 text-muted-foreground/70"
                 />
@@ -170,7 +168,7 @@ export function Titlebar({
             onClick={() => setUpdateDialogOpen(true)}
             data-testid="titlebar-update"
           >
-            <Download aria-hidden className="size-3.5" />
+            <DownloadSimpleIcon aria-hidden className="size-3.5" />
             {t("updates.titlebar", { version: updateVersion })}
           </Button>
         ) : null}
@@ -191,7 +189,7 @@ export function Titlebar({
                     disabled={workspaceActionsDisabled}
                     data-testid="workspace-action-new-terminal"
                   >
-                    <Terminal aria-hidden className="size-4" />
+                    <TerminalIcon aria-hidden className="size-4" />
                   </ToolbarIconButton>
                 ) : null}
                 {onSplitHorizontal ? (
@@ -202,7 +200,7 @@ export function Titlebar({
                     disabled={workspaceActionsDisabled}
                     data-testid="workspace-action-split-h"
                   >
-                    <SquareSplitHorizontal
+                    <SquareSplitHorizontalIcon
                       aria-hidden
                       className="size-4"
                     />
@@ -216,7 +214,7 @@ export function Titlebar({
                     disabled={workspaceActionsDisabled}
                     data-testid="workspace-action-split-v"
                   >
-                    <SquareSplitVertical
+                    <SquareSplitVerticalIcon
                       aria-hidden
                       className="size-4"
                     />
@@ -236,7 +234,7 @@ export function Titlebar({
             onClick={toggleGitPanel}
             data-testid="titlebar-git-panel"
           >
-            <GitBranch aria-hidden className="size-4" />
+            <GitBranchIcon aria-hidden className="size-4" />
           </ToolbarIconButton>
           <ToolbarIconButton
             label={
@@ -248,7 +246,7 @@ export function Titlebar({
             onClick={toggleSnippetsPanel}
             data-testid="titlebar-snippets-panel"
           >
-            <FileCode2 aria-hidden className="size-4" />
+            <FileCodeIcon aria-hidden className="size-4" />
           </ToolbarIconButton>
           <ToolbarIconButton
             label={
@@ -260,7 +258,7 @@ export function Titlebar({
             onClick={toggleTasksPanel}
             data-testid="titlebar-tasks-panel"
           >
-            <CheckSquare aria-hidden className="size-4" />
+            <CheckSquareIcon aria-hidden className="size-4" />
           </ToolbarIconButton>
           <ToolbarIconButton
             label={
@@ -272,7 +270,7 @@ export function Titlebar({
             onClick={toggleTmuxPanel}
             data-testid="titlebar-tmux-panel"
           >
-            <Layers aria-hidden className="size-4" />
+            <StackIcon aria-hidden className="size-4" />
           </ToolbarIconButton>
           <ToolbarIconButton
             label={t("titlebar.commandPalette")}
@@ -281,7 +279,7 @@ export function Titlebar({
             data-testid="titlebar-command-palette"
             disabled={!onOpenPalette}
           >
-            <Command aria-hidden className="size-4" />
+            <CommandIcon aria-hidden className="size-4" />
           </ToolbarIconButton>
           <ToolbarIconButton
             label={t("titlebar.settings")}
@@ -289,7 +287,7 @@ export function Titlebar({
             onClick={handleSettings}
             data-testid="titlebar-settings"
           >
-            <Settings aria-hidden className="size-4" />
+            <GearIcon aria-hidden className="size-4" />
           </ToolbarIconButton>
         </div>
 
@@ -303,7 +301,7 @@ export function Titlebar({
               aria-label={t("titlebar.moreActions")}
               data-testid="titlebar-overflow-menu"
             >
-              <MoreHorizontal aria-hidden className="size-4" />
+              <DotsThreeIcon aria-hidden className="size-4" />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" sideOffset={5} className="w-52">
@@ -312,7 +310,7 @@ export function Titlebar({
                 disabled={workspaceActionsDisabled}
                 onSelect={onNewTerminal}
               >
-                <Terminal aria-hidden />
+                <TerminalIcon aria-hidden />
                 {t("commands.newTerminal")}
               </DropdownMenuItem>
             ) : null}
@@ -321,7 +319,7 @@ export function Titlebar({
                 disabled={workspaceActionsDisabled}
                 onSelect={onSplitHorizontal}
               >
-                <SquareSplitHorizontal aria-hidden />
+                <SquareSplitHorizontalIcon aria-hidden />
                 {t("commands.splitHorizontal")}
               </DropdownMenuItem>
             ) : null}
@@ -330,31 +328,31 @@ export function Titlebar({
                 disabled={workspaceActionsDisabled}
                 onSelect={onSplitVertical}
               >
-                <SquareSplitVertical aria-hidden />
+                <SquareSplitVerticalIcon aria-hidden />
                 {t("commands.splitVertical")}
               </DropdownMenuItem>
             ) : null}
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={toggleGitPanel}>
-              <GitBranch aria-hidden />
+              <GitBranchIcon aria-hidden />
               {sidePanel === "git"
                 ? t("titlebar.hideGit")
                 : t("titlebar.showGit")}
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={toggleSnippetsPanel}>
-              <FileCode2 aria-hidden />
+              <FileCodeIcon aria-hidden />
               {sidePanel === "snippets"
                 ? t("titlebar.hideSnippets")
                 : t("titlebar.showSnippets")}
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={toggleTasksPanel}>
-              <CheckSquare aria-hidden />
+              <CheckSquareIcon aria-hidden />
               {sidePanel === "tasks"
                 ? t("titlebar.hideTasks")
                 : t("titlebar.showTasks")}
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={toggleTmuxPanel}>
-              <Layers aria-hidden />
+              <StackIcon aria-hidden />
               {sidePanel === "tmux"
                 ? t("titlebar.hideTmux")
                 : t("titlebar.showTmux")}
@@ -364,11 +362,11 @@ export function Titlebar({
               disabled={!onOpenPalette}
               onSelect={() => onOpenPalette?.()}
             >
-              <Command aria-hidden />
+              <CommandIcon aria-hidden />
               {t("titlebar.commandPalette")}
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={handleSettings}>
-              <Settings aria-hidden />
+              <GearIcon aria-hidden />
               {t("titlebar.settings")}
             </DropdownMenuItem>
           </DropdownMenuContent>

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   afterEach,
@@ -365,14 +365,11 @@ describe("SettingsSheet terminal", () => {
     render(<SettingsSheet />);
   };
 
-  it("offers nothing for Claude Code on Windows, where it is not found yet", () => {
-    show({});
-    expect(screen.getByRole("button", { name: /Claude Code/ })).toBeVisible();
-    cleanup();
+  it("offers what Claude Code needs on Windows, too", () => {
     vi.spyOn(navigator, "platform", "get").mockReturnValue("Win32");
     vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Windows NT");
     show({});
-    expect(screen.queryByRole("button", { name: /Claude Code/ })).toBeNull();
+    expect(screen.getByRole("button", { name: /Claude Code/ })).toBeVisible();
   });
 
   it("stores what opens files and what the Option key does", async () => {

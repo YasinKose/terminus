@@ -34,8 +34,12 @@ export function wordsOf(request: string): string[] {
 export function folderInside(cwd: string, root: string | undefined): string {
   const parts = cwd.split(/[/\\]+/).filter(Boolean);
   const rootParts = (root ?? "").split(/[/\\]+/).filter(Boolean);
+  // Windows takes "c:\Shop" and "C:\shop" for the same.
+  const fold = (part: string | undefined) =>
+    /^[a-z]:$/i.test(rootParts[0] ?? "") ? part?.toLowerCase() : part;
   const isInside =
-    rootParts.length > 0 && rootParts.every((part, i) => parts[i] === part);
+    rootParts.length > 0 &&
+    rootParts.every((part, i) => fold(parts[i]) === fold(part));
   if (!isInside) return `…/${parts.at(-1) ?? ""}`;
   return parts.slice(rootParts.length).join("/") || ".";
 }

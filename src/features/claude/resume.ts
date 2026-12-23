@@ -30,6 +30,9 @@ export function getClaudeApi(): ClaudeApi {
   return api;
 }
 
+/** The terminal can take the session later, or once the user says so. */
+const NOT_READY: readonly ClaudeResume[] = ["busy", "unfinished", "used"];
+
 type ResumeState = {
   /** The last try in a terminal; "started" until Claude shows up. */
   tries: Record<string, ClaudeResume>;
@@ -72,6 +75,8 @@ export async function resumeClaude(
     await after;
     return;
   }
+  const startOver =
+    !unasked && useClaudeResume.getState().tries[sessionId] === "used";
   const launch = live.launches();
   // The terminal can be closed or get another shell at any time.
   const sameShell = () =>
@@ -80,10 +85,9 @@ export async function resumeClaude(
   try {
     await after;
     if (!sameShell()) return;
-    const result = await api.resume(sessionId, claude, unasked);
+    const result = await api.resume(sessionId, claude, unasked, startOver);
     if (!sameShell()) return;
-    const notReady = result === "busy" || result === "unfinished";
-    setTry(sessionId, unasked && notReady ? null : result);
+    setTry(sessionId, unasked && NOT_READY.includes(result) ? null : result);
     if (result !== "started") return;
     setTimeout(() => {
       if (
@@ -128,6 +132,19 @@ let lastLook = false;
 
 export const runsClaude = (session: TerminalSessionView | undefined) =>
   session?.foregroundProcessTitle === CLAUDE;
+
+/**
+ * The session that a terminal has open now, or had open last. Null when Claude
+ * runs there and nobody can tell with which one.
+ */
+export async function currentClaude(
+  sessionId: string,
+): Promise<string | null | undefined> {
+  if (runsClaude(useTerminalStore.getState().sessions[sessionId])) {
+    return (await api.sessionOf(sessionId).catch(() => null))?.id ?? null;
+  }
+  return useSessionMemory.getState().entries[sessionId]?.claude;
+}
 
 async function track(sessionId: string): Promise<void> {
   looks += 1;

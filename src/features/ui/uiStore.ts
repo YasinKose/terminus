@@ -2,6 +2,13 @@ import { create } from "zustand";
 
 export type SidePanelId = "git" | "snippets" | "tasks" | "tmux" | null;
 
+/** Text for a terminal, and for which of its shells it was meant. */
+export type PasteRequest = {
+  sessionId: string;
+  shell: number | undefined;
+  text: string;
+};
+
 export interface UiStoreState {
   sidebarCollapsed: boolean;
   sidebarWidth: number;
@@ -24,6 +31,15 @@ export interface UiStoreState {
   /** The field that finds a terminal is open and has the keyboard. */
   finderOpen: boolean;
   setFinderOpen: (open: boolean) => void;
+  /** Terminals whose card with what happens there stays open. */
+  shownInfo: Record<string, true>;
+  toggleInfo: (sessionId: string) => void;
+  /** Terminal that the user wants in another workspace. */
+  moving: string | null;
+  setMoving: (sessionId: string | null) => void;
+  /** Lines that a shell would run one by one, until the user has agreed. */
+  pasteQuestion: PasteRequest | null;
+  setPasteQuestion: (question: UiStoreState["pasteQuestion"]) => void;
   /** Terminal on screen only while the user looks through what was found. */
   previewed: string | null;
   setPreviewed: (sessionId: string | null) => void;
@@ -87,6 +103,16 @@ export const useUiStore = create<UiStoreState>((set, get) => ({
   closeTerminalSearch: () => set({ terminalSearch: null }),
   finderOpen: false,
   setFinderOpen: (open) => set({ finderOpen: open }),
+  shownInfo: {},
+  toggleInfo: (sessionId) =>
+    set((s) => {
+      const { [sessionId]: isShown, ...others } = s.shownInfo;
+      return { shownInfo: isShown ? others : { ...others, [sessionId]: true } };
+    }),
+  moving: null,
+  setMoving: (sessionId) => set({ moving: sessionId }),
+  pasteQuestion: null,
+  setPasteQuestion: (question) => set({ pasteQuestion: question }),
   previewed: null,
   setPreviewed: (sessionId) => set({ previewed: sessionId }),
   focusedPanes: {},

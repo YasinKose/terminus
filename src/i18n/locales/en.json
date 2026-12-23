@@ -192,12 +192,6 @@
       "title": "Keyboard shortcuts",
       "description": "Click a key chord, then press a new combination.",
       "resetDefaults": "Reset defaults",
-      "navigator": {
-        "title": "Workspace Navigator",
-        "description": "Hold the modifiers, then use arrow keys to move between projects and workspaces.",
-        "change": "Change workspace navigator shortcut",
-        "pressModifiers": "Press modifiers…"
-      },
       "changeCommand": "Change shortcut for {{command}}",
       "pressKeys": "Press keys…",
       "keys": {
@@ -208,10 +202,8 @@
       "messages": {
         "empty": "Shortcuts cannot be empty",
         "unmodified": "Cannot bind unmodified terminal keystrokes",
-        "modifiersOnly": "Use modifier keys only",
-        "twoModifiers": "Use at least two modifier keys",
         "conflict": "Shortcut conflicts with another command",
-        "saveFailed": "Could not save navigator shortcut. Try again."
+        "switchKeys": "Choose a key together with Ctrl, Alt (Option) or Command. Shift is kept for going backwards."
       },
       "unassigned": "No shortcut"
     },
@@ -297,6 +289,7 @@
     "hidePane": "Hide terminal",
     "nextWaiting": "Go to the next waiting terminal",
     "toggleWaiting": "My agents",
+    "switchTerminal": "Switch terminal (hold the keys)",
     "previousTerminal": "Go back to the previous terminal",
     "findInTerminals": "Search in all terminals",
     "prevCommand": "Go to the previous command",
@@ -383,6 +376,15 @@
     }
   },
   "terminal": {
+    "paste": {
+      "noText": "There is no text on the clipboard.",
+      "title_one": "Paste {{count}} line?",
+      "title_other": "Paste {{count}} lines?",
+      "description": "This shell runs each line as a command.",
+      "more_one": "and {{count}} more line",
+      "more_other": "and {{count}} more lines",
+      "action": "Paste"
+    },
     "search": {
       "label": "Find in terminal",
       "previous": "Previous match",
@@ -398,18 +400,6 @@
     "processExited": "Process exited.",
     "processExitedCode": "Process exited with code {{code}}.",
     "error": "Terminal error",
-    "status": {
-      "starting": "starting",
-      "running": "running",
-      "exited": "exited",
-      "error": "error",
-      "closing": "closing"
-    },
-    "indicators": {
-      "unread": "Terminal has unread output",
-      "active": "Terminal is producing output",
-      "error": "Terminal encountered an error"
-    },
     "wholeScreen": {
       "title": "This program uses the whole screen and keeps older lines itself",
       "commands": "In Claude Code press Ctrl+O, then { for your previous question and } for the next one.",
@@ -454,45 +444,44 @@
     "drag": "Drag pane",
     "renameNamed": "Rename terminal: {{name}}",
     "rename": "Rename terminal",
-    "profile": "Profile: {{name}}",
     "renameTitle": "Rename terminal",
     "renameDescription": "This name stays with the workspace and takes priority over titles set by the shell.",
     "terminalName": "Terminal name",
     "focus": "Focus pane",
     "unfocus": "Exit focus",
     "menu": {
+      "openLink": "Open link",
+      "copyLink": "Copy link",
+      "openFile": "Open file",
+      "copyFilePath": "Copy file path",
+      "copy": "Copy",
+      "selectWith": "select with {{key}}",
+      "paste": "Paste",
+      "selectAll": "Select all",
+      "find": "Find in terminal…",
+      "showInfo": "Show info",
+      "hideInfo": "Hide info",
+      "git": "Git changes",
+      "folder": "Folder",
+      "copyPath": "Copy path",
+      "showFolder": {
+        "macos": "Show in Finder",
+        "windows": "Show in File Explorer",
+        "linux": "Show in file manager"
+      },
+      "openInEditor": "Open in editor",
       "splitRight": "Split right",
       "splitDown": "Split down",
-      "focus": "Focus",
+      "enlarge": "Enlarge",
+      "restoreSize": "Restore size",
+      "hide": "Hide",
+      "move": "Move…",
       "rename": "Rename terminal…",
       "profile": "Profile",
       "globalDefault": "Global default — {{name}}",
-      "close": "Close terminal…",
-      "hide": "Hide"
+      "close": "Close terminal…"
     },
     "hide": "Hide; the program keeps running"
-  },
-  "navigator": {
-    "region": "Workspace navigator",
-    "eyebrow": "Navigator",
-    "title": "Projects & Workspaces",
-    "arrowNavigation": "Arrow key navigation",
-    "upArrow": "Up arrow",
-    "downArrow": "Down arrow",
-    "leftArrow": "Left arrow",
-    "rightArrow": "Right arrow",
-    "projects": "Projects",
-    "workspaces": "Workspaces",
-    "projectPreview": "Project preview",
-    "openWorkspaces": "Open Workspaces",
-    "workspacePreview": "Workspace preview",
-    "ready": "Ready to switch",
-    "workspace": "Workspace",
-    "defaultWorkspace": "Default workspace",
-    "defaultDescription": "It will be prepared when you switch.",
-    "hold": "Keep holding to navigate",
-    "cancelHint": "cancels · release to switch",
-    "switchFailed": "Could not switch workspace. Try again."
   },
   "sourcePreview": {
     "region": "Source preview",
@@ -516,8 +505,24 @@
     "noProjectTitle": "No project selected",
     "noProjectBody": "Open a project to inspect its git working tree.",
     "notRepositoryTitle": "Not a git repository",
-    "notRepositoryBody": "This project folder has no .git directory. Initialize git in the terminal if you need source control here.",
-    "detached": "HEAD (detached)",
+    "notRepositoryBody": "Neither the selected terminal nor the project folder is in a git repository. Run git init in the terminal if you need source control here.",
+    "movedTo": "The terminal now works in {{name}}.",
+    "showWork": "Show",
+    "ofProject": "This terminal is in no Git repository. You see the project's.",
+    "problemTitle": "Git status could not be read",
+    "changedMeanwhile": "The branch or the staged changes have changed meanwhile. Look at them and commit again.",
+    "moreFiles_one": "{{count}} more file",
+    "moreFiles_other": "{{count}} more files",
+    "commitTo": "to {{branch}}",
+    "worktree": "Worktree: {{name}}",
+    "followsTerminal": "Follows the terminal",
+    "followTerminal": "Follow the selected terminal",
+    "pinned": "Pinned",
+    "pinWorktree": "Always show one worktree",
+    "mainWorktree": "Main worktree",
+    "openIn": "Open in {{name}}",
+    "detached": "Detached",
+    "detachedAt": "Detached at {{commit}}",
     "noUpstream": "No upstream",
     "conflicts": "Conflicts",
     "switchBranch": "Switch branch",
@@ -635,6 +640,9 @@
     "attach": "Attach"
   },
   "errors": {
+    "copy": "Could not copy the text",
+    "paste": "Could not read the clipboard",
+    "openFolder": "Could not open the folder",
     "unexpected": "Unexpected application error",
     "interceptWindowClose": "Could not intercept window close",
     "closeChanged": "Something was opened in it meanwhile. Close it again to end that too.",
@@ -818,6 +826,18 @@
       "here": "It is here"
     }
   },
+  "terminalInfo": {
+    "show": "What happens here: {{name}}",
+    "summary": "Claude's summary",
+    "asked": "What you wrote last",
+    "told": "What Claude wrote last",
+    "reading": "Reading the conversation…",
+    "failed": "The conversation could not be read.",
+    "unknown": "Claude runs here, but which conversation it has open is not known right now.",
+    "empty": "Nothing has been written in this session yet.",
+    "ended": "Claude is not running here now; this is about its last session.",
+    "noClaude": "There is no Claude session in this terminal."
+  },
   "claude": {
     "untitled": "Untitled session",
     "resume": {
@@ -828,6 +848,10 @@
       "busy": "The shell is not ready for a command. End the program that runs here first.",
       "unfinished": "Press Enter or Ctrl+C in the terminal first, then continue.",
       "missing": "Claude no longer has this session.",
+      "used": "What you typed in this terminal is lost: the shell starts again with the session.",
+      "startOver": "Start again and continue",
+      "wrongShell": "This works in Command Prompt and PowerShell only. Run claude --resume here yourself.",
+      "noClaude": "The claude program was not found.",
       "failed": "Could not continue the Claude session"
     },
     "import": {
@@ -846,6 +870,7 @@
       "done_other": "{{count}} sessions are in the list. Select an eye to open one.",
       "failed": "Could not bring in the Claude sessions",
       "unmovable": "Running now, cannot be moved here",
+      "closeThere": "Open in another terminal, close it there first",
       "kept_one": "{{count}} session could not be closed in the other terminal. Close it there, then open it from the list.",
       "kept_other": "{{count}} sessions could not be closed in the other terminal. Close them there, then open them from the list.",
       "move": {
@@ -904,7 +929,6 @@
     "description": "Write which terminal you want; Claude finds it and Terminus goes there. When you ask how some work goes, the answer appears here.",
     "placeholder": "Look for a terminal or ask. For example: how is ABC-123 going?",
     "note": "Sent with your own account when you press Enter: names, folders, programs and state of the terminals, what a program asks you, pieces of what you and Claude wrote, and in how many messages and lines your words occur. The terminal output itself is not sent.",
-    "notOnWindows": "Finding a terminal with Claude is not available on Windows yet.",
     "asking_one": "Claude looks through {{count}} terminal…",
     "asking_other": "Claude looks through {{count}} terminals…",
     "several": "It can be more than one terminal.",
@@ -926,5 +950,9 @@
       "nowhere": "No open terminal mentions “{{work}}”. Enter asks Claude.",
       "sent": "You already tried to ask Claude this. Without a choice, Enter tries again."
     }
+  },
+  "switcher": {
+    "title": "Terminals",
+    "notStartedDescription": "It opens and its shell starts when you let the keys go."
   }
 }

@@ -1,6 +1,7 @@
 import { useCallback, useMemo } from "react";
 import { toast } from "sonner";
 import { useAttentionStore } from "@/features/notifications/attention";
+import { shownTerminal } from "@/features/notifications/goToTerminal";
 import type { Edge } from "@/features/panes/model";
 import { parseRoot } from "@/features/panes/parseRoot";
 import { collectVisibleIds, findNeighborPane } from "@/features/panes/tree";
@@ -19,7 +20,6 @@ import { useUiStore } from "@/features/ui/uiStore";
 import { activatePane, currentPane } from "@/features/workspaces/layout";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import type { WorkspaceRecord } from "@/lib/tauri/contracts";
-import { detectDesktopPlatform } from "@/platform/detection";
 import type { CommandContext } from "./commandRegistry";
 import { useTranslation } from "react-i18next";
 
@@ -89,21 +89,15 @@ export function useCommandActions(options: {
     [activeWorkspaceId],
   );
 
-  /** The terminal the user works in; a hidden one never is. */
-  const findCurrent = useCallback(
-    () => (activeWorkspaceId ? currentPane(activeWorkspaceId) : null),
-    [activeWorkspaceId],
-  );
-
   const closePane = useCallback(() => {
-    const paneId = findCurrent();
+    const paneId = shownTerminal();
     if (paneId) requestCloseSession(paneId);
-  }, [findCurrent]);
+  }, []);
 
   const hidePane = useCallback(async () => {
-    const paneId = findCurrent();
+    const paneId = shownTerminal();
     if (paneId) await hideSession(paneId);
-  }, [findCurrent]);
+  }, []);
 
   const nextWaiting = useCallback(async () => {
     const sessionId = nextWaitingSession();
@@ -119,13 +113,13 @@ export function useCommandActions(options: {
   }, [t]);
 
   const findInTerminal = useCallback(() => {
-    const paneId = findCurrent();
+    const paneId = shownTerminal();
     if (paneId) useUiStore.getState().openTerminalSearch(paneId);
-  }, [findCurrent]);
+  }, []);
 
   const goToCommand = useCallback(
     (direction: "previous" | "next") => {
-      const paneId = findCurrent();
+      const paneId = shownTerminal();
       const runtime = paneId
         ? getDefaultTerminalRuntimeRegistryIfInitialized()?.get(paneId)
         : null;
@@ -136,12 +130,12 @@ export function useCommandActions(options: {
         });
       }
     },
-    [findCurrent, t],
+    [t],
   );
 
   const focusNeighborPane = useCallback(
     async (side: Edge) => {
-      const current = findCurrent();
+      const current = shownTerminal();
       if (!activeWorkspaceId || !current) return;
       const ws = useWorkspaceStore.getState().getWorkspace(activeWorkspaceId);
       const root = parseRoot(ws?.rootJson);
@@ -153,7 +147,7 @@ export function useCommandActions(options: {
       }
       await goToPane(activeWorkspaceId, target);
     },
-    [activeWorkspaceId, findCurrent],
+    [activeWorkspaceId],
   );
 
   const toggleFocusPane = useCallback(async () => {
@@ -164,13 +158,12 @@ export function useCommandActions(options: {
       return;
     }
     const ws = useWorkspaceStore.getState().getWorkspace(activeWorkspaceId);
-    const target = findCurrent();
-    if (!target || collectVisibleIds(parseRoot(ws?.rootJson)).length < 2) {
-      return;
-    }
+    const visible = collectVisibleIds(parseRoot(ws?.rootJson));
+    const target = shownTerminal();
+    if (!target || !visible.includes(target) || visible.length < 2) return;
     ui.setFocusedPane(activeWorkspaceId, target);
     await goToPane(activeWorkspaceId, target);
-  }, [activeWorkspaceId, findCurrent]);
+  }, [activeWorkspaceId]);
 
   const nextWorkspace = useCallback(async () => {
     if (!activeProjectId) return;
@@ -215,10 +208,6 @@ export function useCommandActions(options: {
       findInTerminal,
       findInTerminals: openTerminalsSearch,
       askForTerminal: () => {
-        if (detectDesktopPlatform() === "windows") {
-          toast.info(t("terminalFinder.notOnWindows"));
-          return;
-        }
         // Its field would take the keyboard when the terminals come back.
         closeTerminalSearch();
         setFinderOpen(true);

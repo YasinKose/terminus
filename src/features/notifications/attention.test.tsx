@@ -1,6 +1,10 @@
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { OverlayMark } from "@/components/ui/overlay-mark";
+import { OverlayMark, useOverlays } from "@/components/ui/overlay-mark";
+import {
+  recentTerminals,
+  resetRecentTerminalsForTests,
+} from "@/features/navigation/recentTerminals";
 import { useProjectStore } from "@/features/projects/projectStore";
 import { useSettingsStore } from "@/features/settings/settingsStore";
 import { useSourcePreviewStore } from "@/features/source-preview/sourcePreviewStore";
@@ -471,6 +475,26 @@ describe("seeing a pane", () => {
     dialog.unmount();
     act(() => vi.advanceTimersByTime(SEEN_AFTER_MS));
     expect(waiting()).toEqual({});
+  });
+
+  it("does not happen while the user goes through the terminals", () => {
+    act(() => useOverlays.setState({ isNavigating: true }));
+    render(<NotificationHost />);
+    act(() => signalAttention("a", "finished"));
+    act(() => vi.advanceTimersByTime(SEEN_AFTER_MS * 2));
+    expect(waiting()).toEqual({ a: "finished" });
+    act(() => useOverlays.setState({ isNavigating: false }));
+    act(() => vi.advanceTimersByTime(SEEN_AFTER_MS));
+    expect(waiting()).toEqual({});
+  });
+
+  it("makes it the one used last", () => {
+    resetRecentTerminalsForTests();
+    render(<NotificationHost />);
+    act(() => vi.advanceTimersByTime(SEEN_AFTER_MS - 1));
+    expect(recentTerminals()).toEqual([]);
+    act(() => vi.advanceTimersByTime(1));
+    expect(recentTerminals()).toEqual(["a"]);
   });
 
   it("leaves visible but unselected panes marked", () => {

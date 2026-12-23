@@ -8,6 +8,8 @@ import {
 
 export interface SourcePreviewState {
   projectId: string | null;
+  /** The worktree that the file is in. */
+  root: string | null;
   path: string | null;
   status: string | null;
   document: SourceFileDocument | null;
@@ -15,7 +17,12 @@ export interface SourcePreviewState {
   error: string | null;
   active: boolean;
   setApi: (api: SourceFileApi) => void;
-  open: (projectId: string, path: string, status: string) => Promise<void>;
+  open: (
+    projectId: string,
+    root: string,
+    path: string,
+    status: string,
+  ) => Promise<void>;
   close: () => void;
 }
 
@@ -24,6 +31,7 @@ let requestSequence = 0;
 
 export const useSourcePreviewStore = create<SourcePreviewState>((set, get) => ({
   projectId: null,
+  root: null,
   path: null,
   status: null,
   document: null,
@@ -33,10 +41,11 @@ export const useSourcePreviewStore = create<SourcePreviewState>((set, get) => ({
   setApi: (next) => {
     api = next;
   },
-  open: async (projectId, path, status) => {
+  open: async (projectId, root, path, status) => {
     const request = ++requestSequence;
     set({
       projectId,
+      root,
       path,
       status,
       document: null,
@@ -45,11 +54,11 @@ export const useSourcePreviewStore = create<SourcePreviewState>((set, get) => ({
       active: true,
     });
     try {
-      const document = await api.read(projectId, path);
+      const document = await api.read(root, path);
       if (
         request !== requestSequence ||
         !get().active ||
-        get().projectId !== projectId ||
+        get().root !== root ||
         get().path !== path
       ) {
         return;
@@ -59,7 +68,7 @@ export const useSourcePreviewStore = create<SourcePreviewState>((set, get) => ({
       if (
         request !== requestSequence ||
         !get().active ||
-        get().projectId !== projectId ||
+        get().root !== root ||
         get().path !== path
       ) {
         return;
@@ -71,6 +80,7 @@ export const useSourcePreviewStore = create<SourcePreviewState>((set, get) => ({
     ++requestSequence;
     set({
       projectId: null,
+      root: null,
       path: null,
       status: null,
       document: null,

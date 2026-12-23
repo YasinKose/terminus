@@ -1,4 +1,8 @@
-import { CornerDownLeft, Loader2, Sparkles } from "lucide-react";
+import {
+  ArrowElbowDownLeftIcon,
+  MagnifyingGlassIcon,
+} from "@/components/icons";
+import { Spinner } from "@/components/Spinner";
 import { useEffect, useId, useRef, useState, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
@@ -12,7 +16,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { useClaudeQuestion, type Answer } from "@/features/claude/question";
 import { getClaudeApi } from "@/features/claude/resume";
-import { openTerminal } from "@/features/notifications/openTerminal";
+import { goToTerminal } from "@/features/notifications/goToTerminal";
 import {
   listTerminals,
   type KnownTerminal,
@@ -20,9 +24,9 @@ import {
 import { useUiStore } from "@/features/ui/uiStore";
 import { currentPane } from "@/features/workspaces/layout";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
-import { reportError } from "@/lib/errors";
 import type { ClaudeRemark } from "@/lib/tauri/claude";
 import { cn } from "@/lib/utils/cn";
+import { dropHeldKey } from "@/lib/utils/dropHeldKey";
 import { ResultRow, type Result } from "./ResultRow";
 import { describeTerminals, wordsOf } from "./terminals";
 import { useWork, type WorkPlace } from "./work";
@@ -35,23 +39,6 @@ const MAX_REMARKS = 2;
 /** WebKit tells only by this code that Enter took a word from an input method. */
 const isComposing = (event: KeyboardEvent) =>
   event.isComposing || event.keyCode === 229;
-
-/** Enter that is still held down must not answer what the terminal asks. */
-function dropHeldEnter(): void {
-  const options = { capture: true };
-  const onKey = (event: KeyboardEvent) => {
-    if (event.key !== "Enter") return;
-    if (event.type === "keydown" && event.repeat) {
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      return;
-    }
-    window.removeEventListener("keydown", onKey, options);
-    window.removeEventListener("keyup", onKey, options);
-  };
-  window.addEventListener("keydown", onKey, options);
-  window.addEventListener("keyup", onKey, options);
-}
 
 /** The ones that are still open, in the same order. */
 function stillOpen<T>(
@@ -91,7 +78,6 @@ export function TerminalFinder() {
   const setPreviewed = useUiStore((s) => s.setPreviewed);
   /** The list leaves the terminals in sight. */
   const [hasList, setHasList] = useState(false);
-  const choices = useRef(0);
 
   const close = () => {
     setPreviewed(null);
@@ -105,19 +91,10 @@ export function TerminalFinder() {
     if (activeWorkspaceId && currentPane(activeWorkspaceId) === sessionId) {
       toast.info(t("terminalFinder.alreadyHere", { name: title }));
     }
-    const choice = (choices.current += 1);
-    dropHeldEnter();
+    dropHeldKey({ key: "Enter", code: "" });
     // At once, or the one before it would get the keyboard until then.
-    setPreviewed(sessionId);
+    goToTerminal(sessionId);
     setOpen(false);
-    openTerminal(sessionId)
-      .catch((error) => reportError(t("errors.openTerminal"), error))
-      // Until it is really open, what was there before would come back.
-      .finally(() => {
-        // Opened again meanwhile, it shows what was found or chosen since.
-        if (choice !== choices.current) return;
-        if (!useUiStore.getState().finderOpen) setPreviewed(null);
-      });
   };
 
   return (
@@ -271,12 +248,9 @@ function FinderPanel({
     <>
       <div className="flex h-14 items-center gap-2.5 px-4">
         {isAsking ? (
-          <Loader2
-            aria-hidden
-            className="size-4 shrink-0 animate-spin text-primary motion-reduce:animate-none"
-          />
+          <Spinner />
         ) : (
-          <Sparkles aria-hidden className="size-4 shrink-0 text-primary" />
+          <MagnifyingGlassIcon aria-hidden className="size-4 shrink-0 text-primary" />
         )}
         <Input
           ref={field}
@@ -373,7 +347,7 @@ function FinderPanel({
         <span className="flex shrink-0 items-center gap-2 text-[10px]">
           {hasList ? <span>{t("commandPalette.navigate")}</span> : null}
           <span className="flex items-center gap-1">
-            <CornerDownLeft aria-hidden className="size-3" />
+            <ArrowElbowDownLeftIcon aria-hidden className="size-3" />
             {t(shown ? "terminalFinder.open" : "terminalFinder.ask")}
           </span>
         </span>

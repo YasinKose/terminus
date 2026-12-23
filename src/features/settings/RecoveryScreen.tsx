@@ -9,17 +9,8 @@ import {
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
-  AlertDialogMedia,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import {
-  Archive,
-  DatabaseBackup,
-  FolderSearch,
-  RefreshCw,
-  ShieldAlert,
-  Trash2,
-} from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 export type RecoveryScreenProps = {
@@ -86,9 +77,6 @@ export function RecoveryScreen({ onReady }: RecoveryScreenProps) {
   return (
     <main className="flex h-full min-h-0 flex-col items-center justify-center bg-background p-8 text-foreground">
       <div className="w-full max-w-xl rounded-2xl border border-border/90 bg-surface p-6 shadow-panel sm:p-8">
-        <div className="mb-5 inline-flex size-12 items-center justify-center rounded-2xl border border-destructive/25 bg-destructive/10 text-destructive">
-          <DatabaseBackup aria-hidden className="size-5" />
-        </div>
         <h1 className="text-xl font-semibold tracking-[-0.025em] text-pretty">
           {t("settings.recovery.title")}
         </h1>
@@ -96,8 +84,7 @@ export function RecoveryScreen({ onReady }: RecoveryScreenProps) {
           {t("settings.recovery.description")}
         </p>
         <div className="mt-5 rounded-xl border border-destructive/20 bg-destructive/7 p-4 text-left text-sm">
-          <p className="flex items-center gap-2 font-medium text-destructive">
-            <ShieldAlert aria-hidden className="size-4" />
+          <p className="font-medium text-destructive">
             {t("settings.recovery.databaseError")}
           </p>
           <p className="mt-2 break-words leading-5 text-muted-foreground">
@@ -139,7 +126,6 @@ export function RecoveryScreen({ onReady }: RecoveryScreenProps) {
               void handleRetry();
             }}
           >
-            <RefreshCw aria-hidden className="size-4" />
             {t("common.actions.retry")}
           </Button>
           <Button
@@ -150,7 +136,6 @@ export function RecoveryScreen({ onReady }: RecoveryScreenProps) {
               void handleBackup();
             }}
           >
-            <Archive aria-hidden className="size-4" />
             {t("settings.recovery.createBackup")}
           </Button>
           <Button
@@ -161,7 +146,6 @@ export function RecoveryScreen({ onReady }: RecoveryScreenProps) {
               void reveal().catch(() => undefined);
             }}
           >
-            <FolderSearch aria-hidden className="size-4" />
             {t("settings.recovery.reveal")}
           </Button>
           <Button
@@ -178,7 +162,6 @@ export function RecoveryScreen({ onReady }: RecoveryScreenProps) {
                 : t("settings.recovery.resetWithoutBackupHint")
             }
           >
-            <Trash2 aria-hidden className="size-4" />
             {canReset()
               ? t("settings.recovery.resetDatabase")
               : t("settings.recovery.resetWithoutBackup")}
@@ -189,9 +172,6 @@ export function RecoveryScreen({ onReady }: RecoveryScreenProps) {
       <AlertDialog open={forceConfirmOpen} onOpenChange={setForceConfirmOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogMedia className="border-destructive/25 bg-destructive/10 text-destructive">
-              <ShieldAlert aria-hidden />
-            </AlertDialogMedia>
             <AlertDialogTitle>
               {t("settings.recovery.forceTitle")}
             </AlertDialogTitle>

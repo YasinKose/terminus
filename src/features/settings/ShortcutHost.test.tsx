@@ -16,6 +16,7 @@ import {
   SelectItem,
   SelectTrigger,
 } from "@/components/ui/select";
+import { dropHeldKey } from "@/lib/utils/dropHeldKey";
 import { ShortcutHost } from "./ShortcutHost";
 import { DEFAULT_SHORTCUTS } from "./shortcutModel";
 import { useSettingsStore } from "./settingsStore";
@@ -109,6 +110,18 @@ describe("ShortcutHost", () => {
     );
   });
 
+  it("leaves out a key that is still held down since it did something else", () => {
+    render(<ShortcutHarness />);
+    const field = screen.getByRole("textbox", { name: "Terminal input" });
+    const command = screen.getByRole("status", { name: "Last command" });
+    const keys = { key: "d", code: "KeyD", metaKey: true };
+    dropHeldKey(keys);
+    fireEvent.keyDown(field, { ...keys, repeat: true });
+    expect(command).toHaveTextContent("none");
+    fireEvent.keyDown(field, keys);
+    expect(command).toHaveTextContent("horizontal");
+  });
+
   it("uses Command+D as the default horizontal split shortcut", () => {
     render(<ShortcutHarness />);
 
@@ -192,7 +205,13 @@ describe("ShortcutHost", () => {
     ).not.toHaveTextContent("horizontal");
   });
 
-  it("leaves the keys of the workspace navigator to it", () => {
+  it("leaves the keys that go through the terminals to their list", () => {
+    render(<ShortcutHarness />);
+    const passed = fireEvent.keyDown(window, { key: "Tab", ctrlKey: true });
+    expect(passed).toBe(true);
+  });
+
+  it("does nothing while the user goes through the terminals", () => {
     render(<ShortcutHarness />);
     const next = { key: "ArrowDown", metaKey: true, shiftKey: true };
     act(() => useOverlays.setState({ isNavigating: true }));

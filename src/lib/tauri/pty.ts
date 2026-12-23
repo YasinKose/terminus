@@ -2,7 +2,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import type { ErrorPayload } from "./commands";
 
 export type PtyEvent =
-  | { event: "started"; data: { sessionId: string } }
+  | { event: "started"; data: { sessionId: string; cwd: string } }
   | {
       event: "output";
       data: { sessionId: string; seq: number; data: string };
@@ -69,7 +69,8 @@ export interface PtyApi {
   listPtyStates: () => Promise<PtySessionState[]>;
   /** Where the session's shell is now; null when unknown. */
   sessionCwd?: (sessionId: string) => Promise<string | null>;
-  validateCwd: (path: string) => Promise<string | null>;
+  /** The shell of a terminal says that it is there. Null when that is no folder. */
+  validateCwd: (path: string, sessionId: string) => Promise<string | null>;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -95,10 +96,13 @@ export function parsePtyEvent(raw: unknown): PtyEvent {
 
   switch (event) {
     case "started": {
-      if (typeof data.sessionId !== "string") {
+      if (typeof data.sessionId !== "string" || typeof data.cwd !== "string") {
         throw new Error("malformed PTY started event");
       }
-      return { event: "started", data: { sessionId: data.sessionId } };
+      return {
+        event: "started",
+        data: { sessionId: data.sessionId, cwd: data.cwd },
+      };
     }
     case "output": {
       if (
@@ -194,6 +198,6 @@ export const tauriPtyApi: PtyApi = {
   listPtyStates: () => invoke<PtySessionState[]>("list_pty_states"),
   sessionCwd: (sessionId) =>
     invoke<string | null>("session_cwd", { sessionId }),
-  validateCwd: (path) =>
-    invoke<string | null>("validate_cwd", { path }),
+  validateCwd: (path, sessionId) =>
+    invoke<string | null>("validate_cwd", { sessionId, path }),
 };

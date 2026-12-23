@@ -9,7 +9,7 @@ export type FileLinkHandlers = {
   /** For each text the file that it names. */
   find: (paths: string[]) => Promise<(string | null)[]>;
   activate: (event: MouseEvent, place: FilePlace) => void;
-  hover: (event: MouseEvent, title: string) => void;
+  hover: (event: MouseEvent, place: FilePlace) => void;
   leave: () => void;
 };
 
@@ -48,20 +48,18 @@ export function createFileLinks(
       // Output can replace it at any time, also after it was looked up.
       const isShown = () =>
         readLine(term.buffer.active, row - 1)?.text === line.text;
-      const link = (path: FilePath & { file: string }): ILink => ({
-        range: line.range(path.start, path.end),
-        text: line.text.slice(path.start, path.end),
-        activate(event) {
-          if (!isShown()) return;
-          handlers.activate(event, {
-            path: path.file,
-            line: path.line,
-            column: path.column,
-          });
-        },
-        hover: (event) => handlers.hover(event, path.file),
-        leave: handlers.leave,
-      });
+      const link = (path: FilePath & { file: string }): ILink => {
+        const place = { path: path.file, line: path.line, column: path.column };
+        return {
+          range: line.range(path.start, path.end),
+          text: line.text.slice(path.start, path.end),
+          activate(event) {
+            if (isShown()) handlers.activate(event, place);
+          },
+          hover: (event) => handlers.hover(event, place),
+          leave: handlers.leave,
+        };
+      };
       handlers
         .find(paths.map(({ path }) => path))
         // Without an answer the text is just text.

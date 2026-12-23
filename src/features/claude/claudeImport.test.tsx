@@ -1,4 +1,11 @@
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -46,6 +53,7 @@ const session = (
   updatedAt: Date.now() - DAY,
   running: false,
   movable: false,
+  closeThere: false,
   ...patch,
 });
 const listSessions = vi.fn<ClaudeApi["listSessions"]>();
@@ -83,6 +91,7 @@ beforeEach(() => {
     cancelSearch,
     findText: async () => ({}),
     findMentions: async () => ({}),
+    recap: async () => null,
   });
   endSession.mockReset().mockResolvedValue(true);
   searchSessions.mockReset();
@@ -255,6 +264,47 @@ describe("sessions that are open in another terminal", () => {
     );
     // Once it is closed there, it can go on here.
     expect(titles()).toEqual(["Refund flow", "Fonts", "Closed one"]);
+  });
+
+  it("are looked for again on Windows once the user closed them", async () => {
+    const refund = { running: true, closeThere: true };
+    const list = (patch: Partial<ClaudeSession>) =>
+      listSessions.mockResolvedValue({
+        available: true,
+        sessions: [session(1, "Refund flow", patch), session(3, "Closed one")],
+      });
+    list(refund);
+    render(<ImportClaudeDialog />);
+    await act(() => openClaudeImport("shop"));
+    expect(box(/Refund flow.*close it there first/)).toBeDisabled();
+    await userEvent.click(box(/Closed one/));
+    list({});
+    fireEvent.focus(window);
+    await waitFor(() => expect(box(/Refund flow/)).toBeEnabled());
+    expect(box(/Closed one/)).not.toBeChecked();
+    listSessions.mockClear();
+    fireEvent.focus(window);
+    expect(listSessions).not.toHaveBeenCalled();
+  });
+
+  it("are no longer chosen once they were opened elsewhere", async () => {
+    const list = (patch: Partial<ClaudeSession>) =>
+      listSessions.mockResolvedValue({
+        available: true,
+        sessions: [
+          session(1, "Refund flow", { running: true, closeThere: true }),
+          session(3, "Closed one", patch),
+        ],
+      });
+    list({});
+    render(<ImportClaudeDialog />);
+    await act(() => openClaudeImport("shop"));
+    expect(box(/Closed one/)).toBeChecked();
+    list({ running: true, closeThere: true });
+    fireEvent.focus(window);
+    await waitFor(() => expect(box(/Closed one/)).toBeDisabled());
+    expect(box(/Closed one/)).not.toBeChecked();
+    expect(screen.getByRole("button", { name: /Bring in|Add/ })).toBeDisabled();
   });
 
   it("are not ended before they have a place here", async () => {

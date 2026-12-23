@@ -8,7 +8,10 @@ import {
 import { Input } from "@/components/ui/input";
 import { buildCommands, filterCommands } from "./commandRegistry";
 import type { CommandContext } from "./commandRegistry";
-import { Command, CornerDownLeft, Search } from "lucide-react";
+import {
+  ArrowElbowDownLeftIcon,
+  MagnifyingGlassIcon,
+} from "@/components/icons";
 import { useSettingsStore } from "@/features/settings/settingsStore";
 import {
   formatChord,
@@ -67,7 +70,7 @@ export function CommandPalette({
           <DialogTitle>{t("commandPalette.title")}</DialogTitle>
         </DialogHeader>
         <div className="flex h-13 items-center gap-2 border-b border-border/90 px-3 transition-[background-color,border-color] duration-150 focus-within:border-ring/55 focus-within:bg-surface/35">
-          <Search
+          <MagnifyingGlassIcon
             aria-hidden
             className="size-4 shrink-0 text-muted-foreground"
           />
@@ -103,10 +106,6 @@ export function CommandPalette({
         <ul className="max-h-80 overflow-auto p-2">
           {filtered.length === 0 && (
             <li className="flex flex-col items-center px-4 py-10 text-center">
-              <Command
-                aria-hidden
-                className="mb-2 size-5 text-muted-foreground"
-              />
               <span className="text-sm font-medium text-foreground">
                 {t("commandPalette.emptyTitle")}
               </span>
@@ -135,12 +134,6 @@ export function CommandPalette({
                   onMouseEnter={() => setActive(i)}
                   onClick={() => void run(i)}
                 >
-                  <Command
-                    aria-hidden
-                    className={`size-3.5 shrink-0 ${
-                      i === active ? "text-primary" : "text-muted-foreground"
-                    }`}
-                  />
                   <span className="min-w-0 flex-1 truncate">{cmd.label}</span>
                   {shortcut ? (
                     <kbd className="shrink-0 font-mono text-[10px] text-muted-foreground">
@@ -159,7 +152,7 @@ export function CommandPalette({
           <span className="flex items-center gap-2">
             <span>{t("commandPalette.navigate")}</span>
             <span className="flex items-center gap-1">
-              <CornerDownLeft aria-hidden className="size-3" />
+              <ArrowElbowDownLeftIcon aria-hidden className="size-3" />
               {t("commandPalette.run")}
             </span>
           </span>

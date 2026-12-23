@@ -45,9 +45,9 @@ describe("sourcePreviewStore", () => {
 
     await useSourcePreviewStore
       .getState()
-      .open("project-1", "src/app.ts", "modified");
+      .open("project-1", "/shop", "src/app.ts", "modified");
 
-    expect(api.read).toHaveBeenCalledWith("project-1", "src/app.ts");
+    expect(api.read).toHaveBeenCalledWith("/shop", "src/app.ts");
     expect(useSourcePreviewStore.getState()).toMatchObject({
       projectId: "project-1",
       path: "src/app.ts",
@@ -76,10 +76,10 @@ describe("sourcePreviewStore", () => {
 
     const firstOpen = useSourcePreviewStore
       .getState()
-      .open("project-1", "src/first.ts", "modified");
+      .open("project-1", "/shop", "src/first.ts", "modified");
     await useSourcePreviewStore
       .getState()
-      .open("project-1", "src/second.ts", "added");
+      .open("project-1", "/shop", "src/second.ts", "added");
     first.resolve(document("src/first.ts", "first\n"));
     await firstOpen;
 
@@ -102,7 +102,7 @@ describe("sourcePreviewStore", () => {
 
     const opening = useSourcePreviewStore
       .getState()
-      .open("project-1", "src/app.ts", "modified");
+      .open("project-1", "/shop", "src/app.ts", "modified");
     useSourcePreviewStore.getState().close();
     pending.resolve(document("src/app.ts", "late\n"));
     await opening;

@@ -1,5 +1,6 @@
 import type { ProfileRecord } from "@/lib/tauri/contracts";
 import i18n from "@/i18n";
+import { detectDesktopPlatform } from "@/platform/detection";
 
 export type ProfileDraft = {
   id?: string;
@@ -24,6 +25,11 @@ export type ProfileValidationResult =
   | { ok: false; errors: ProfileValidationError[] };
 
 const ENV_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+const isAbsolute = (path: string) =>
+  detectDesktopPlatform() === "windows"
+    ? /^(?:[a-z]:[\\/]|\\\\)/i.test(path)
+    : path.startsWith("/");
 
 export function parseArgsJson(argsJson: string): string[] {
   const parsed: unknown = JSON.parse(argsJson);
@@ -111,7 +117,7 @@ export function validateProfileDraft(draft: ProfileDraft): ProfileValidationResu
         field: "cwdOverride",
         message: i18n.t("settings.profiles.validation.cwdEmpty"),
       });
-    } else if (!cwd.startsWith("/")) {
+    } else if (!isAbsolute(cwd)) {
       errors.push({
         field: "cwdOverride",
         message: i18n.t("settings.profiles.validation.cwdAbsolute"),

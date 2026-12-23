@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import type { ProfileRecord } from "@/lib/tauri/contracts";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -7,18 +7,41 @@ import {
   ContextMenuRadioGroup,
   ContextMenuRadioItem,
   ContextMenuSeparator,
+  ContextMenuShortcut,
   ContextMenuSub,
   ContextMenuSubContent,
   ContextMenuSubTrigger,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import { paneProfileLabel } from "@/features/profiles/profileModel";
-import { useTranslation } from "react-i18next";
+import { useSettingsStore } from "@/features/settings/settingsStore";
+import {
+  formatChord,
+  type ShortcutCommandId,
+} from "@/features/settings/shortcutModel";
+import { pasteClipboard } from "@/features/terminal/paste";
+import {
+  getDefaultTerminalRuntimeRegistryIfInitialized,
+  type LinkTarget,
+  type TerminalLook,
+} from "@/features/terminal/runtime";
+import { resolveSplitCwd } from "@/features/terminal/splitCwd";
+import { useTerminalStore } from "@/features/terminal/terminalStore";
+import { useUiStore } from "@/features/ui/uiStore";
+import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
+import { copyText } from "@/lib/tauri/clipboard";
+import type { ProfileRecord } from "@/lib/tauri/contracts";
+import {
+  FOLDER_EDITORS,
+  listEditors,
+  openFile,
+  openSessionFolder,
+  type EditorId,
+} from "@/lib/tauri/files";
+import { openWebUrl } from "@/lib/tauri/links";
+import { detectDesktopPlatform } from "@/platform/detection";
 
-export type PaneContextMenuProps = {
-  children: ReactNode;
-  profiles: ProfileRecord[];
-  selectedProfileId: string | null;
+type Actions = {
   onSplit: (direction: "row" | "column") => void;
   onToggleFocus: () => void;
   onHide: () => void;
@@ -27,44 +50,161 @@ export type PaneContextMenuProps = {
   onClose: () => void;
 };
 
+export type PaneContextMenuProps = Actions & {
+  children: ReactNode;
+  sessionId: string;
+  profiles: ProfileRecord[];
+  selectedProfileId: string | null;
+  /** It has no neighbours, so it cannot get larger. */
+  isAlone: boolean;
+  isEnlarged: boolean;
+  /** What is chosen is about this terminal. */
+  onOpen: () => void;
+};
+
+const runtimeOf = (sessionId: string) =>
+  getDefaultTerminalRuntimeRegistryIfInitialized()?.get(sessionId);
+
 export function PaneContextMenu({
   children,
+  sessionId,
+  onOpen,
+  ...rest
+}: PaneContextMenuProps) {
+  /** As it was under the pointer; the menu itself takes the pointer away. */
+  const [look, setLook] = useState<TerminalLook | null>(null);
+  /** What opens next. While the menu is there, it keeps the keyboard. */
+  const next = useRef<(() => void) | null>(null);
+
+  return (
+    <ContextMenu
+      onOpenChange={(open) => {
+        if (!open) return;
+        next.current = null;
+        setLook(runtimeOf(sessionId)?.look() ?? null);
+        onOpen();
+      }}
+    >
+      <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
+      <ContextMenuContent
+        className="min-w-56 data-[state=closed]:animate-none"
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          if (next.current) next.current();
+          else runtimeOf(sessionId)?.focus();
+        }}
+      >
+        <Items
+          {...rest}
+          sessionId={sessionId}
+          look={look}
+          leave={(action) => () => {
+            next.current = action;
+          }}
+        />
+      </ContextMenuContent>
+    </ContextMenu>
+  );
+}
+
+function Items({
+  sessionId,
+  look,
+  leave,
   profiles,
   selectedProfileId,
+  isAlone,
+  isEnlarged,
   onSplit,
   onToggleFocus,
   onHide,
   onRename,
   onSelectProfile,
   onClose,
-}: PaneContextMenuProps) {
+}: Omit<PaneContextMenuProps, "children" | "onOpen"> & {
+  look: TerminalLook | null;
+  /** For what takes the keyboard to another place. */
+  leave: (action: () => void) => () => void;
+}) {
   const { t } = useTranslation();
-  const systemShellLabel = t("settings.profiles.systemShell");
+  const platform = detectDesktopPlatform();
+  const isMac = platform === "macos";
+  const isRunning = useTerminalStore(
+    (s) => s.sessions[sessionId]?.status === "running",
+  );
+  const isInfoShown = useUiStore((s) => s.shownInfo[sessionId] === true);
+  const hasOtherWorkspaces = useWorkspaceStore((s) => s.workspaces.length > 1);
+  const ui = useUiStore.getState();
 
   return (
-    <ContextMenu>
-      <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
-      <ContextMenuContent className="min-w-48">
-        <ContextMenuItem onSelect={() => onSplit("row")}>
-          {t("panes.menu.splitRight")}
-        </ContextMenuItem>
-        <ContextMenuItem onSelect={() => onSplit("column")}>
-          {t("panes.menu.splitDown")}
-        </ContextMenuItem>
+    <>
+      {look?.link ? <LinkItems link={look.link} /> : null}
+      <ContextMenuItem
+        disabled={!look?.selection}
+        onSelect={() => copyText(look?.selection ?? "")}
+      >
+        {t("panes.menu.copy")}
+        {look?.usesMouse && !look.selection ? (
+          <ContextMenuShortcut className="tracking-normal">
+            {t("panes.menu.selectWith", { key: isMac ? "⌥" : "Shift" })}
+          </ContextMenuShortcut>
+        ) : (
+          <ContextMenuShortcut>{isMac ? "⌘C" : "Ctrl+C"}</ContextMenuShortcut>
+        )}
+      </ContextMenuItem>
+      <ContextMenuItem
+        disabled={!isRunning}
+        onSelect={() => void pasteClipboard(sessionId)}
+      >
+        {t("panes.menu.paste")}
+        <ContextMenuShortcut>{isMac ? "⌘V" : "Ctrl+V"}</ContextMenuShortcut>
+      </ContextMenuItem>
+      <ContextMenuItem onSelect={() => runtimeOf(sessionId)?.selectAll()}>
+        {t("panes.menu.selectAll")}
+      </ContextMenuItem>
+      <ContextMenuSeparator />
+      <ContextMenuItem onSelect={leave(() => ui.openTerminalSearch(sessionId))}>
+        {t("panes.menu.find")}
+        <Shortcut id="findInTerminal" />
+      </ContextMenuItem>
+      <ContextMenuItem onSelect={() => ui.toggleInfo(sessionId)}>
+        {t(isInfoShown ? "panes.menu.hideInfo" : "panes.menu.showInfo")}
+      </ContextMenuItem>
+      <ContextMenuItem onSelect={() => ui.setSidePanel("git")}>
+        {t("panes.menu.git")}
+      </ContextMenuItem>
+      <FolderItems sessionId={sessionId} />
+      <ContextMenuSeparator />
+      <ContextMenuItem onSelect={leave(() => onSplit("row"))}>
+        {t("panes.menu.splitRight")}
+        <Shortcut id="splitHorizontal" />
+      </ContextMenuItem>
+      <ContextMenuItem onSelect={leave(() => onSplit("column"))}>
+        {t("panes.menu.splitDown")}
+        <Shortcut id="splitVertical" />
+      </ContextMenuItem>
+      {isAlone ? null : (
         <ContextMenuItem onSelect={onToggleFocus}>
-          {t("panes.menu.focus")}
+          {t(isEnlarged ? "panes.menu.restoreSize" : "panes.menu.enlarge")}
+          <Shortcut id="toggleFocus" />
         </ContextMenuItem>
-        <ContextMenuItem onSelect={onHide}>
-          {t("panes.menu.hide")}
+      )}
+      <ContextMenuItem onSelect={leave(onHide)}>
+        {t("panes.menu.hide")}
+        <Shortcut id="hidePane" />
+      </ContextMenuItem>
+      {hasOtherWorkspaces ? (
+        <ContextMenuItem onSelect={leave(() => ui.setMoving(sessionId))}>
+          {t("panes.menu.move")}
         </ContextMenuItem>
-        <ContextMenuSeparator />
-        <ContextMenuItem onSelect={onRename}>
-          {t("panes.menu.rename")}
-        </ContextMenuItem>
+      ) : null}
+      <ContextMenuSeparator />
+      <ContextMenuItem onSelect={leave(onRename)}>
+        {t("panes.menu.rename")}
+      </ContextMenuItem>
+      {profiles.length > 0 ? (
         <ContextMenuSub>
-          <ContextMenuSubTrigger>
-            {t("panes.menu.profile")}
-          </ContextMenuSubTrigger>
+          <ContextMenuSubTrigger>{t("panes.menu.profile")}</ContextMenuSubTrigger>
           <ContextMenuSubContent className="min-w-48">
             <ContextMenuRadioGroup value={selectedProfileId ?? ""}>
               <ContextMenuRadioItem
@@ -72,7 +212,11 @@ export function PaneContextMenu({
                 onSelect={() => onSelectProfile(null)}
               >
                 {t("panes.menu.globalDefault", {
-                  name: paneProfileLabel(null, profiles, systemShellLabel),
+                  name: paneProfileLabel(
+                    null,
+                    profiles,
+                    t("settings.profiles.systemShell"),
+                  ),
                 })}
               </ContextMenuRadioItem>
               {profiles.map((profile) => (
@@ -87,11 +231,92 @@ export function PaneContextMenu({
             </ContextMenuRadioGroup>
           </ContextMenuSubContent>
         </ContextMenuSub>
-        <ContextMenuSeparator />
-        <ContextMenuItem variant="destructive" onSelect={onClose}>
-          {t("panes.menu.close")}
+      ) : null}
+      <ContextMenuSeparator />
+      <ContextMenuItem variant="destructive" onSelect={leave(onClose)}>
+        {t("panes.menu.close")}
+        <Shortcut id="closePane" />
+      </ContextMenuItem>
+    </>
+  );
+}
+
+function LinkItems({ link }: { link: LinkTarget }) {
+  const { t } = useTranslation();
+  const isFile = link.kind === "file";
+  return (
+    <>
+      <ContextMenuItem
+        onSelect={() =>
+          link.kind === "file" ? openFile(link.place) : openWebUrl(link.url)
+        }
+      >
+        {t(isFile ? "panes.menu.openFile" : "panes.menu.openLink")}
+      </ContextMenuItem>
+      <ContextMenuItem
+        onSelect={() =>
+          copyText(link.kind === "file" ? link.place.path : link.url)
+        }
+      >
+        {t(isFile ? "panes.menu.copyFilePath" : "panes.menu.copyLink")}
+      </ContextMenuItem>
+      <ContextMenuSeparator />
+    </>
+  );
+}
+
+function FolderItems({ sessionId }: { sessionId: string }) {
+  const { t } = useTranslation();
+  const platform = detectDesktopPlatform();
+  const chosen = useSettingsStore((s) => s.editor);
+  const [editors, setEditors] = useState<EditorId[]>([]);
+  useEffect(() => {
+    let left = false;
+    listEditors()
+      .then((found) => {
+        if (!left) setEditors(found);
+      })
+      .catch((error) => console.warn("could not list the editors", error));
+    return () => {
+      left = true;
+    };
+  }, []);
+  // The first one is used until the user chooses, as Rust does.
+  const editor = chosen && editors.includes(chosen) ? chosen : editors[0];
+
+  return (
+    <ContextMenuSub>
+      <ContextMenuSubTrigger>{t("panes.menu.folder")}</ContextMenuSubTrigger>
+      <ContextMenuSubContent className="min-w-48">
+        <ContextMenuItem
+          onSelect={() => {
+            void resolveSplitCwd(sessionId).then((folder) => {
+              if (folder) copyText(folder);
+            });
+          }}
+        >
+          {t("panes.menu.copyPath")}
         </ContextMenuItem>
-      </ContextMenuContent>
-    </ContextMenu>
+        <ContextMenuItem onSelect={() => openSessionFolder(sessionId, false)}>
+          {t(`panes.menu.showFolder.${platform === "unknown" ? "linux" : platform}`)}
+        </ContextMenuItem>
+        {editor && FOLDER_EDITORS.includes(editor) ? (
+          <ContextMenuItem onSelect={() => openSessionFolder(sessionId, true)}>
+            {t("panes.menu.openInEditor")}
+          </ContextMenuItem>
+        ) : null}
+      </ContextMenuSubContent>
+    </ContextMenuSub>
+  );
+}
+
+/** The keys that the user has chosen for it, if any. */
+function Shortcut({ id }: { id: ShortcutCommandId }) {
+  const chord = useSettingsStore((s) => s.shortcuts[id]);
+  if (!chord?.key) return null;
+  return (
+    <ContextMenuShortcut>
+      {formatChord(chord, detectDesktopPlatform())}
+    </ContextMenuShortcut>
   );
 }

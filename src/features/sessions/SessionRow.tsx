@@ -1,9 +1,9 @@
 import {
-  AlarmClock,
-  BellRing,
-  Eye,
-  EyeOff,
-} from "lucide-react";
+  AlarmIcon,
+  BellRingingIcon,
+  EyeIcon,
+  EyeSlashIcon,
+} from "@/components/icons";
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -32,11 +32,11 @@ import { hideSession, requestCloseSession, showSession } from "./sessionActions"
 import { useSessionMemory } from "./sessionMemory";
 import { sessionTitle } from "./sessionTitle";
 import { Since } from "./Since";
-import { STATE_ICONS } from "./stateIcons";
+import { StateMark } from "./StateMark";
 import { useSessionDrag } from "./useSessionDrag";
 
 const SIDE_BUTTON =
-  "my-0.5 inline-flex size-6 shrink-0 items-center justify-center rounded-md outline-none transition-colors duration-150 hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset";
+  "my-1.5 inline-flex size-6 shrink-0 items-center justify-center rounded-md outline-none transition duration-150 hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset";
 
 /** A row that goes to another group must not take the keyboard with it. */
 function focusNeighbour(button: HTMLElement): void {
@@ -98,7 +98,6 @@ export const SessionRow = memo(function SessionRow({
       ? workState(session, waiting ?? snooze?.reason, program)
       : rowState(session, waiting, program);
   const stateLabel = t(`sessions.states.${state}`);
-  const { Icon, className: iconClass } = STATE_ICONS[state];
   const isNews = Boolean(waiting || snooze);
   const message =
     state === "blocked" || view === "waiting" ? program?.message : null;
@@ -144,10 +143,9 @@ export const SessionRow = memo(function SessionRow({
             onPointerDown={startDrag}
             onClick={() => run(showSession(id))}
           >
-            <Icon
-              aria-hidden
-              className={cn("mt-px size-3.5 shrink-0", iconClass)}
-            />
+            <span className="flex h-lh shrink-0 items-center">
+              <StateMark state={state} />
+            </span>
             <span className="min-w-0 flex-1">
               <span className="block truncate" translate="no">
                 {name}
@@ -209,9 +207,9 @@ export const SessionRow = memo(function SessionRow({
               }}
             >
               {snooze ? (
-                <BellRing aria-hidden className="size-3.5" />
+                <BellRingingIcon aria-hidden className="size-3.5" />
               ) : (
-                <AlarmClock aria-hidden className="size-3.5" />
+                <AlarmIcon aria-hidden className="size-3.5" />
               )}
             </button>
           ) : null}
@@ -224,14 +222,17 @@ export const SessionRow = memo(function SessionRow({
             className={cn(
               SIDE_BUTTON,
               "mx-0.5",
-              eyeOpen ? "text-foreground/80" : "text-muted-foreground/70",
+              // Which of them are hidden shows at a glance, and only that.
+              eyeOpen
+                ? "text-foreground/80 opacity-0 group-hover/session:opacity-100 focus-visible:opacity-100"
+                : "text-muted-foreground/70",
             )}
             onClick={toggle}
           >
             {eyeOpen ? (
-              <Eye aria-hidden className="size-3.5" />
+              <EyeIcon aria-hidden className="size-3.5" />
             ) : (
-              <EyeOff aria-hidden className="size-3.5" />
+              <EyeSlashIcon aria-hidden className="size-3.5" />
             )}
           </button>
         </div>

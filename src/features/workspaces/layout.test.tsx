@@ -12,6 +12,7 @@ import { createTerminalLeaf } from "@/features/panes/model";
 import { SnippetsPanel } from "@/features/snippets/SnippetsPanel";
 import { useSnippetStore } from "@/features/snippets/snippetStore";
 import * as runtime from "@/features/terminal/runtime";
+import { useUiStore } from "@/features/ui/uiStore";
 import type { WorkspaceRecord } from "@/lib/tauri/contracts";
 import { useCloseRequestStore } from "@/stores/closeRequestStore";
 import { activatePane, changeLayout, currentPane } from "./layout";
@@ -77,6 +78,28 @@ it("closes the pane the user went to, while that waits to be saved", async () =>
   await act(() => going);
   expect(savedPanes()).toEqual(["b"]);
   expect(selected()?.activePaneId).toBe("b");
+});
+
+it("closes the pane that was just picked from a list, not the one before", () => {
+  const { result } = renderHook(() =>
+    useCommandActions({
+      setPaletteOpen: () => {},
+      openTerminalsSearch: () => {},
+    }),
+  );
+  useUiStore.setState({ previewed: "c" });
+  act(() => result.current.closePane());
+  useUiStore.setState({ previewed: null });
+  expect(useCloseRequestStore.getState().request).toMatchObject({
+    sessionId: "c",
+  });
+});
+
+it("shows the pane that is clicked, not the one that was picked before", async () => {
+  useUiStore.setState({ previewed: "c" });
+  const going = activatePane("w1", "b");
+  expect(useUiStore.getState().previewed).toBeNull();
+  await act(() => going);
 });
 
 it("puts a snippet into the pane the user went to", async () => {

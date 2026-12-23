@@ -574,7 +574,6 @@ describe("TerminalHost lifecycle", () => {
       <TerminalPane
         sessionId="t1"
         projectId="p1"
-        title="shell"
         registry={registry}
         ptyApi={pty.api}
         cols={80}

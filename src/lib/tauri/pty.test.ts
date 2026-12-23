@@ -20,8 +20,8 @@ vi.mock("@tauri-apps/api/core", () => {
 describe("parsePtyEvent", () => {
   it("parses started/output/foreground-process/exited/error tagged events", () => {
     expect(
-      parsePtyEvent({ event: "started", data: { sessionId: "s1" } }),
-    ).toEqual({ event: "started", data: { sessionId: "s1" } });
+      parsePtyEvent({ event: "started", data: { sessionId: "s1", cwd: "/w" } }),
+    ).toEqual({ event: "started", data: { sessionId: "s1", cwd: "/w" } });
 
     expect(
       parsePtyEvent({

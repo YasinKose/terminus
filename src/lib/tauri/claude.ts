@@ -13,6 +13,8 @@ export type ClaudeSession = {
   running: boolean;
   /** It can be ended where it is open now, to go on with it here. */
   movable: boolean;
+  /** On Windows: only the user can end it where it is open now. */
+  closeThere: boolean;
 };
 
 /** The session that a running Claude has open, and what it says it does. */
@@ -34,13 +36,20 @@ export type ClaudeSessions = {
  * `running`: open in some terminal; `busy`: the shell is not at its prompt;
  * `unfinished`: the user has typed something there; `missing`: Claude no longer
  * has it. Nothing was typed in these cases.
+ *
+ * On Windows the shell begins anew with the session. `used`: the user has typed
+ * something there, which it would forget; `wrongShell`: not known how this shell
+ * does it; `noClaude`: there is no `claude` program.
  */
 export type ClaudeResume =
   | "started"
   | "running"
   | "busy"
   | "unfinished"
-  | "missing";
+  | "missing"
+  | "used"
+  | "wrongShell"
+  | "noClaude";
 
 /** Why a session or terminal fits the request, in Claude's words. */
 export type ClaudeMatch = { id: string; why: string | null };
@@ -110,13 +119,30 @@ export type ClaudeMentions = {
   last: ClaudeQuote | null;
 };
 
+/** What the work in a session is, from its record on this computer. */
+export type ClaudeRecap = {
+  /**
+   * Claude Code writes one when the user has been away for a while: what the
+   * work is for, how far it is and what comes next.
+   */
+  summary: ClaudeQuote | null;
+  /** What the user wrote last. */
+  asked: ClaudeQuote | null;
+  /** What Claude wrote last. */
+  told: ClaudeQuote | null;
+};
+
 export type ClaudeApi = {
   listSessions: (projectId: string) => Promise<ClaudeSessions>;
-  /** `unasked`: the user did not press anything for it right now. */
+  /**
+   * `unasked`: the user did not press anything for it right now. `startOver`:
+   * they were told that the shell begins anew.
+   */
   resume: (
     sessionId: string,
     claudeId: string,
     unasked: boolean,
+    startOver: boolean,
   ) => Promise<ClaudeResume>;
   sessionOf: (sessionId: string) => Promise<ClaudeNow | null>;
   /** Ends it where it is open now; false when it goes on there. */
@@ -160,13 +186,20 @@ export type ClaudeApi = {
     ids: string[],
     key: string,
   ) => Promise<Record<string, ClaudeMentions>>;
+  /** Of the session `id` in a terminal. Null when there is no record of it. */
+  recap: (sessionId: string, id: string) => Promise<ClaudeRecap | null>;
 };
 
 export const tauriClaudeApi: ClaudeApi = {
   listSessions: (projectId) =>
     invoke<ClaudeSessions>("claude_list_sessions", { projectId }),
-  resume: (sessionId, claudeId, unasked) =>
-    invoke<ClaudeResume>("claude_resume", { sessionId, claudeId, unasked }),
+  resume: (sessionId, claudeId, unasked, startOver) =>
+    invoke<ClaudeResume>("claude_resume", {
+      sessionId,
+      claudeId,
+      unasked,
+      startOver,
+    }),
   sessionOf: (sessionId) =>
     invoke<ClaudeNow | null>("claude_session_of", { sessionId }),
   endSession: (claudeId) =>
@@ -199,4 +232,6 @@ export const tauriClaudeApi: ClaudeApi = {
       ids,
       key,
     }),
+  recap: (sessionId, id) =>
+    invoke<ClaudeRecap | null>("claude_recap", { sessionId, id }),
 };

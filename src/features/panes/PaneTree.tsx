@@ -1,26 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  EyeOff,
-  GripVertical,
-  Maximize2,
-  Minimize2,
-  Pencil,
-  SquareSplitHorizontal,
-  SquareSplitVertical,
-  X,
-} from "lucide-react";
+  ArrowsInSimpleIcon,
+  ArrowsOutSimpleIcon,
+  DotsSixVerticalIcon,
+  EyeSlashIcon,
+  SquareSplitHorizontalIcon,
+  SquareSplitVerticalIcon,
+  XIcon,
+} from "@/components/icons";
 import { RenameDialog } from "@/components/RenameDialog";
 import { TerminalPane } from "@/features/terminal/TerminalPane";
 import { resolveSplitCwd } from "@/features/terminal/splitCwd";
 import { TerminalStatus } from "@/features/terminal/TerminalStatus";
-import {
-  markPaneSeen,
-  useAttentionStore,
-} from "@/features/notifications/attention";
+import { markPaneSeen } from "@/features/notifications/attention";
 import { useTerminalStore } from "@/features/terminal/terminalStore";
+import { useOverlays } from "@/components/ui/overlay-mark";
 import { useUiStore } from "@/features/ui/uiStore";
 import { useProfileStore } from "@/features/profiles/profileStore";
-import { paneProfileLabel } from "@/features/profiles/profileModel";
 import type { ProfileRecord } from "@/lib/tauri/contracts";
 import { useCloseRequestStore } from "@/stores/closeRequestStore";
 import { DropZoneOverlay } from "./DropZoneOverlay";
@@ -45,6 +41,7 @@ import { hideSession } from "@/features/sessions/sessionActions";
 import { reportError } from "@/lib/errors";
 import { cn } from "@/lib/utils/cn";
 import { sessionTitle } from "@/features/sessions/sessionTitle";
+import { TerminalInfo } from "@/features/sessions/TerminalInfo";
 import { useTranslation } from "react-i18next";
 
 export type PaneTreeProps = {
@@ -99,18 +96,13 @@ function TerminalLeafView({
   const setOver = usePaneDragStore((s) => s.setOver);
   const endDrag = usePaneDragStore((s) => s.endDrag);
   const session = useTerminalStore((s) => s.sessions[leaf.id]);
-  const attention = useAttentionStore((s) => s.waiting[leaf.id] ?? null);
   const finderOpen = useUiStore((s) => s.finderOpen);
+  const isNavigating = useOverlays((s) => s.isNavigating);
   const previewed = useUiStore((s) => s.previewed === leaf.id);
   const focused = activePaneId === leaf.id;
   const isFocused = focusedLeafId === leaf.id;
   const memory = useSessionMemory((s) => s.entries[leaf.id]);
   const displayTitle = sessionTitle(leaf, session, memory);
-  const profileLabel = paneProfileLabel(
-    leaf.profileId,
-    profiles,
-    t("settings.profiles.systemShell"),
-  );
 
   const isDragging = drag.status === "dragging";
   const isSource =
@@ -177,6 +169,11 @@ function TerminalLeafView({
     endDrag();
   };
 
+  const activate = () => {
+    markPaneSeen(leaf.id);
+    onActivate?.(leaf.id);
+  };
+
   const openRenameDialog = () => setRenameOpen(true);
 
   const hide = () => {
@@ -199,8 +196,13 @@ function TerminalLeafView({
   return (
     <>
       <PaneContextMenu
+        sessionId={leaf.id}
         profiles={profiles}
         selectedProfileId={leaf.profileId}
+        isAlone={singleLeaf}
+        isEnlarged={isFocused}
+        // The terminal keeps the click for the menu.
+        onOpen={activate}
         onSplit={(direction) => onSplit(leaf.id, direction)}
         onToggleFocus={onToggleFocus}
         onHide={hide}
@@ -215,10 +217,7 @@ function TerminalLeafView({
           data-active-pane={focused ? "true" : "false"}
           data-previewed={previewed || undefined}
           className="terminus-pane group/pane relative h-full min-h-0 w-full min-w-0"
-          onMouseDown={() => {
-            markPaneSeen(leaf.id);
-            onActivate?.(leaf.id);
-          }}
+          onMouseDown={activate}
           onFocus={(event) => {
             // The keyboard gets here too, and shortcuts act on this pane then.
             if (!focused && event.target.closest(".xterm")) {
@@ -233,8 +232,8 @@ function TerminalLeafView({
             <div
               className={
                 focused
-                  ? "@container/header flex h-8 shrink-0 items-center gap-1 border-b border-border/90 bg-surface-raised px-1.5"
-                  : "@container/header flex h-8 shrink-0 items-center gap-1 border-b border-border/70 bg-chrome/75 px-1.5"
+                  ? "flex h-8 shrink-0 items-center gap-1 border-b border-border/90 bg-surface-raised px-1.5"
+                  : "flex h-8 shrink-0 items-center gap-1 border-b border-border/70 bg-chrome/75 px-1.5"
               }
             >
               <button
@@ -244,7 +243,7 @@ function TerminalLeafView({
                 onPointerDown={onPointerDownHandle}
                 aria-label={t("panes.drag")}
               >
-                <GripVertical aria-hidden className="size-3.5" />
+                <DotsSixVerticalIcon aria-hidden className="size-3.5" />
               </button>
               <button
                 type="button"
@@ -257,25 +256,11 @@ function TerminalLeafView({
                 }}
               >
                 <TerminalStatus
-                  status={session?.status ?? "starting"}
-                  activity={session?.activity ?? "quiet"}
-                  unread={session?.unread ?? false}
-                  attention={attention}
+                  sessionId={leaf.id}
                   title={displayTitle}
                   className="min-w-0 flex-1"
                 />
-                <Pencil
-                  aria-hidden
-                  className="size-3 shrink-0 text-muted-foreground opacity-0 transition-opacity duration-150 group-hover/title:opacity-80 group-focus-visible/title:opacity-80"
-                />
               </button>
-              <span
-                data-testid={`pane-profile-${leaf.id}`}
-                className="hidden max-w-28 shrink-0 truncate rounded-md @xs/header:inline bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground"
-                title={t("panes.profile", { name: profileLabel })}
-              >
-                {profileLabel}
-              </span>
               {/* In a narrow pane the name needs the room more. */}
               <div
                 className={cn(
@@ -294,7 +279,7 @@ function TerminalLeafView({
                     onSplit(leaf.id, "row");
                   }}
                 >
-                  <SquareSplitHorizontal aria-hidden className="size-3.5" />
+                  <SquareSplitHorizontalIcon aria-hidden className="size-3.5" />
                 </button>
                 <button
                   type="button"
@@ -306,7 +291,7 @@ function TerminalLeafView({
                     onSplit(leaf.id, "column");
                   }}
                 >
-                  <SquareSplitVertical aria-hidden className="size-3.5" />
+                  <SquareSplitVerticalIcon aria-hidden className="size-3.5" />
                 </button>
                 {!singleLeaf ? (
                   <button
@@ -325,9 +310,9 @@ function TerminalLeafView({
                     }}
                   >
                     {isFocused ? (
-                      <Minimize2 aria-hidden className="size-3.5" />
+                      <ArrowsInSimpleIcon aria-hidden className="size-3.5" />
                     ) : (
-                      <Maximize2 aria-hidden className="size-3.5" />
+                      <ArrowsOutSimpleIcon aria-hidden className="size-3.5" />
                     )}
                   </button>
                 ) : null}
@@ -341,9 +326,10 @@ function TerminalLeafView({
                     hide();
                   }}
                 >
-                  <EyeOff aria-hidden className="size-3.5" />
+                  <EyeSlashIcon aria-hidden className="size-3.5" />
                 </button>
               </div>
+              <TerminalInfo sessionId={leaf.id} title={displayTitle} />
               <button
                 type="button"
                 data-testid={`close-pane-${leaf.id}`}
@@ -354,7 +340,7 @@ function TerminalLeafView({
                   requestClose();
                 }}
               >
-                <X aria-hidden className="size-3.5" />
+                <XIcon aria-hidden className="size-3.5" />
               </button>
             </div>
             <div className="min-h-0 flex-1">
@@ -364,10 +350,8 @@ function TerminalLeafView({
                 profileId={leaf.profileId}
                 initialCwd={leaf.initialCwd || null}
                 tmuxSession={leaf.tmuxSession}
-                title={displayTitle}
                 // The user writes in the field that finds terminals.
-                focused={focused && !finderOpen}
-                showChrome={false}
+                focused={focused && !finderOpen && !isNavigating}
               />
             </div>
           </div>

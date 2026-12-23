@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { useOverlays } from "@/components/ui/overlay-mark";
 import { reportError } from "@/lib/errors";
+import { noteUse } from "@/features/navigation/recentTerminals";
 import { useSettingsStore } from "@/features/settings/settingsStore";
 import { useSourcePreviewStore } from "@/features/source-preview/sourcePreviewStore";
 import { useUiStore } from "@/features/ui/uiStore";
@@ -13,7 +14,7 @@ import {
   SEEN_AFTER_MS,
   useAttentionStore,
 } from "./attention";
-import { openTerminal } from "./openTerminal";
+import { goToTerminal } from "./goToTerminal";
 
 /** Follows the window focus, notification clicks and which pane is seen. */
 export function NotificationHost() {
@@ -22,6 +23,7 @@ export function NotificationHost() {
   useSettingsStore((s) => s.settingsOpen);
   useSourcePreviewStore((s) => s.active);
   useOverlays((s) => s.open);
+  useOverlays((s) => s.isNavigating);
   useWorkspaceStore((s) => s.activeWorkspaceId);
   useWorkspaceStore((s) => s.workspaces);
   useUiStore((s) => s.focusedPanes);
@@ -38,7 +40,11 @@ export function NotificationHost() {
   useEffect(() => {
     if (watched === null) return;
     const from = Date.now();
-    return () => noteVisit(watched, from);
+    const timer = setTimeout(() => noteUse(watched), SEEN_AFTER_MS);
+    return () => {
+      clearTimeout(timer);
+      noteVisit(watched, from);
+    };
   }, [watched]);
 
   useEffect(() => {
@@ -66,10 +72,9 @@ export function NotificationHost() {
         keep(
           await win.listen<string>("notification-opened", ({ payload }) => {
             // What is being looked for no longer counts, nor what it shows.
-            useUiStore.setState({ finderOpen: false, previewed: null });
-            openTerminal(payload).catch((error) =>
-              reportError(t("errors.openTerminal"), error),
-            );
+            useUiStore.setState({ finderOpen: false });
+            useOverlays.setState({ isNavigating: false });
+            goToTerminal(payload);
           }),
         );
         const windowActive = await win.isFocused();

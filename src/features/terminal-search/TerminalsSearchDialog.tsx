@@ -1,4 +1,8 @@
-import { CornerDownLeft, Loader2, Search, SquareTerminal } from "lucide-react";
+import {
+  ArrowElbowDownLeftIcon,
+  MagnifyingGlassIcon,
+} from "@/components/icons";
+import { Spinner } from "@/components/Spinner";
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
@@ -103,12 +107,9 @@ function SearchPanel({
     <>
       <div className="flex h-13 items-center gap-2 border-b border-border/90 px-3 transition-[background-color,border-color] duration-150 focus-within:border-ring/55 focus-within:bg-surface/35">
         {result.searching ? (
-          <Loader2
-            aria-hidden
-            className="size-4 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none"
-          />
+          <Spinner />
         ) : (
-          <Search
+          <MagnifyingGlassIcon
             aria-hidden
             className="size-4 shrink-0 text-muted-foreground"
           />
@@ -169,10 +170,6 @@ function SearchPanel({
               className="mb-2 last:mb-0"
             >
               <div className="flex items-baseline gap-2 px-2.5 py-1 text-[11px] text-muted-foreground">
-                <SquareTerminal
-                  aria-hidden
-                  className="size-3 shrink-0 self-center"
-                />
                 <span className="min-w-0 truncate font-medium text-foreground">
                   {terminal.title}
                 </span>
@@ -223,7 +220,7 @@ function SearchPanel({
         <span className="flex items-center gap-2">
           <span>{t("commandPalette.navigate")}</span>
           <span className="flex items-center gap-1">
-            <CornerDownLeft aria-hidden className="size-3" />
+            <ArrowElbowDownLeftIcon aria-hidden className="size-3" />
             {t("terminalSearch.open")}
           </span>
         </span>

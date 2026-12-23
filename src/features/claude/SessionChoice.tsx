@@ -1,5 +1,5 @@
-import { LoaderCircle } from "lucide-react";
-import { useMemo, useState } from "react";
+import { Spinner } from "@/components/Spinner";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -12,6 +12,7 @@ import {
   closeClaudeImport,
   importClaudeSessions,
   preselected,
+  refreshClaudeImport,
   useClaudeImport,
 } from "./claudeImport";
 import { SessionSearchField } from "./SessionSearchField";
@@ -39,9 +40,22 @@ export function SessionChoice({
   const searching = search.text.trim() !== "";
   const asking = search.answer.state === "asking";
   // Whoever looks for one session does not expect to get the recent ones too.
-  const isChosen = (id: string) =>
-    picked.get(id) ?? (!searching && recent.includes(id));
-  const toBring = sessions.filter(({ id }) => isChosen(id));
+  const isChosen = (session: ClaudeSession) =>
+    selectable(session) &&
+    (picked.get(session.id) ?? (!searching && recent.includes(session.id)));
+  const toBring = sessions.filter(isChosen);
+
+  const waitsForUser = sessions.some(({ closeThere }) => closeThere);
+  useEffect(() => {
+    if (!waitsForUser) return;
+    const refresh = () => {
+      refreshClaudeImport().catch((error) =>
+        console.warn("could not look for Claude sessions again", error),
+      );
+    };
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, [waitsForUser]);
 
   if (sessions.length === 0) {
     return (
@@ -106,10 +120,7 @@ export function SessionChoice({
           </Button>
           <Button type="button" disabled={saving} onClick={() => void bringIn(confirming)}>
             {saving ? (
-              <LoaderCircle
-                aria-hidden
-                className="animate-spin motion-reduce:animate-none"
-              />
+              <Spinner />
             ) : null}
             {t("claude.import.move.confirm")}
           </Button>
@@ -119,7 +130,7 @@ export function SessionChoice({
   }
 
   const visible = search.shown.map(({ session }) => session).filter(selectable);
-  const all = visible.length > 0 && visible.every(({ id }) => isChosen(id));
+  const all = visible.length > 0 && visible.every(isChosen);
   const toggle = (ids: string[], on: boolean) => {
     setPicked(new Map([...picked, ...ids.map((id) => [id, on] as const)]));
     if (searching) setRecent([]);
@@ -175,7 +186,7 @@ export function SessionChoice({
                   session={session}
                   why={why}
                   root={root}
-                  chosen={isChosen(session.id)}
+                  chosen={isChosen(session)}
                   onChange={(on) => toggle([session.id], on)}
                 />
               ))}
@@ -186,7 +197,7 @@ export function SessionChoice({
                 className="absolute inset-0 grid place-items-center"
               >
                 <p className="flex items-center gap-2 rounded-lg border border-border bg-popover px-4 py-2.5 text-sm font-medium shadow-lg">
-                  <LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" />
+                  <Spinner />
                   {t("claude.search.asking", { count: sessions.length })}
                 </p>
               </div>
@@ -233,10 +244,13 @@ function SessionRow({
       }),
     [i18n.language],
   );
-  const { title, cwd, branch, updatedAt, running, movable } = session;
-  const when = !running
-    ? date.format(updatedAt)
-    : t(movable ? "claude.import.running" : "claude.import.unmovable");
+  const { title, cwd, branch, updatedAt, running, movable, closeThere } =
+    session;
+  let when = date.format(updatedAt);
+  if (closeThere) when = t("claude.import.closeThere");
+  else if (running) {
+    when = t(movable ? "claude.import.running" : "claude.import.unmovable");
+  }
 
   return (
     <li className="[contain-intrinsic-size:auto_2.75rem] [content-visibility:auto]">

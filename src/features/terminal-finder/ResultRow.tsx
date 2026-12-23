@@ -1,11 +1,9 @@
 import type { MouseEvent, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { useAttentionStore } from "@/features/notifications/attention";
 import type { KnownTerminal } from "@/features/sessions/everyTerminal";
-import { workState } from "@/features/sessions/rowState";
 import { Since } from "@/features/sessions/Since";
-import { STATE_ICONS } from "@/features/sessions/stateIcons";
-import { useTerminalStore } from "@/features/terminal/terminalStore";
+import { StateMark } from "@/features/sessions/StateMark";
+import { useWorkState } from "@/features/sessions/useWorkState";
 import type { ClaudeQuote } from "@/lib/tauri/claude";
 import { cn } from "@/lib/utils/cn";
 import type { Evidence } from "./work";
@@ -37,14 +35,7 @@ export function ResultRow({
 }) {
   const { t } = useTranslation();
   const { sessionId, title, place } = terminal;
-  const session = useTerminalStore((s) => s.sessions[sessionId]);
-  const waiting = useAttentionStore((s) => s.waiting[sessionId]);
-  const program = useAttentionStore((s) => s.programs[sessionId]);
-  const waitsSince = useAttentionStore((s) => s.since[sessionId]);
-  const state = workState(session, waiting, program);
-  const { Icon, className } = STATE_ICONS[state];
-  const since = waitsSince ?? program?.since;
-  const question = state === "blocked" ? program?.message : null;
+  const { state, since, question } = useWorkState(sessionId);
 
   return (
     <div
@@ -58,7 +49,9 @@ export function ResultRow({
       onMouseMove={onPoint}
       onClick={onChoose}
     >
-      <Icon aria-hidden className={cn("mt-px size-3.5 shrink-0", className)} />
+      <span className="flex h-lh shrink-0 items-center">
+        <StateMark state={state} />
+      </span>
       <span className="min-w-0 flex-1">
         <span className="flex items-baseline gap-2">
           <span className="min-w-0 truncate font-medium text-foreground">

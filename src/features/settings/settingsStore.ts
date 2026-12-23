@@ -4,17 +4,14 @@ import {
   type SettingsApi,
 } from "@/lib/tauri/settings";
 import {
-  DEFAULT_NAVIGATOR_MODIFIERS,
   defaultShortcutsForPlatform,
   findConflicts,
-  isValidModifierChord,
+  isSwitchChord,
   isUnmodifiedTerminalKeystroke,
-  parseModifierChord,
   parseShortcutMap,
   resetShortcuts,
   SHORTCUTS_VERSION,
   upgradeLegacyMacShortcuts,
-  type ModifierChord,
   type ShortcutChord,
   type ShortcutCommandId,
   type ShortcutMap,
@@ -34,7 +31,6 @@ import {
 } from "@/i18n";
 
 const SHORTCUTS_KEY = "shortcuts";
-const NAVIGATOR_MODIFIERS_KEY = "shortcuts.navigatorModifiers";
 const CONFIRM_TERMINAL_CLOSE_KEY = "confirmClose.terminal";
 const CONFIRM_WORKSPACE_CLOSE_KEY = "confirmClose.workspace";
 const LANGUAGE_KEY = "ui.language";
@@ -52,7 +48,6 @@ export type NotificationMode = (typeof NOTIFICATION_MODES)[number];
 
 export interface SettingsStoreState {
   shortcuts: ShortcutMap;
-  navigatorModifiers: ModifierChord;
   shortcutRecording: boolean;
   settingsOpen: boolean;
   settingsTab:
@@ -98,9 +93,6 @@ export interface SettingsStoreState {
     id: ShortcutCommandId,
     chord: ShortcutChord,
   ) => Promise<{ ok: true } | { ok: false; reason: string }>;
-  setNavigatorModifiers: (
-    chord: ModifierChord,
-  ) => Promise<{ ok: true } | { ok: false; reason: string }>;
   resetAllShortcuts: () => Promise<void>;
 }
 
@@ -108,7 +100,6 @@ let api: SettingsApi = tauriSettingsApi;
 
 export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
   shortcuts: defaultShortcutsForPlatform(detectDesktopPlatform()),
-  navigatorModifiers: { ...DEFAULT_NAVIGATOR_MODIFIERS },
   shortcutRecording: false,
   settingsOpen: false,
   settingsTab: "shortcuts",
@@ -139,9 +130,6 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
       saved && platform === "macos"
         ? upgradeLegacyMacShortcuts(settings[SHORTCUTS_KEY], saved)
         : saved;
-    const navigatorModifiers = parseModifierChord(
-      settings[NAVIGATOR_MODIFIERS_KEY],
-    );
     const confirmTerminalClose = settings[CONFIRM_TERMINAL_CLOSE_KEY];
     const confirmWorkspaceClose = settings[CONFIRM_WORKSPACE_CLOSE_KEY];
     const savedLanguage = settings[LANGUAGE_KEY];
@@ -152,8 +140,6 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
     void changeLanguage(language);
     set({
       ...(parsed ? { shortcuts: parsed } : {}),
-      navigatorModifiers:
-        navigatorModifiers ?? { ...DEFAULT_NAVIGATOR_MODIFIERS },
       confirmTerminalClose:
         typeof confirmTerminalClose === "boolean"
           ? confirmTerminalClose
@@ -231,6 +217,12 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
         reason: i18n.t("settings.shortcuts.messages.unmodified"),
       };
     }
+    if (id === "switchTerminal" && !isSwitchChord(chord)) {
+      return {
+        ok: false,
+        reason: i18n.t("settings.shortcuts.messages.switchKeys"),
+      };
+    }
     const next: ShortcutMap = { ...get().shortcuts, [id]: chord };
     const conflicts = findConflicts(next);
     if (conflicts.length > 0) {
@@ -244,28 +236,12 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
     return { ok: true };
   },
 
-  setNavigatorModifiers: async (chord) => {
-    if (!isValidModifierChord(chord)) {
-      return {
-        ok: false,
-        reason: i18n.t("settings.shortcuts.messages.twoModifiers"),
-      };
-    }
-    await api.saveSetting(NAVIGATOR_MODIFIERS_KEY, chord);
-    set({ navigatorModifiers: chord });
-    return { ok: true };
-  },
-
   resetAllShortcuts: async () => {
     const next =
       detectDesktopPlatform() === "macos"
         ? resetShortcuts()
         : defaultShortcutsForPlatform(detectDesktopPlatform());
-    const navigatorModifiers = { ...DEFAULT_NAVIGATOR_MODIFIERS };
-    await Promise.all([
-      api.saveSetting(SHORTCUTS_KEY, { ...next, version: SHORTCUTS_VERSION }),
-      api.saveSetting(NAVIGATOR_MODIFIERS_KEY, navigatorModifiers),
-    ]);
-    set({ shortcuts: next, navigatorModifiers });
+    await api.saveSetting(SHORTCUTS_KEY, { ...next, version: SHORTCUTS_VERSION });
+    set({ shortcuts: next });
   },
 }));

@@ -9,11 +9,19 @@ pub struct TypedInput {
     pub(super) count: u64,
     /// Something was typed after the last Enter or Ctrl-C.
     pub(super) unfinished: bool,
+    /// Mouse buttons that were pressed in a program that uses them.
+    pub(super) clicks: u64,
 }
 
 impl TypedInput {
+    /// How often the user has done something here. It only grows.
+    pub fn acts(&self) -> u64 {
+        self.count + self.clicks
+    }
+
     pub(super) fn note(&mut self, data: &str) {
         if is_terminal_reply(data) {
+            self.clicks += u64::from(is_click(data));
             return;
         }
         self.count += 1;
@@ -42,6 +50,23 @@ fn is_terminal_reply(data: &str) -> bool {
     let is_number = |c: char| c.is_ascii_digit() || matches!(c, ';' | '?' | '>' | '$');
     let end = report.trim_start_matches(is_number);
     matches!(end, "R" | "c" | "n" | "y")
+}
+
+/// A button that goes down, not one that is let go, a move or the wheel.
+fn is_click(data: &str) -> bool {
+    const MOVES: u8 = 32;
+    const WHEEL: u8 = 64;
+    if let Some(report) = data.strip_prefix("\x1b[<") {
+        let button = report.split(';').next().and_then(|code| code.parse().ok());
+        let is_other = button.is_some_and(|button: u8| button & (MOVES | WHEEL) != 0);
+        return report.ends_with('M') && !is_other;
+    }
+    let Some(report) = data.strip_prefix("\x1b[M") else {
+        return false;
+    };
+    // The old form adds 32 to every number; a button that is let go is a 3.
+    let button = report.bytes().next().map(|code| code.wrapping_sub(32));
+    button.is_some_and(|button| button & (MOVES | WHEEL) == 0 && button & 3 != 3)
 }
 
 /// Shells whose command line looks as `edits_a_line` expects and that all
@@ -96,6 +121,39 @@ mod tests {
             "\x1b[M",
         ] {
             assert!(!is_terminal_reply(input), "{input:?}");
+        }
+    }
+
+    #[test]
+    fn counts_what_the_user_does() {
+        let acts = |data: &str| {
+            let mut input = TypedInput::default();
+            input.note(data);
+            input.acts()
+        };
+        for act in [
+            "l",
+            "\r",
+            "\x1b[A",
+            "\x1b[<0;10;5M",
+            "\x1b[<2;1;1M",
+            "\x1b[M !!",
+        ] {
+            assert_eq!(acts(act), 1, "{act:?}");
+        }
+        for nothing in [
+            "\x1b[I",
+            "\x1b[12;40R",
+            // Let go, moved, and the wheel.
+            "\x1b[<0;10;5m",
+            "\x1b[<35;10;5M",
+            "\x1b[<32;10;5M",
+            "\x1b[<64;10;5M",
+            "\x1b[M#!!",
+            "\x1b[MC!!",
+            "\x1b[M`!!",
+        ] {
+            assert_eq!(acts(nothing), 0, "{nothing:?}");
         }
     }
 

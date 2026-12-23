@@ -35,6 +35,8 @@ const CLOSE_WAIT: Duration = Duration::from_millis(500);
 const FORCE_CLOSE_WAIT: Duration = Duration::from_millis(500);
 const THREAD_JOIN_WAIT: Duration = Duration::from_millis(250);
 const PROCESS_POLL_INTERVAL: Duration = Duration::from_millis(250);
+/// For a program that does not read what it gets.
+const WRITE_PATIENCE: Duration = Duration::from_secs(2);
 const PROMPT_POLL_INTERVAL: Duration = Duration::from_millis(20);
 /// A prompt is complete once nothing was written for this long.
 const PROMPT_SETTLE: Duration = Duration::from_millis(100);
@@ -104,13 +106,27 @@ struct Looked {
     due: Option<Instant>,
 }
 
+/// For the thread that writes.
+struct Typing {
+    data: Vec<u8>,
+    condition: Option<Condition>,
+}
+
+struct Condition {
+    still: Box<dyn FnOnce() -> bool + Send>,
+    /// By whoever comes first: the thread that writes, or the one that waits
+    /// and gives up.
+    is_settled: Arc<AtomicBool>,
+    written: Sender<bool>,
+}
+
 pub struct PtySession {
     pub session_id: String,
     pub cwd: PathBuf,
     /// Where the shell itself has said that it is.
     told_dir: Mutex<Option<PathBuf>>,
     master: Mutex<Option<Box<dyn MasterPty + Send>>>,
-    writer: Mutex<Option<Sender<Vec<u8>>>>,
+    writer: Mutex<Option<Sender<Typing>>>,
     write_failed: AtomicBool,
     input: Mutex<TypedInput>,
     /// How the user wants the shell to be.
@@ -152,7 +168,7 @@ impl PtySession {
     ) -> Arc<Self> {
         let child_process_id = child.process_id();
         let child_killer = child.clone_killer();
-        let (write_tx, write_rx) = mpsc::channel::<Vec<u8>>();
+        let (write_tx, write_rx) = mpsc::channel::<Typing>();
         let session = Arc::new(Self {
             session_id: session_id.clone(),
             cwd,
@@ -209,7 +225,18 @@ impl PtySession {
         thread::Builder::new()
             .name(format!("pty-writer-{}", session_id))
             .spawn(move || {
-                for data in write_rx {
+                for Typing { data, condition } in write_rx {
+                    let mut written = None;
+                    if let Some(condition) = condition {
+                        if condition.is_settled.swap(true, Ordering::SeqCst) {
+                            continue;
+                        }
+                        if !(condition.still)() {
+                            let _ = condition.written.send(false);
+                            continue;
+                        }
+                        written = Some(condition.written);
+                    }
                     if writer
                         .write_all(&data)
                         .and_then(|()| writer.flush())
@@ -219,6 +246,9 @@ impl PtySession {
                             session.write_failed.store(true, Ordering::SeqCst);
                         }
                         break;
+                    }
+                    if let Some(written) = written {
+                        let _ = written.send(true);
                     }
                 }
             })
@@ -407,6 +437,62 @@ impl PtySession {
     }
 
     pub fn write_data(&self, data: &str) -> Result<(), AppError> {
+        self.send(Typing {
+            data: data.as_bytes().to_vec(),
+            condition: None,
+        })
+    }
+
+    /// Writes what the user has sent from elsewhere in the app, if they have
+    /// done nothing here since [`TypedInput::acts`] was `acts`. `still` is asked
+    /// right before it is written. Gives the new number, also while the program
+    /// does not read it yet, or None when nothing was written, and nothing will
+    /// be.
+    pub fn write_if(
+        &self,
+        data: &str,
+        acts: u64,
+        still: impl FnOnce() -> bool + Send + 'static,
+    ) -> Result<Option<u64>, AppError> {
+        let is_settled = Arc::new(AtomicBool::new(false));
+        let (written, result) = mpsc::channel();
+        let acts = {
+            let mut input = self.input.lock().expect("input");
+            if self.is_replaced.load(Ordering::SeqCst) || input.acts() != acts {
+                return Ok(None);
+            }
+            self.send(Typing {
+                data: data.as_bytes().to_vec(),
+                condition: Some(Condition {
+                    still: Box::new(still),
+                    is_settled: Arc::clone(&is_settled),
+                    written,
+                }),
+            })?;
+            // Whatever comes of it, nobody can write on what was seen before.
+            input.note(data);
+            input.acts()
+        };
+        let failed = || AppError::Message("write failed: PTY writer stopped".into());
+        match result.recv_timeout(WRITE_PATIENCE) {
+            Ok(is_written) => return Ok(is_written.then_some(acts)),
+            Err(RecvTimeoutError::Disconnected) => return Err(failed()),
+            Err(RecvTimeoutError::Timeout) => {}
+        }
+        // The program does not read what was written before. It must not get
+        // this one later, when it means something else.
+        if !is_settled.swap(true, Ordering::SeqCst) {
+            return Ok(None);
+        }
+        match result.recv_timeout(WRITE_PATIENCE) {
+            Ok(is_written) => Ok(is_written.then_some(acts)),
+            // On its way, and nobody can take it back.
+            Err(RecvTimeoutError::Timeout) => Ok(Some(acts)),
+            Err(RecvTimeoutError::Disconnected) => Err(failed()),
+        }
+    }
+
+    fn send(&self, typing: Typing) -> Result<(), AppError> {
         if self.closing.load(Ordering::SeqCst) {
             return Err(AppError::session_not_found(format!(
                 "session {} is closing",
@@ -424,7 +510,7 @@ impl PtySession {
             AppError::session_not_found(format!("session {} has no writer", self.session_id))
         })?;
         writer
-            .send(data.as_bytes().to_vec())
+            .send(typing)
             .map_err(|_| AppError::Message("write failed: PTY writer stopped".into()))
     }
 

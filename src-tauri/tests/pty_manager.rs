@@ -549,3 +549,63 @@ fn a_shell_that_has_ended_is_not_replaced() {
     assert!(!is_done.expect("replace"));
     manager.close("s-ended").expect("close");
 }
+
+#[test]
+fn writes_only_on_what_was_seen() {
+    let manager = SessionManager::new();
+    let (_info, events) = open_cat(&manager, "s-seen");
+    let session = manager.get_session("s-seen").unwrap();
+
+    let acts = session.typed().acts();
+    let next = session.write_if("FIRST\n", acts, || true).unwrap();
+    assert_eq!(next, Some(acts + 1));
+    // The same Enter again.
+    assert_eq!(session.write_if("TWICE\n", acts, || true).unwrap(), None);
+    // The user has pressed a key since.
+    manager.write("s-seen", "k").unwrap();
+    assert_eq!(session.write_if("LATE\n", acts + 1, || true).unwrap(), None);
+    // Something else is open there now.
+    let acts = session.typed().acts();
+    assert_eq!(session.write_if("OTHER\n", acts, || false).unwrap(), None);
+    // What was seen before that no longer counts either.
+    assert_eq!(session.write_if("AGAIN\n", acts, || true).unwrap(), None);
+
+    manager.write("s-seen", "\nEND\n").unwrap();
+    let out = wait_for_output_containing(&events, "END", Duration::from_secs(3));
+    assert!(out.contains("FIRST"), "{out:?}");
+    for text in ["TWICE", "LATE", "OTHER", "AGAIN"] {
+        assert!(!out.contains(text), "{text}: {out:?}");
+    }
+    manager.close("s-seen").unwrap();
+}
+
+/// It would get it when it asks something else.
+#[test]
+fn gives_up_a_write_that_the_program_does_not_read() {
+    let manager = SessionManager::new();
+    let (sink, events) = collect_sink();
+    let mut profile = cat_profile();
+    profile.executable = "/bin/sh".into();
+    profile.args = vec![
+        "-c".into(),
+        "stty raw -echo; printf READY; sleep 4; exec cat".into(),
+    ];
+    let request = OpenSessionRequest {
+        session_id: "s-stuck".into(),
+        profile,
+        cols: 80,
+        rows: 24,
+    };
+    manager.open(request, sink).unwrap();
+    wait_for_output_containing(&events, "READY", Duration::from_secs(3));
+
+    manager.write("s-stuck", &"x".repeat(256 * 1024)).unwrap();
+    let session = manager.get_session("s-stuck").unwrap();
+    let written = session.write_if("STUCK", session.typed().acts(), || true);
+    assert_eq!(written.unwrap(), None);
+
+    manager.write("s-stuck", "END").unwrap();
+    let out = wait_for_output_containing(&events, "END", Duration::from_secs(10));
+    assert!(!out.contains("STUCK"));
+    manager.close("s-stuck").unwrap();
+}

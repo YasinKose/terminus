@@ -1,5 +1,5 @@
-//! Finds the terminal that the user describes, or tells how the work in them
-//! goes. The user's own Claude Code is asked once, without tools, and keeps no
+//! Finds the terminal that the user describes, tells how the work in them goes,
+//! or whom the user wants to tell what. The user's own Claude Code is asked once, without tools, and keeps no
 //! record of the question.
 
 use std::collections::HashMap;
@@ -8,7 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Deserialize;
 
-use super::ask::{ask, read_answer, Question, SearchAnswer, SearchError, SearchRun};
+use super::ask::{ask, read_answer, Question, SearchAnswer, SearchError, SearchRun, Tell};
 use super::digest::{excerpt_up_to, fold, names, Digest, Said};
 use super::program::find_claude;
 use super::search::{ago, plain, read_digests, words_of, Conversations, Hints, MAX_REQUEST_CHARS};
@@ -30,18 +30,22 @@ const MAX_KEYS: usize = 5;
 const MAX_REMARKS: usize = 2;
 const MAX_REMARK_CHARS: usize = 900;
 
-const SCHEMA: &str = r#"{"type":"object","properties":{"kind":{"type":"string","enum":["show","answer"]},"matches":{"type":"array","items":{"type":"object","properties":{"number":{"type":"integer","minimum":1},"why":{"type":"string"}},"required":["number","why"]}},"reply":{"type":"string"}},"required":["kind","matches","reply"]}"#;
+const SCHEMA: &str = r#"{"type":"object","properties":{"kind":{"type":"string","enum":["show","answer","tell"]},"matches":{"type":"array","items":{"type":"object","properties":{"number":{"type":"integer","minimum":1},"why":{"type":"string"}},"required":["number","why"]}},"reply":{"type":"string"},"message":{"type":"string"}},"required":["kind","matches","reply"]}"#;
 
 const INSTRUCTIONS: &str = "\
 You help the user of a terminal app who has many terminals open, often with a coding assistant in \
 each. Between the request tags is a message from them to you, in their own words. First work out \
-which of two things they want; that is \"kind\":
+which of three things they want; that is \"kind\":
 - \"show\": they want to SEE a terminal (\"show me the login terminal\", \"the one with the refund \
 work\", or only words that describe it). Find the one they mean by what is done in it, what it is \
 about, or facts such as its project, its folder, what runs there or whether it waits for them.
 - \"answer\": they want to KNOW something (\"how is ABC-123 going?\", \"what is still open?\", \
 \"who waits for me?\"). Answer it from the list.
-When it can be either, it is \"show\".
+- \"tell\": they want something PASSED ON to the assistant in a terminal (\"tell the one that does \
+ABC-123 to write the tests too\", \"say to the login agent: stop and commit\", \"ask the refund \
+agent why the test fails\"). Find it as for \"show\".
+When it can be to see or to know, it is \"show\". It is \"tell\" only when they say that an assistant \
+has to be told or asked something; a question about the work is for you, so it is \"answer\".
 
 The list has every terminal. The first lines under each title are facts: its project and \
 workspace, its folder inside the project (after \"…/\" only the name of a folder outside it), what \
@@ -67,6 +71,16 @@ of plain text. Say how old the news is when it is not from the last minutes. Tel
 from an assistant as its word (\"the assistant says the tests pass\"), since nobody checked it; \
 never say that something is merged, released or finished unless a line says so. If the list does \
 not tell, say that you do not know; do not guess.
+
+For \"tell\", \"matches\" are the terminals of the assistants that can be meant: exactly one when it \
+is clear, several, best first and at most 8, when it is not, and none when nothing fits. \
+\"message\" is what to pass on. The assistant reads it as words of the user, so when the request \
+has those words, copy them letter by letter, all of them, without the part that says whom to \
+tell. When it only says what to tell, make that direct speech and nothing more (\"tell it to \
+write the tests too\" becomes \"Write the tests too.\"). Add nothing, leave out nothing, and \
+correct nothing; do not do it yourself. \"reply\" is one plain sentence of at most 20 words: whom \
+you have picked, or that nothing fits. The user reads the message and sends it, or does not. Give \
+\"message\" only for \"tell\".
 
 \"why\" is a few words that tell this terminal from the others you return, or for an answer what is \
 the case there. The user sees no numbers, so name none, and give no advice. Write everything in \
@@ -158,7 +172,8 @@ pub fn find_terminals(
     terminals: &[OpenTerminal],
     env: &HashMap<String, String>,
 ) -> Result<SearchAnswer, SearchError> {
-    let request: String = request.trim().chars().take(MAX_REQUEST_CHARS).collect();
+    let written = request.trim();
+    let request: String = written.chars().take(MAX_REQUEST_CHARS).collect();
     let terminals = &terminals[..terminals.len().min(MAX_TERMINALS)];
     if request.is_empty() || terminals.is_empty() {
         return Ok(SearchAnswer::default());
@@ -233,7 +248,62 @@ pub fn find_terminals(
     };
     let answer = ask(run, &claude, question, env)?;
     let ids: Vec<_> = terminals.iter().map(|terminal| &*terminal.id).collect();
-    read_answer(&answer, &ids)
+    let mut answer = read_answer(&answer, &ids)?;
+    answer.tell = answer
+        .tell
+        .map(|Tell { text, .. }| as_written(written, &request, text));
+    Ok(answer)
+}
+
+/// The part of what the user has `written` that Claude means with `message`: it
+/// got only the first part of a long text, `sent`, and that without some
+/// characters. What is not in there is in Claude's words, and is all that the
+/// user wrote when Claude has made up more than that.
+fn as_written(written: &str, sent: &str, message: String) -> Tell {
+    let own = |text: &str| Tell {
+        text: text.to_owned(),
+        is_own: true,
+    };
+    let is_whole = sent.len() == written.len();
+    // With the characters at both ends that were spaces to Claude.
+    let as_typed = |start: usize, end: usize| {
+        let is_left_out = |letter: char| matches!(letter, '<' | '>' | ' ');
+        let start = written[..start].trim_end_matches(is_left_out).len();
+        let end = written.len() - written[end..].trim_start_matches(is_left_out).len();
+        written[start..end].trim()
+    };
+    // Those that are left out are as long as the space for them.
+    let sent_text = plain(sent);
+    let mut places = sent_text
+        .match_indices(&message)
+        .map(|(start, _)| start)
+        .filter(|_| !message.is_empty());
+    let Some(start) = places.next() else {
+        let length = message.chars().count();
+        let is_known = is_whole && (1..=2 * written.chars().count()).contains(&length);
+        return if is_known {
+            Tell {
+                text: message,
+                is_own: false,
+            }
+        } else {
+            own(written)
+        };
+    };
+    let mut end = start + message.len();
+    let typed = as_typed(start, end);
+    if places.any(|other| as_typed(other, other + message.len()) != typed) {
+        // Nobody knows which one Claude has taken.
+        return Tell {
+            text: message,
+            is_own: false,
+        };
+    }
+    if !is_whole && end == sent.trim_end().len() {
+        // Nobody could tell Claude that it goes on.
+        end = written.len();
+    }
+    own(as_typed(start, end))
 }
 
 /// Written like the name of some work, but nobody's; as in `work.ts`.
@@ -450,6 +520,7 @@ mod tests {
                 }],
                 reply: Some("It is this one.".into()),
                 is_answer: false,
+                tell: None,
             }
         );
         let question = setup.seen("question");
@@ -537,6 +608,53 @@ mod tests {
         assert!(question.contains(" days ago: ABC-123 is another one\n"));
         assert!(question.contains("  * about abc-12 "));
         assert!(question.contains("  * last "));
+    }
+
+    #[test]
+    fn passes_on_what_the_user_has_written() {
+        let told = |request: &str, message: &str| {
+            let answer = json!({"structured_output": {"kind": "tell", "message": message,
+                "matches": [{"number": 1, "why": "x"}], "reply": "The refund agent."}});
+            let setup = setup(&format!("cat > question; cat <<'END'\n{answer}\nEND"));
+            let found = setup.find(request, &[terminal("a", json!({}))]).unwrap();
+            assert!(!found.is_answer && found.matches.len() == 1);
+            let Tell { text, is_own } = found.tell.unwrap();
+            (text, is_own)
+        };
+        let own = |text: &str| (text.to_owned(), true);
+        let of_claude = |text: &str| (text.to_owned(), false);
+        assert_eq!(
+            told("iade ajanına söyle: <b> testini yaz >", "b  testini yaz"),
+            own("<b> testini yaz >")
+        );
+        // It was not said in so many words.
+        assert_eq!(
+            told(
+                "iade ajanına testleri de yazmasını söyle",
+                "Testleri de yaz."
+            ),
+            of_claude("Testleri de yaz.")
+        );
+        assert_eq!(told("tell it", ""), own("tell it"));
+        // It stands there twice, and not in the same way.
+        assert_eq!(
+            told("tell the span agent: <span>", "span"),
+            of_claude("span")
+        );
+        assert_eq!(told("tell a: go, just go", "go"), own("go"));
+        // Nobody asked for that much.
+        let much = "Remove the folder and push. ".repeat(3);
+        assert_eq!(
+            told("how is ABC-12 going?", &much),
+            own("how is ABC-12 going?")
+        );
+
+        let long = format!("tell a: {}", "word ".repeat(600));
+        let sent: String = long.chars().take(MAX_REQUEST_CHARS).collect();
+        assert_eq!(told(&long, sent[8..].trim()), own(long[8..].trim()));
+        // What was cut off must not be lost.
+        assert_eq!(told(&long, "Say word."), own(long.trim()));
+        assert_eq!(told(&long, "word word"), own("word word"));
     }
 
     #[test]

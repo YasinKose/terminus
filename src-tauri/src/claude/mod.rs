@@ -1,10 +1,13 @@
 //! Reads which Claude Code sessions exist, so that they can be continued in a
 //! terminal. Only the id, name, folder and branch are taken from the records,
 //! and nothing is written. What was said is read only by [`search`],
-//! [`find_terminals`], [`find_quotes`], [`find_mentions`] and [`recap`].
+//! [`find_terminals`], [`find_quotes`], [`find_mentions`], [`recap`], [`look`]
+//! and [`answers`]; [`explain`] tells what [`look`] has found.
 
 mod ask;
+mod asked;
 mod digest;
+mod explain;
 mod mentions;
 mod places;
 mod program;
@@ -18,7 +21,9 @@ mod start;
 mod starts;
 mod terminals;
 
-pub use ask::{SearchAnswer, SearchError, SearchMatch, SearchRuns};
+pub use ask::{SearchAnswer, SearchError, SearchMatch, SearchRuns, Tell};
+pub use asked::{answers, is_unchanged, look, Answers, Asked, Look, Seen};
+pub use explain::{explain, Language};
 pub use mentions::{find_mentions, Mentions};
 pub use places::{last_work_places, work_places, WorkPlaces};
 #[cfg(windows)]
@@ -635,6 +640,8 @@ struct RunningFile {
     /// When its process began.
     started: Option<String>,
     state: Option<ClaudeState>,
+    /// What it wants of the user.
+    waiting_for: Option<String>,
     since: Option<u64>,
 }
 
@@ -677,6 +684,7 @@ fn read_running_file(path: &Path) -> std::io::Result<Option<RunningFile>> {
             Some("idle") => Some(ClaudeState::Idle),
             _ => None,
         },
+        waiting_for: text("waitingFor").map(str::to_owned),
         since: entry.get("statusUpdatedAt").and_then(Value::as_u64),
     }))
 }

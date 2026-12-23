@@ -11,7 +11,7 @@ use crate::claude::resume_command;
 use crate::claude::{
     config_dir, end_session, find_mentions, find_quotes, find_terminals, is_running, list_sessions,
     recap, search, session_of_process, ClaudeNow, ClaudeSessions, Mentions, OpenTerminal,
-    ProjectFolders, Quotes, Recap, Remark, SearchAnswer, SearchError, SearchMatch,
+    ProjectFolders, Quotes, Recap, Remark, SearchAnswer, SearchError, SearchMatch, Tell,
 };
 #[cfg(windows)]
 use crate::claude::{find_claude, first_command, folder_of, shell_of};
@@ -40,7 +40,7 @@ pub async fn claude_list_sessions(
     blocking(move || list_project_sessions(&app, &state, &project_id)).await
 }
 
-async fn blocking<T: Send + 'static>(
+pub(super) async fn blocking<T: Send + 'static>(
     task: impl FnOnce() -> Result<T, AppError> + Send + 'static,
 ) -> Result<T, AppError> {
     tauri::async_runtime::spawn_blocking(task)
@@ -101,7 +101,7 @@ fn default_env(
     }
 }
 
-fn from(env: &HashMap<String, String>) -> impl Fn(&str) -> Option<String> + '_ {
+pub(super) fn from(env: &HashMap<String, String>) -> impl Fn(&str) -> Option<String> + '_ {
     |key| {
         env_value(env, key)
             .cloned()
@@ -138,6 +138,8 @@ pub enum ClaudeSearch {
         reply: Option<String>,
         /// The reply is what the user wants to know; there is nothing to open.
         is_answer: bool,
+        /// The user wants this passed on to one of the matches.
+        tell: Option<Tell>,
     },
     Cancelled,
     TimedOut,
@@ -156,10 +158,12 @@ impl From<Result<SearchAnswer, SearchError>> for ClaudeSearch {
                 matches,
                 reply,
                 is_answer,
+                tell,
             }) => Self::Found {
                 matches,
                 reply,
                 is_answer,
+                tell,
             },
             Err(SearchError::Cancelled) => Self::Cancelled,
             Err(SearchError::TimedOut) => Self::TimedOut,
@@ -194,7 +198,7 @@ pub async fn claude_search_sessions(
     .await
 }
 
-fn env_to_ask(
+pub(super) fn env_to_ask(
     app: &AppHandle,
     state: &SharedAppState,
 ) -> Result<HashMap<String, String>, AppError> {
@@ -505,6 +509,10 @@ mod tests {
             }],
             reply: Some("It is merged.".into()),
             is_answer: true,
+            tell: Some(Tell {
+                text: "Go on.".into(),
+                is_own: true,
+            }),
         }));
         assert_eq!(
             serde_json::to_value(answer).unwrap(),
@@ -513,6 +521,7 @@ mod tests {
                 "matches": [{ "id": "a", "why": null }],
                 "reply": "It is merged.",
                 "isAnswer": true,
+                "tell": { "text": "Go on.", "isOwn": true },
             })
         );
         assert_eq!(

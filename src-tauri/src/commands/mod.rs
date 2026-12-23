@@ -1,3 +1,4 @@
+pub mod agents;
 pub mod claude;
 pub mod clipboard;
 pub mod files;
@@ -14,6 +15,7 @@ pub mod tmux;
 pub mod updates;
 pub mod workspaces;
 
+pub use agents::*;
 pub use claude::*;
 pub use clipboard::*;
 pub use files::*;

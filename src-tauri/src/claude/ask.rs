@@ -10,6 +10,7 @@ use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use super::{clean, clean_up_to};
@@ -24,6 +25,7 @@ const LAST_WORDS: Duration = Duration::from_secs(2);
 const MAX_ANSWER_BYTES: u64 = 1024 * 1024;
 
 const MAX_REPLY_CHARS: usize = 900;
+const MAX_MESSAGE_CHARS: usize = 4_000;
 
 /// The user's hooks would notify them about a question that is not theirs, and
 /// their output style is for conversations.
@@ -35,6 +37,15 @@ pub struct SearchMatch {
     pub why: Option<String>,
 }
 
+/// What the user wants to have passed on.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Tell {
+    pub text: String,
+    /// In their own words, and not in those of Claude.
+    pub is_own: bool,
+}
+
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct SearchAnswer {
     pub matches: Vec<SearchMatch>,
@@ -43,6 +54,8 @@ pub struct SearchAnswer {
     /// The user asked something: the reply is what they want to know, and the
     /// matches are what it is about.
     pub is_answer: bool,
+    /// The user wants this passed on to one of the matches.
+    pub tell: Option<Tell>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -275,11 +288,11 @@ pub(super) fn ask(
 }
 
 #[derive(Deserialize)]
-struct Answer {
+struct Answer<T> {
     #[serde(default)]
     is_error: bool,
     result: Option<String>,
-    structured_output: Option<Matches>,
+    structured_output: Option<T>,
 }
 
 #[derive(Deserialize)]
@@ -288,6 +301,8 @@ struct Matches {
     #[serde(default)]
     reply: String,
     kind: Option<Kind>,
+    #[serde(default)]
+    message: String,
 }
 
 #[derive(Deserialize, PartialEq, Eq)]
@@ -295,6 +310,7 @@ struct Matches {
 enum Kind {
     Show,
     Answer,
+    Tell,
 }
 
 #[derive(Deserialize)]
@@ -303,17 +319,23 @@ struct Match {
     why: String,
 }
 
-/// `ids` are what was in the list, in its order.
-pub(super) fn read_answer(answer: &[u8], ids: &[&str]) -> Result<SearchAnswer, SearchError> {
-    let answer: Answer = serde_json::from_slice(answer).map_err(|_| {
+/// What the schema of the question asked for.
+pub(super) fn structured<T: DeserializeOwned>(answer: &[u8]) -> Result<T, SearchError> {
+    let answer: Answer<T> = serde_json::from_slice(answer).map_err(|_| {
         // Without an account, some versions print plain text.
         let said = clean(&String::from_utf8_lossy(answer));
         SearchError::Failed(said.unwrap_or_default())
     })?;
     let said = answer.result.as_deref().and_then(clean);
-    let Some(found) = answer.structured_output.filter(|_| !answer.is_error) else {
-        return Err(SearchError::Failed(said.unwrap_or_default()));
-    };
+    answer
+        .structured_output
+        .filter(|_| !answer.is_error)
+        .ok_or_else(|| SearchError::Failed(said.unwrap_or_default()))
+}
+
+/// `ids` are what was in the list, in its order.
+pub(super) fn read_answer(answer: &[u8], ids: &[&str]) -> Result<SearchAnswer, SearchError> {
+    let found: Matches = structured(answer)?;
     let mut seen = HashSet::new();
     let returned = found.matches.len();
     let matches: Vec<_> = found
@@ -334,6 +356,10 @@ pub(super) fn read_answer(answer: &[u8], ids: &[&str]) -> Result<SearchAnswer, S
         reply: reply.filter(|_| is_answer || matches.len() == returned),
         matches,
         is_answer,
+        tell: (found.kind == Some(Kind::Tell)).then(|| Tell {
+            text: clean_up_to(&found.message, MAX_MESSAGE_CHARS).unwrap_or_default(),
+            is_own: false,
+        }),
     })
 }
 

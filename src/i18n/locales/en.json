@@ -924,8 +924,9 @@
       "showAll": "Show all",
       "noName": "No session has this in its name. Press Enter to ask Claude.",
       "nothing": "Only the sessions of “{{name}}” were searched. For those of another project, open that project.",
-      "timedOut": "Claude did not answer in time. Try again.",
+      "timedOut": "Claude did not answer in time. Check your internet connection and try again.",
       "noClaude": "The claude command was not found.",
+      "outdated": "This Claude Code is too old: {{program}}. Update this installation and try again; mostly “claude update” in a terminal does it.",
       "failed": "Claude gave no answer. {{said}}"
     },
     "settings": {

@@ -127,7 +127,7 @@ mod tests {
     use crate::claude::ask::{fake_claude, SearchRuns};
     use crate::claude::asked::{AskedOption, AskedQuestion};
 
-    const ANSWER: &str = r#"cat > question; printf '%s\n' "$@" > args; printf '%s' '{"structured_output":{"reply":"It asks where.\nA table: like a book of its own."}}'"#;
+    const ANSWER: &str = r#"cat > question; printf '%s\n' "$@" > args; printf '%s' '{"type":"result","structured_output":{"reply":"It asks where.\nA table: like a book of its own."}}'"#;
 
     fn option(label: &str, description: &str) -> AskedOption {
         AskedOption {

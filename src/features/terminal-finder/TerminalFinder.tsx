@@ -14,7 +14,11 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { useClaudeQuestion, type Answer } from "@/features/claude/question";
+import {
+  failureOf,
+  useClaudeQuestion,
+  type Answer,
+} from "@/features/claude/question";
 import { getClaudeApi } from "@/features/claude/resume";
 import { goToTerminal } from "@/features/notifications/goToTerminal";
 import {
@@ -452,11 +456,7 @@ function Status({
       if (answer.reply) return answer.reply;
       if (found === 0) return t("terminalFinder.nothing");
       return found > 1 ? t("terminalFinder.several") : null;
-    case "timedOut":
-      return t("claude.search.timedOut");
-    case "noClaude":
-      return t("claude.search.noClaude");
-    case "failed":
-      return t("claude.search.failed", { said: answer.said });
+    default:
+      return failureOf(answer, t);
   }
 }

@@ -377,7 +377,7 @@ mod tests {
         }
     }
 
-    const ANSWER: &str = r#"printf '%s\n' "$@" > args; cat > question; printf '%s' '{"is_error":false,"result":"","structured_output":{"matches":[{"number":2,"why":"about\nfonts"},{"number":2,"why":"again"},{"number":0,"why":"x"},{"number":-1,"why":"x"},{"number":9,"why":"x"},{"number":1,"why":" "}],"reply":"Two\nof them"}}'"#;
+    const ANSWER: &str = r#"printf '%s\n' "$@" > args; cat > question; printf '%s' '{"type":"result","is_error":false,"result":"","structured_output":{"matches":[{"number":2,"why":"about\nfonts"},{"number":2,"why":"again"},{"number":0,"why":"x"},{"number":-1,"why":"x"},{"number":9,"why":"x"},{"number":1,"why":" "}],"reply":"Two\nof them"}}'"#;
 
     #[test]
     fn asks_once_and_takes_only_sessions_it_knows() {
@@ -424,7 +424,7 @@ mod tests {
     #[test]
     fn passes_on_what_claude_says_about_the_sessions() {
         let setup = setup(
-            r#"echo '{"result":"","structured_output":{"matches":[{"number":2,"why":"open"}],"reply":"One is open."}}'"#,
+            r#"echo '{"type":"result","result":"","structured_output":{"matches":[{"number":2,"why":"open"}],"reply":"One is open."}}'"#,
         );
         let found = setup.search(&SearchRun::default(), "open ones").unwrap();
         assert_eq!(found.matches.len(), 1);
@@ -451,19 +451,30 @@ mod tests {
 
     #[test]
     fn passes_on_what_claude_says_instead_of_an_answer() {
-        let failed = |text: &str| Err(SearchError::Failed(text.into()));
+        let limit = "You have hit your limit";
         for (script, said) in [
             (
-                r#"echo '{"is_error":true,"result":"You have hit your limit"}'; exit 1"#,
-                "You have hit your limit",
+                r#"echo '{"type":"result","is_error":true,"result":"You have hit your limit"}'; exit 1"#,
+                limit,
+            ),
+            (
+                r#"echo '{"type":"result","is_error":true,"errors":["You have hit your limit"]}'; exit 1"#,
+                limit,
             ),
             ("echo 'Not logged in'; exit 1", "Not logged in"),
-            ("exit 1", ""),
-            (r#"echo '{"result":""}'"#, ""),
+            ("echo 'no shell' >&2; exit 1", "no shell"),
+            (
+                "echo 'Error: no shell' >&2; echo '  at x' >&2; exit 1",
+                "Error: no shell",
+            ),
+            ("exit 3", "exit status: 3"),
+            (r#"echo '{"type":"result","result":""}'"#, "exit status: 0"),
+            (r#"echo '[{"type":"system"}]'"#, "exit status: 0"),
         ] {
             assert_eq!(
                 setup(script).search(&SearchRun::default(), "refunds"),
-                failed(said)
+                Err(SearchError::Failed(said.into())),
+                "{script}"
             );
         }
         let setup = setup("");
@@ -525,6 +536,44 @@ mod tests {
         assert_eq!(setup.seen("asked"), "");
     }
 
+    const RESULT: &str = r#"{"type":"result","is_error":false,"result":"","structured_output":{"matches":[{"number":2,"why":"fonts"}],"reply":""}}"#;
+
+    #[test]
+    fn finds_the_answer_among_other_things_that_claude_says() {
+        for said in [
+            // As it answers people who want to see all that it does.
+            format!(r#"[{{"type":"system"}},{RESULT},{{"type":"other"}}]"#),
+            format!("Update available\n{RESULT}\n"),
+            format!("{{\"type\":\"start\"}}\nUpdate available\n  [{RESULT}]"),
+            format!("\u{feff}{RESULT}"),
+            r#"{"type":"result","result":"{\"matches\":[{\"number\":2,\"why\":\"fonts\"}]}"}"#
+                .into(),
+        ] {
+            let setup = setup(&format!("cat <<'END'\n{said}\nEND"));
+            let found = setup.search(&SearchRun::default(), "fonts");
+            assert_eq!(found.unwrap().matches[0].id, B, "{said}");
+        }
+    }
+
+    #[test]
+    fn does_not_wait_for_a_claude_that_stays_after_its_answer() {
+        let started = Instant::now();
+        let setup = setup(&format!("echo '{RESULT}'\nsleep 30"));
+        let found = setup.search(&SearchRun::default(), "fonts");
+        assert_eq!(found.unwrap().matches[0].id, B);
+        assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    #[test]
+    fn says_that_claude_is_too_old() {
+        let old = "echo 'some warning' >&2; echo \"error: unknown option '--tools'\" >&2; exit 1";
+        let found = setup(old).search(&SearchRun::default(), "refunds");
+        assert!(
+            matches!(&found, Err(SearchError::Outdated(program)) if program.ends_with("/claude")),
+            "{found:?}"
+        );
+    }
+
     #[test]
     fn does_not_wait_for_programs_that_claude_leaves_behind() {
         let started = Instant::now();
@@ -536,7 +585,7 @@ mod tests {
         let is_left = "while [ ! -s left ]; do sleep 0.02; done";
         let other_group = setup(&format!("{leave}\n{is_left}\n{ANSWER}"));
         let found = other_group.search(&SearchRun::default(), "fonts");
-        assert_eq!(found, Err(SearchError::Failed(String::new())));
+        assert_eq!(found.unwrap().matches.len(), 2);
         assert!(started.elapsed() < Duration::from_secs(20));
         let left = other_group.seen("left");
         Command::new("kill").arg(left.trim()).status().unwrap();

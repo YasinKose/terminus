@@ -435,7 +435,7 @@ mod tests {
     use super::*;
 
     const CLAUDE: &str = "0b9d6a52-6c1e-4a53-9d0a-0f0c6f4f1a01";
-    const ANSWER: &str = r#"printf '%s\n' "$@" > args; cat > question; printf '%s' '{"result":"","structured_output":{"matches":[{"number":2,"why":"the VPN\nsetup"}],"reply":"It is this one."}}'"#;
+    const ANSWER: &str = r#"printf '%s\n' "$@" > args; cat > question; printf '%s' '{"type":"result","result":"","structured_output":{"matches":[{"number":2,"why":"the VPN\nsetup"}],"reply":"It is this one."}}'"#;
 
     struct Setup {
         _dir: TempDir,
@@ -553,7 +553,7 @@ mod tests {
 
     #[test]
     fn answers_a_question_with_what_the_assistants_wrote() {
-        let answer = r#"cat > question; printf '%s' '{"structured_output":{"kind":"answer","matches":[{"number":1,"why":"in review"},{"number":9,"why":"x"}],"reply":"It is\nin review."}}'"#;
+        let answer = r#"cat > question; printf '%s' '{"type":"result","structured_output":{"kind":"answer","matches":[{"number":1,"why":"in review"},{"number":9,"why":"x"}],"reply":"It is\nin review."}}'"#;
         let setup = setup(answer);
         let told = |text: &str, hours: u64| {
             let at = day(hours);
@@ -617,7 +617,7 @@ mod tests {
     #[test]
     fn passes_on_what_the_user_has_written() {
         let told = |request: &str, message: &str| {
-            let answer = json!({"structured_output": {"kind": "tell", "message": message,
+            let answer = json!({"type": "result", "structured_output": {"kind": "tell", "message": message,
                 "matches": [{"number": 1, "why": "x"}], "reply": "The refund agent."}});
             let setup = setup(&format!("cat > question; cat <<'END'\n{answer}\nEND"));
             let found = setup.find(request, &[terminal("a", json!({}))]).unwrap();

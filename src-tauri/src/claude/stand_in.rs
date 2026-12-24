@@ -9,17 +9,45 @@ use std::sync::OnceLock;
 pub const NOTES: &str = "TERMINUS_TEST_NOTES";
 
 /// Asked a question, it repeats what it was given. Otherwise it notes where it
-/// runs and with what, and stays open.
+/// runs and with what, and stays open. As with Claude, Ctrl+C is only a key then;
+/// with `--stays` it only notes that another program sent it.
 const SOURCE: &str = r#"
 use std::io::Read;
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn GetStdHandle(which: u32) -> *mut std::ffi::c_void;
+    fn GetConsoleMode(handle: *mut std::ffi::c_void, mode: *mut u32) -> i32;
+    fn SetConsoleMode(handle: *mut std::ffi::c_void, mode: u32) -> i32;
+    fn SetConsoleCtrlHandler(handler: extern "system" fn(u32) -> i32, add: i32) -> i32;
+}
+
+extern "system" fn note(_event: u32) -> i32 {
+    let _ = std::fs::write(std::env::var_os("TERMINUS_TEST_NOTES").unwrap(), "asked");
+    1
+}
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().is_some_and(|arg| arg == "-p") {
         let mut asked = String::new();
         std::io::stdin().read_to_string(&mut asked).unwrap();
+        if asked == "fail" {
+            eprintln!("Error: no shell");
+            std::process::exit(1);
+        }
         print!("{}\u{1f}{asked}", args.join("\u{1f}"));
         return;
+    }
+    unsafe {
+        let input = GetStdHandle(-10i32 as u32);
+        let mut mode = 0;
+        if GetConsoleMode(input, &mut mode) != 0 {
+            SetConsoleMode(input, mode & !1);
+        }
+        if args.iter().any(|arg| arg == "--stays") {
+            SetConsoleCtrlHandler(note, 1);
+        }
     }
     let mut lines = vec![std::env::current_dir().unwrap().display().to_string()];
     lines.extend(args);

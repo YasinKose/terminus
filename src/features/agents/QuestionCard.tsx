@@ -11,7 +11,11 @@ import { useTranslation } from "react-i18next";
 import { ArrowElbowDownLeftIcon } from "@/components/icons";
 import { Spinner } from "@/components/Spinner";
 import { Button } from "@/components/ui/button";
-import { useClaudeQuestion, type Answer } from "@/features/claude/question";
+import {
+  failureOf,
+  useClaudeQuestion,
+  type Answer,
+} from "@/features/claude/question";
 import { getClaudeApi } from "@/features/claude/resume";
 import { useAttentionStore } from "@/features/notifications/attention";
 import { useElapsed } from "@/features/sessions/Since";
@@ -521,9 +525,7 @@ function Explained({ answer }: { answer: Answer }) {
         </>
       ) : (
         <span className="text-status-warning">
-          {answer.state === "failed"
-            ? t("claude.search.failed", { said: answer.said })
-            : t(`claude.search.${answer.state}`)}
+          {failureOf(answer, t)}
         </span>
       )}
     </div>

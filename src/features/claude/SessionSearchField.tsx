@@ -1,6 +1,7 @@
 import { useId, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { failureOf } from "./question";
 import type { SessionSearch } from "./sessionSearch";
 
 export function SessionSearchField({ search }: { search: SessionSearch }) {
@@ -9,6 +10,7 @@ export function SessionSearchField({ search }: { search: SessionSearch }) {
   const field = useRef<HTMLTextAreaElement>(null);
   const { text, setText, answer, ask, cancel } = search;
   const asking = answer.state === "asking";
+  const failure = failureOf(answer, t);
 
   return (
     <div role="search" className="space-y-2">
@@ -94,14 +96,8 @@ export function SessionSearchField({ search }: { search: SessionSearch }) {
               {t("claude.search.showAll")}
             </Button>
           </div>
-        ) : answer.state === "failed" ? (
-          <p className="text-destructive">
-            {t("claude.search.failed", { said: answer.said })}
-          </p>
-        ) : answer.state === "timedOut" || answer.state === "noClaude" ? (
-          <p className="text-destructive">
-            {t(`claude.search.${answer.state}`)}
-          </p>
+        ) : failure ? (
+          <p className="break-words text-destructive">{failure}</p>
         ) : null}
       </div>
     </div>

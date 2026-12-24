@@ -922,8 +922,9 @@
       "showAll": "Hepsini göster",
       "noName": "Adında bu geçen oturum yok. Claude'a sormak için Enter'a basın.",
       "nothing": "Yalnızca “{{name}}” projesinin oturumlarına bakıldı. Başka bir projenin oturumu için o projeyi açın.",
-      "timedOut": "Claude zamanında yanıt vermedi. Yeniden deneyin.",
+      "timedOut": "Claude zamanında yanıt vermedi. İnternet bağlantınızı kontrol edip yeniden deneyin.",
       "noClaude": "claude komutu bulunamadı.",
+      "outdated": "Bu Claude Code sürümü eski: {{program}}. Bu kurulumu güncelleyip yeniden deneyin; çoğunlukla bir terminalde “claude update” yeterlidir.",
       "failed": "Claude yanıt vermedi. {{said}}"
     },
     "settings": {

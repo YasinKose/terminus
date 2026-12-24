@@ -76,7 +76,9 @@ export type ClaudeSearch =
   | { state: "timedOut" }
   /** There is no `claude` program to ask. */
   | { state: "noClaude" }
-  /** What Claude said instead of an answer. */
+  /** This one is too old for this. */
+  | { state: "outdated"; program: string }
+  /** What Claude said instead of an answer, or how it ended. */
   | { state: "failed"; said: string };
 
 /** What Claude is told about a terminal, to find the one that is meant. */

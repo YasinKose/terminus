@@ -400,10 +400,11 @@ it("says why there is no terminal to go to", async () => {
   expect(await screen.findByText("No terminal has to do with it.")).toBeVisible();
   for (const [answer, text] of [
     [found([]), "Claude found no terminal that fits."],
-    [{ state: "timedOut" }, "Claude did not answer in time. Try again."],
+    [{ state: "timedOut" }, /did not answer in time/],
     [{ state: "noClaude" }, "The claude command was not found."],
+    [{ state: "outdated", program: "/old/claude" }, /too old: \/old\/claude/],
     [{ state: "failed", said: "No login" }, "Claude gave no answer. No login"],
-  ] as [ClaudeSearch, string][]) {
+  ] as [ClaudeSearch, string | RegExp][]) {
     findTerminals.mockResolvedValueOnce(answer);
     press("Enter");
     expect(await screen.findByText(text)).toBeVisible();

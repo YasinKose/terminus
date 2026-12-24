@@ -2,16 +2,17 @@
 //! record of it, and the answer is a choice from a numbered list.
 
 use std::collections::{HashMap, HashSet};
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Arc};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use super::{clean, clean_up_to};
 
@@ -20,16 +21,23 @@ use super::{clean, clean_up_to};
 const MODEL: &str = "sonnet";
 const EFFORT: &str = "low";
 const PATIENCE: Duration = Duration::from_secs(90);
+/// It says nothing while it tries again, by default for longer than anybody
+/// waits. With this many it says after some seconds why it cannot answer.
+const RETRIES: &str = "4";
 /// For what is still in the pipe when Claude has ended.
 const LAST_WORDS: Duration = Duration::from_secs(2);
-const MAX_ANSWER_BYTES: u64 = 1024 * 1024;
+/// For Claude to end by itself after its answer. On Windows it may not.
+const GOODBYE: Duration = Duration::from_secs(1);
+const MAX_ANSWER_BYTES: usize = 1024 * 1024;
+const MAX_ERROR_BYTES: usize = 64 * 1024;
 
 const MAX_REPLY_CHARS: usize = 900;
 const MAX_MESSAGE_CHARS: usize = 4_000;
 
 /// The user's hooks would notify them about a question that is not theirs, and
-/// their output style is for conversations.
-const SETTINGS: &str = r#"{"disableAllHooks":true,"outputStyle":"default"}"#;
+/// their output style is for conversations. For those who want to see all that
+/// Claude does, it answers with a list of everything.
+const SETTINGS: &str = r#"{"disableAllHooks":true,"outputStyle":"default","viewMode":"default"}"#;
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct SearchMatch {
@@ -65,7 +73,10 @@ pub enum SearchError {
     TimedOut,
     /// There is no `claude` program to ask.
     NoClaude,
-    /// What Claude said instead of an answer; it can be empty.
+    /// This `claude` program does not know what it is asked with. There can be
+    /// another one, which the user knows.
+    Outdated(String),
+    /// What Claude said instead of an answer, or how it ended.
     Failed(String),
 }
 
@@ -184,12 +195,60 @@ pub(super) struct Question {
     pub text: String,
 }
 
+/// What a program writes into a pipe, while it does.
+#[derive(Default)]
+struct Heard {
+    bytes: Mutex<Vec<u8>>,
+    has_ended: AtomicBool,
+}
+
+impl Heard {
+    /// Keeps the first `limit` bytes. The rest is read, too: a full pipe would
+    /// stop the program.
+    fn listen(mut pipe: impl Read + Send + 'static, limit: usize) -> Arc<Self> {
+        let heard = Arc::new(Self::default());
+        let hears = Arc::clone(&heard);
+        std::thread::spawn(move || {
+            let mut part = [0; 8 * 1024];
+            loop {
+                match pipe.read(&mut part) {
+                    Ok(0) => break,
+                    Ok(length) => {
+                        let mut bytes = hears.bytes.lock();
+                        let room = limit.saturating_sub(bytes.len());
+                        bytes.extend_from_slice(&part[..length.min(room)]);
+                    }
+                    Err(error) if error.kind() == ErrorKind::Interrupted => {}
+                    Err(_) => break,
+                }
+            }
+            hears.has_ended.store(true, Ordering::SeqCst);
+        });
+        heard
+    }
+
+    fn wait(&self, until: Instant) {
+        while !self.has_ended.load(Ordering::SeqCst) && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+}
+
+/// What came back, with or without an answer.
+pub(super) struct Reply {
+    program: String,
+    said: Vec<u8>,
+    errors: Vec<u8>,
+    /// None when Claude did not end by itself.
+    status: Option<ExitStatus>,
+}
+
 pub(super) fn ask(
     run: &SearchRun,
     claude: &Path,
     question: Question,
     env: &HashMap<String, String>,
-) -> Result<Vec<u8>, SearchError> {
+) -> Result<Reply, SearchError> {
     let failed = |error: std::io::Error| SearchError::Failed(error.to_string());
     let pipes = {
         // Held until the child is known, so that a cancel cannot miss it.
@@ -219,13 +278,14 @@ pub(super) fn ask(
             .env("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1")
             // Versions that do not know it go on without; an option would end them.
             .env("CLAUDE_CODE_EFFORT_LEVEL", EFFORT)
+            .env("CLAUDE_CODE_MAX_RETRIES", RETRIES)
             // Set when Terminus itself was started from Claude.
             .env_remove("CLAUDECODE")
             .env_remove("CLAUDE_CODE_ENTRYPOINT")
             .current_dir(std::env::temp_dir())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null());
+            .stderr(Stdio::piped());
         #[cfg(windows)]
         {
             use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
@@ -235,36 +295,40 @@ pub(super) fn ask(
             command.env("DISABLE_AUTOUPDATER", "1");
         }
         let mut child = command.spawn().map_err(failed)?;
-        let pipes = (child.stdin.take(), child.stdout.take());
+        let pipes = (child.stdin.take(), child.stdout.take(), child.stderr.take());
         *place = Some(Asked::new(child));
         pipes
     };
-    let (Some(mut stdin), Some(stdout)) = pipes else {
+    let (Some(mut stdin), Some(stdout), Some(stderr)) = pipes else {
         return Err(SearchError::Failed("no way to talk to claude".into()));
     };
-    // Both sides at once: a full pipe would make them wait for each other.
+    // All at once: a full pipe would make them wait for each other.
     std::thread::spawn(move || {
         // When Claude ends early, its answer says why.
         let _ = stdin.write_all(question.text.as_bytes());
     });
-    let (sender, answer) = mpsc::channel();
-    std::thread::spawn(move || {
-        let mut bytes = Vec::new();
-        let read = stdout.take(MAX_ANSWER_BYTES).read_to_end(&mut bytes);
-        // Nobody waits for it any more after a cancel.
-        let _ = sender.send(read.map(|_| bytes));
-    });
+    let said = Heard::listen(stdout, MAX_ANSWER_BYTES);
+    let errors = Heard::listen(stderr, MAX_ERROR_BYTES);
     let deadline = Instant::now() + PATIENCE;
+    let mut looked_at = 0;
+    let mut answered = None;
     let ended = loop {
         let mut place = run.process.lock();
         let Some(asked) = place.as_mut() else {
             break Err(SearchError::Cancelled);
         };
-        let ended = match asked.child.try_wait() {
-            Ok(None) if Instant::now() < deadline => None,
-            Ok(None) => Some(Err(SearchError::TimedOut)),
-            Ok(Some(_)) => Some(Ok(())),
-            Err(error) => Some(Err(failed(error))),
+        if answered.is_none() {
+            let bytes = said.bytes.lock();
+            if bytes.len() > looked_at {
+                looked_at = bytes.len();
+                answered = result_in(&bytes).map(|_| Instant::now());
+            }
+        }
+        let ended = match (asked.child.try_wait(), answered) {
+            (Ok(Some(status)), _) => Some(Ok(Some(status))),
+            (Err(error), _) => Some(Err(failed(error))),
+            (Ok(None), Some(at)) => (at.elapsed() >= GOODBYE).then_some(Ok(None)),
+            (Ok(None), None) => (Instant::now() >= deadline).then_some(Err(SearchError::TimedOut)),
         };
         if let Some(ended) = ended {
             // Anything left would keep the pipes open.
@@ -276,23 +340,68 @@ pub(super) fn ask(
         drop(place);
         std::thread::sleep(Duration::from_millis(40));
     };
+    if ended.is_ok() {
+        // A program that left the group can still have them open.
+        let rest = answered.map_or(LAST_WORDS, |_| GOODBYE / 4);
+        let last_words = Instant::now() + rest;
+        said.wait(last_words);
+        errors.wait(last_words);
+    }
     if run.is_cancelled() {
         return Err(SearchError::Cancelled);
     }
-    ended?;
-    // A program that left the group can still have them open.
-    answer
-        .recv_timeout(LAST_WORDS)
-        .map_err(|_| SearchError::Failed(String::new()))?
-        .map_err(failed)
+    let status = ended?;
+    let taken = |heard: &Heard| std::mem::take(&mut *heard.bytes.lock());
+    Ok(Reply {
+        program: claude.display().to_string(),
+        said: taken(&said),
+        errors: taken(&errors),
+        status,
+    })
 }
 
-#[derive(Deserialize)]
-struct Answer<T> {
-    #[serde(default)]
-    is_error: bool,
-    result: Option<String>,
-    structured_output: Option<T>,
+/// The result in what Claude said, which can have other things around it.
+fn result_in(said: &[u8]) -> Option<Value> {
+    let is_result = |value: &Value| value.get("type").and_then(Value::as_str) == Some("result");
+    let read = |text: &[u8]| match serde_json::from_slice(text).ok()? {
+        Value::Array(parts) => parts.into_iter().rev().find(is_result),
+        value => is_result(&value).then_some(value),
+    };
+    let said = said.strip_prefix(b"\xef\xbb\xbf").unwrap_or(said);
+    read(said).or_else(|| said.split(|byte| *byte == b'\n').rev().find_map(read))
+}
+
+/// What the user can read: no data of Claude, which can hold their sessions.
+fn sentences(text: &str) -> impl DoubleEndedIterator<Item = String> + Clone + '_ {
+    text.lines()
+        .filter_map(clean)
+        .filter(|line| !line.starts_with(['{', '[']))
+}
+
+impl Reply {
+    fn failure(&self, result: Option<&Value>) -> SearchError {
+        let errors = String::from_utf8_lossy(&self.errors);
+        if errors.contains("error: unknown option") {
+            return SearchError::Outdated(self.program.clone());
+        }
+        let text = |said: &str| clean(&sentences(said).collect::<Vec<_>>().join(" "));
+        let said = match result {
+            Some(result) => ["/result", "/errors/0"]
+                .iter()
+                .find_map(|place| text(result.pointer(place)?.as_str()?)),
+            // Without an account, some versions print plain text.
+            None => text(&String::from_utf8_lossy(&self.said)),
+        };
+        let complaint = || {
+            let mut lines = sentences(&errors);
+            let last = lines.clone().next_back();
+            lines
+                .find(|line| line.to_ascii_lowercase().starts_with("error"))
+                .or(last)
+        };
+        let ended = || self.status.map(|status| status.to_string());
+        SearchError::Failed(said.or_else(complaint).or_else(ended).unwrap_or_default())
+    }
 }
 
 #[derive(Deserialize)]
@@ -320,22 +429,23 @@ struct Match {
 }
 
 /// What the schema of the question asked for.
-pub(super) fn structured<T: DeserializeOwned>(answer: &[u8]) -> Result<T, SearchError> {
-    let answer: Answer<T> = serde_json::from_slice(answer).map_err(|_| {
-        // Without an account, some versions print plain text.
-        let said = clean(&String::from_utf8_lossy(answer));
-        SearchError::Failed(said.unwrap_or_default())
-    })?;
-    let said = answer.result.as_deref().and_then(clean);
-    answer
-        .structured_output
-        .filter(|_| !answer.is_error)
-        .ok_or_else(|| SearchError::Failed(said.unwrap_or_default()))
+pub(super) fn structured<T: DeserializeOwned>(reply: &Reply) -> Result<T, SearchError> {
+    let result = result_in(&reply.said);
+    result
+        .as_ref()
+        .and_then(|result| {
+            let output = result.get("structured_output");
+            let text = || serde_json::from_str(result.get("result")?.as_str()?).ok();
+            output
+                .and_then(|output| T::deserialize(output).ok())
+                .or_else(text)
+        })
+        .ok_or_else(|| reply.failure(result.as_ref()))
 }
 
 /// `ids` are what was in the list, in its order.
-pub(super) fn read_answer(answer: &[u8], ids: &[&str]) -> Result<SearchAnswer, SearchError> {
-    let found: Matches = structured(answer)?;
+pub(super) fn read_answer(reply: &Reply, ids: &[&str]) -> Result<SearchAnswer, SearchError> {
+    let found: Matches = structured(reply)?;
     let mut seen = HashSet::new();
     let returned = found.matches.len();
     let matches: Vec<_> = found
@@ -393,11 +503,26 @@ mod tests {
         };
         let runs = SearchRuns::default();
         let run = runs.begin(1);
-        let said = ask(&run, stand_in::program(), question, &HashMap::new()).unwrap();
-        let said = String::from_utf8(said).unwrap();
+        let reply = ask(&run, stand_in::program(), question, &HashMap::new()).unwrap();
+        let said = String::from_utf8(reply.said).unwrap();
         let parts: Vec<_> = said.split('\u{1f}').collect();
         assert!(parts.contains(&"Say \"yes\".\nAnd 100% <no> more: ^ & |"));
         assert!(parts.contains(&r#"{"type":"object"}"#));
         assert_eq!(*parts.last().unwrap(), text);
+    }
+
+    #[test]
+    fn hears_why_claude_fails() {
+        let question = Question {
+            instructions: "x",
+            schema: "{}",
+            text: "fail".into(),
+        };
+        let run = SearchRuns::default().begin(1);
+        let reply = ask(&run, stand_in::program(), question, &HashMap::new()).unwrap();
+        assert_eq!(
+            structured::<Value>(&reply),
+            Err(SearchError::Failed("Error: no shell".into()))
+        );
     }
 }

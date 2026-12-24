@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { errorMessage } from "@/lib/errors";
 import type { ClaudeSearch } from "@/lib/tauri/claude";
@@ -18,6 +19,21 @@ export type Answer =
   | { state: "none" }
   | { state: "asking" }
   | Exclude<ClaudeSearch, { state: "cancelled" }>;
+
+/** Why there is no answer, or null. */
+export function failureOf(answer: Answer, t: TFunction): string | null {
+  switch (answer.state) {
+    case "timedOut":
+    case "noClaude":
+      return t(`claude.search.${answer.state}`);
+    case "outdated":
+      return t("claude.search.outdated", { program: answer.program });
+    case "failed":
+      return t("claude.search.failed", { said: answer.said });
+    default:
+      return null;
+  }
+}
 
 export type ClaudeQuestion = {
   answer: Answer;

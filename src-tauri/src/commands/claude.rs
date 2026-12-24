@@ -145,6 +145,10 @@ pub enum ClaudeSearch {
     TimedOut,
     /// There is no `claude` program to ask.
     NoClaude,
+    /// This one is too old for this.
+    Outdated {
+        program: String,
+    },
     /// What Claude said instead of an answer.
     Failed {
         said: String,
@@ -168,6 +172,7 @@ impl From<Result<SearchAnswer, SearchError>> for ClaudeSearch {
             Err(SearchError::Cancelled) => Self::Cancelled,
             Err(SearchError::TimedOut) => Self::TimedOut,
             Err(SearchError::NoClaude) => Self::NoClaude,
+            Err(SearchError::Outdated(program)) => Self::Outdated { program },
             Err(SearchError::Failed(said)) => Self::Failed { said },
         }
     }

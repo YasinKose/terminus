@@ -541,6 +541,12 @@ pub fn stash_push(project_root: &Path, message: Option<&str>) -> Result<(), AppE
     let sig = signature(&repo)?;
     let msg = message.unwrap_or("WIP from Terminus");
     let mut repo = repo;
+    // A change right after the last checkout can leave a file with the size and
+    // the time that the index knows. libgit2 would stash it without that change
+    // and then undo it. Writing the index marks such files to be read.
+    repo.index()
+        .and_then(|mut index| index.write())
+        .map_err(map_git)?;
     repo.stash_save(&sig, msg, Some(StashFlags::INCLUDE_UNTRACKED))
         .map_err(map_git)?;
     Ok(())
@@ -745,6 +751,29 @@ mod tests {
         fs::write(path.join("README.md"), "four\n").unwrap();
         stash_push(&path, None).unwrap();
         assert_eq!(stash_list(&path).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn stashes_a_change_that_only_its_content_shows() {
+        let (_dir, path) = init_repo();
+        let file = path.join("README.md");
+        let repo = Repository::open(&path).unwrap();
+        // The time of the last change of its data cannot be set by a test.
+        let mut config = repo.config().unwrap();
+        config.set_bool("core.trustctime", false).unwrap();
+        // As when all of it happens within one step of a coarse clock.
+        let then = fs::metadata(&file).unwrap().modified().unwrap();
+        fs::write(&file, "three\n").unwrap();
+        for changed in [file.clone(), path.join(".git/index")] {
+            let changed = fs::File::options().write(true).open(changed).unwrap();
+            changed.set_modified(then).unwrap();
+        }
+
+        stash_push(&path, None).unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap().trim(), "hello");
+        let stash = stash_list(&path).unwrap().remove(0);
+        stash_pop(&path, &stash.id).unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap().trim(), "three");
     }
 
     #[test]

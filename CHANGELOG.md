@@ -88,6 +88,8 @@
   screen no longer keeps that screen and its mouse.
 - The Git panel only takes back the stash that it showed, and leaves out other
   worktrees and repositories inside the folder.
+- Stashing no longer loses a change that was made in the same moment as the last
+  checkout and left the file at the same size.
 
 ## 0.4.0 — 2026-12-23
 

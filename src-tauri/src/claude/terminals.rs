@@ -137,6 +137,7 @@ pub enum TerminalState {
     Idle,
     Unknown,
     Exited,
+    Stopped,
     NotStarted,
 }
 
@@ -154,6 +155,9 @@ impl TerminalState {
             Self::Idle => "idle, its last turn is over and the user has seen it",
             Self::Unknown => "quiet, but its program does not tell what it does",
             Self::Exited => "its shell has ended",
+            Self::Stopped => {
+                "stopped by the user to free memory, nothing runs there until they continue it"
+            }
             Self::NotStarted => "not started since the app was opened",
         }
     }

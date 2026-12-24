@@ -543,14 +543,16 @@ describe("gitStore", () => {
       expect(store().movedTo).toBeNull();
     });
 
-    it("tells which session a terminal had", async () => {
+    it("tells which session a terminal had, and where it was", async () => {
       const claude = "0b9d6a52-6c1e-4a53-9d0a-0f0c6f4f1a01";
-      useSessionMemory.setState({ entries: { main: { claude } } });
+      const memory = { claude, stopped: true, cwd: "/shop-fix" };
+      useSessionMemory.setState({ entries: { main: memory } });
       await store().refresh(at("p", "main"));
       expect(api.locate).toHaveBeenLastCalledWith({
         projectId: "p",
         sessionId: "main",
         claude,
+        folder: "/shop-fix",
         pinned: null,
       });
       useSessionMemory.setState({ entries: {} });

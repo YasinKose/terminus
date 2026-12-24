@@ -5,6 +5,8 @@ import {
 } from "@/features/sessions/everyTerminal";
 import { workState } from "@/features/sessions/rowState";
 import { getDefaultTerminalRuntimeRegistryIfInitialized } from "@/features/terminal/runtime";
+import { useSessionMemory } from "@/features/sessions/sessionMemory";
+import { isStopped } from "@/features/terminal/stopped";
 import { useTerminalStore } from "@/features/terminal/terminalStore";
 import { currentPane } from "@/features/workspaces/layout";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
@@ -51,7 +53,8 @@ function describe(
   const { sessionId: id, title, claude, leaf, workspace, project } = terminal;
   const { waiting, since, programs } = useAttentionStore.getState();
   const session = useTerminalStore.getState().sessions[id];
-  const cwd = session?.cwd ?? leaf.initialCwd;
+  const kept = useSessionMemory.getState().entries[id]?.cwd;
+  const cwd = session?.cwd ?? kept ?? leaf.initialCwd;
   return {
     id,
     title,
@@ -59,7 +62,7 @@ function describe(
     workspace: workspace.name,
     folder: cwd ? folderInside(cwd, project?.canonicalPath) : null,
     program: session?.foregroundProcessTitle ?? null,
-    state: workState(session, waiting[id], programs[id]),
+    state: workState(session, waiting[id], programs[id], isStopped(id)),
     since: since[id] ?? programs[id]?.since ?? null,
     // The user was told that Claude gets the questions, not how programs end.
     message: programs[id]?.state === "blocked" ? programs[id].message : null,

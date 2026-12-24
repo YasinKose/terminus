@@ -40,6 +40,8 @@ export interface GitLocateInput {
   sessionId: string | null;
   /** The Claude Code session that this terminal had last. */
   claude: string | null;
+  /** Where the shell of a terminal was that the user has stopped. */
+  folder: string | null;
   /** This worktree instead, as long as it is there. */
   pinned: string | null;
 }

@@ -59,7 +59,6 @@ describe("closeRequestStore", () => {
       workspaceId: "w1",
       projectId: "p1",
       title: "Terminal",
-      terminalCount: 1,
     });
     expect(useCloseRequestStore.getState().request?.kind).toBe("terminal");
     useCloseRequestStore.getState().cancel();
@@ -124,7 +123,6 @@ describe("closeRequestStore", () => {
         workspaceId: "w1",
         projectId: "p1",
         title: "Terminal",
-        terminalCount: 1,
       },
       { ptyApi, registry },
     );
@@ -269,6 +267,5 @@ function seedTerminalCloseFixture(): Extract<
     workspaceId: "w1",
     projectId: "p1",
     title: "Terminal",
-    terminalCount: 1,
   };
 }

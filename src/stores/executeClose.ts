@@ -1,10 +1,21 @@
 import { parseRoot } from "@/features/panes/parseRoot";
 import { removePane } from "@/features/panes/tree";
-import { freezeSessions, forgetResume } from "@/features/claude/resume";
+import {
+  forgetResume,
+  freezeSessions,
+  lookOnceMore,
+} from "@/features/claude/resume";
+import { findLiveSession } from "@/features/terminal/liveSession";
 import { getDefaultTerminalRuntimeRegistryIfInitialized } from "@/features/terminal/runtime";
 import { forgetTerminal } from "@/features/notifications/attention";
 import { findTerminal } from "@/features/notifications/findTerminal";
 import { useSessionMemory } from "@/features/sessions/sessionMemory";
+import { resolveSplitCwd } from "@/features/terminal/splitCwd";
+import {
+  canStop,
+  isStopped,
+  whileStopping,
+} from "@/features/terminal/stopped";
 import {
   runningTerminals,
   useTerminalStore,
@@ -136,6 +147,32 @@ function askAgain(request: CloseRequest, changed: CloseRequest): void {
 /** Closes that go on; quitting waits until they are saved. */
 const underWay = new Set<Promise<void>>();
 
+function noteUnderWay(action: Promise<void>): Promise<void> {
+  const done = () => underWay.delete(action);
+  underWay.add(action);
+  action.then(done, done);
+  return action;
+}
+
+/** Until then, ending every terminal would leave some of it undone. */
+export async function closesSettled(): Promise<void> {
+  await Promise.allSettled(underWay);
+}
+
+/** What goes on with a terminal; the next thing waits for it. */
+const turns = new Map<string, Promise<void>>();
+
+function inTurn(sessionId: string, action: () => Promise<void>): Promise<void> {
+  const before = turns.get(sessionId);
+  const turn = before ? before.then(action, action) : action();
+  const done = () => {
+    if (turns.get(sessionId) === turn) turns.delete(sessionId);
+  };
+  turns.set(sessionId, turn);
+  turn.then(done, done);
+  return turn;
+}
+
 function workspacesOf(projectId: string): WorkspaceView[] {
   return useWorkspaceStore.getState().listForProject(projectId);
 }
@@ -173,17 +210,74 @@ async function closeTerminal(
   ptyApi: PtyApi,
   registry: FindRegistry,
 ): Promise<void> {
+  const wasStopped = isStopped(sessionId);
   // Known as closing, no shell starts in it should it come on screen meanwhile.
   useTerminalStore.getState().ensureSession(sessionId, projectId);
   await endProgram(sessionId, ptyApi);
   try {
     await changeLayout(() => takeOut(sessionId));
   } catch (error) {
-    keepEnded(sessionId);
+    if (wasStopped) useTerminalStore.getState().removeSession(sessionId);
+    else keepEnded(sessionId);
     throw error;
   }
   letGo(sessionId, registry);
   useSessionMemory.getState().forget(sessionId);
+}
+
+/**
+ * Ends a terminal as quitting does, but keeps its place and what is known about
+ * it. Nothing ends before that is saved.
+ */
+async function stop(
+  sessionId: string,
+  ptyApi: PtyApi,
+  registry: FindRegistry,
+): Promise<void> {
+  const memory = () => useSessionMemory.getState();
+  // A shell that is only starting could not be found, and would run on.
+  const settled = () =>
+    findLiveSession(
+      getDefaultTerminalRuntimeRegistryIfInitialized()?.get(sessionId),
+    )?.settled();
+  await settled();
+  const [cwd] = await Promise.all([
+    resolveSplitCwd(sessionId, ptyApi),
+    lookOnceMore(sessionId),
+  ]);
+  // It can have come on screen for the first time meanwhile.
+  await settled();
+  const found = findTerminal(useWorkspaceStore.getState().workspaces, sessionId);
+  if (!found || !canStop(found.leaf)) return;
+  if (useUiStore.getState().closingWorkspaces.includes(found.workspace.id)) {
+    return;
+  }
+
+  const before = memory().entries[sessionId];
+  memory().remember(sessionId, {
+    stopped: true,
+    cwd: cwd || undefined,
+    autoResume: undefined,
+  });
+  // The app is about to close, and nothing can be noted any more.
+  if (!memory().entries[sessionId]?.stopped) return;
+  try {
+    await memory().flush();
+    // Also without a session here: the page can have been loaded again.
+    await endProgram(sessionId, ptyApi);
+  } catch (error) {
+    memory().remember(sessionId, {
+      stopped: before?.stopped,
+      cwd: before?.cwd,
+      autoResume: before?.autoResume,
+    });
+    // The user hears of the first failure; this one is tried again later.
+    memory()
+      .flush()
+      .catch((failure) => console.warn("still noted as stopped", failure));
+    throw error;
+  }
+  letGo(sessionId, registry);
 }
 
 /** Returns false when a shell runs that the user did not agree to end. */
@@ -203,6 +297,8 @@ async function closeApplication(
   // No shell starts any more, not even while the last answers come in.
   useUiStore.getState().setQuitting(true);
   try {
+    // What the user stopped is noted before nothing can be noted any more.
+    await closesSettled();
     // Ending the programs must not look like the user ended them.
     await freezeSessions();
     if (runningTerminals(sessions()).some((id) => !agreed.includes(id))) {
@@ -213,7 +309,7 @@ async function closeApplication(
       await endProgram(id, ptyApi);
       ended.push(id);
     }
-    await Promise.allSettled(underWay);
+    await closesSettled();
     useCloseRequestStore.getState().setAllowExit(true);
     await destroyWindow();
   } catch (error) {
@@ -231,12 +327,23 @@ export function executeClose(
   deps: ExecuteCloseDeps = {},
 ): Promise<void> {
   const closing = close(request, deps);
-  if (request.kind !== "application") {
-    const done = () => underWay.delete(closing);
-    underWay.add(closing);
-    closing.then(done, done);
-  }
-  return closing;
+  return request.kind === "application" ? closing : noteUnderWay(closing);
+}
+
+/** Ends what runs in a terminal until the user goes on with it. */
+export function stopTerminal(
+  sessionId: string,
+  deps: ExecuteCloseDeps = {},
+): Promise<void> {
+  const registry = () =>
+    deps.registry ?? getDefaultTerminalRuntimeRegistryIfInitialized();
+  return noteUnderWay(
+    inTurn(sessionId, () =>
+      whileStopping(sessionId, () =>
+        stop(sessionId, deps.ptyApi ?? tauriPtyApi, registry),
+      ),
+    ),
+  );
 }
 
 async function close(
@@ -253,7 +360,13 @@ async function close(
       if (!findTerminal(useWorkspaceStore.getState().workspaces, sessionId)) {
         throw new Error(`terminal not found: ${sessionId}`);
       }
-      await closeTerminal(request, ptyApi, registry);
+      await inTurn(sessionId, async () => {
+        // It can have been closed while this waited.
+        const { workspaces } = useWorkspaceStore.getState();
+        if (findTerminal(workspaces, sessionId)) {
+          await closeTerminal(request, ptyApi, registry);
+        }
+      });
       break;
     }
     case "workspace": {

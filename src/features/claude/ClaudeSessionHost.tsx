@@ -1,11 +1,13 @@
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
+import { toast } from "sonner";
 import { observeProgram } from "@/features/notifications/attention";
 import { useSessionMemory } from "@/features/sessions/sessionMemory";
 import { useTerminalStore } from "@/features/terminal/terminalStore";
+import { isBeingStopped } from "@/features/terminal/stopped";
 import { reportError } from "@/lib/errors";
 import {
-  dismissResume,
+  claudeEnded,
   forgetResume,
   resumeClaude,
   runsClaude,
@@ -26,6 +28,7 @@ export function ClaudeSessionHost() {
       for (const [id, session] of Object.entries(sessions)) {
         const before = previous.sessions[id];
         if (session === before) continue;
+        if (session.status === "closing" || isBeingStopped(id)) continue;
         // A new shell has no name of its own yet; the known one stays.
         if (before && session.title !== before.title) {
           const { title, fallbackTitle } = session;
@@ -33,11 +36,13 @@ export function ClaudeSessionHost() {
             title: title === fallbackTitle ? undefined : title,
           });
         }
-        if (runsClaude(session) !== runsClaude(before)) {
+        if (before?.status === "closing") {
+          // Terminus ended it and could not remove it; it can still go on.
+          observeProgram(id, null);
+        } else if (runsClaude(session) !== runsClaude(before)) {
           if (runsClaude(session)) void trackClaude();
-          // Back at the prompt: the user is done with it.
           else {
-            dismissResume(id);
+            claudeEnded(id);
             observeProgram(id, null);
           }
         }
@@ -45,12 +50,29 @@ export function ClaudeSessionHost() {
           continue;
         }
         forgetResume(id);
-        if (memory.entries[id]?.autoResume) {
-          memory.remember(id, { autoResume: undefined });
-          // Saved first: after a crash it is an offer, no longer a promise.
-          resumeClaude(id, { unasked: true, after: memory.flush() }).catch(
-            (error) => reportError(t("claude.resume.failed"), error),
+        const { autoResume, stopped, claude, cwd } = memory.entries[id] ?? {};
+        if (!autoResume && !stopped) continue;
+        if (cwd && session.cwd && session.cwd !== cwd) {
+          toast.warning(
+            t("terminal.stopped.otherFolder", { now: session.cwd, folder: cwd }),
           );
+        }
+        memory.remember(id, {
+          autoResume: undefined,
+          stopped: undefined,
+          cwd: undefined,
+        });
+        // Saved first: after a crash it is an offer, no longer a promise.
+        const saved = memory.flush();
+        if (claude) {
+          resumeClaude(id, {
+            unasked: true,
+            afterStop: stopped,
+            after: saved,
+          }).catch((error) => reportError(t("claude.resume.failed"), error));
+        } else {
+          // It is tried again with the next change.
+          saved.catch((error) => console.warn("still noted as stopped", error));
         }
       }
     });

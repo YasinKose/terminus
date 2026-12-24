@@ -105,6 +105,21 @@ it("tells folders only as far as they are inside the project", () => {
   expect(folderInside("/srv/data", undefined)).toBe("…/data");
 });
 
+it("tells that one is stopped, and where it was", async () => {
+  useTerminalStore.setState({ sessions: {} });
+  useSessionMemory.setState({
+    entries: { a: { claude: "claude-a", stopped: true, cwd: "/w/shop/api" } },
+  });
+  const [stopped, other] = await describeTerminals([]);
+  expect(stopped).toMatchObject({
+    state: "stopped",
+    folder: "api",
+    claudeId: "claude-a",
+  });
+  expect(other).toMatchObject({ state: "notStarted" });
+  useSessionMemory.setState({ entries: {} });
+});
+
 it("describes every terminal, with counts instead of its output", async () => {
   useTerminalStore.setState((state) => ({
     sessions: {

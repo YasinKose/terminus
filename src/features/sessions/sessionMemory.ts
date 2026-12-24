@@ -3,6 +3,7 @@ import { tauriSettingsApi, type SettingsApi } from "@/lib/tauri/settings";
 
 export const SESSION_MEMORY_KEY = "sessionMemory";
 export const SAVE_AFTER_MS = 2000;
+export const RETRY_AFTER_MS = 30_000;
 const MAX_TITLE_LENGTH = 200;
 const CLAUDE_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -19,6 +20,10 @@ export type SessionMemory = {
   claudeTitle?: string;
   /** Imported: continue that session as soon as the terminal is first shown. */
   autoResume?: boolean;
+  /** The user stopped it: no shell runs there until they go on with it. */
+  stopped?: boolean;
+  /** Where the shell of a stopped terminal was. */
+  cwd?: string;
 };
 
 type SessionMemoryState = {
@@ -47,7 +52,8 @@ export function setSessionMemoryApi(
 
 function parseEntry(raw: unknown): SessionMemory | null {
   if (typeof raw !== "object" || raw === null) return null;
-  const { title, claude, claudeTitle, autoResume } = raw as Record<string, unknown>;
+  const { title, claude, claudeTitle, autoResume, stopped, cwd } =
+    raw as Record<string, unknown>;
   const entry: SessionMemory = {
     ...(typeof title === "string" && title
       ? { title: title.slice(0, MAX_TITLE_LENGTH) }
@@ -59,6 +65,8 @@ function parseEntry(raw: unknown): SessionMemory | null {
     ...(autoResume === true && isClaudeSessionId(claude)
       ? { autoResume: true }
       : {}),
+    ...(stopped === true ? { stopped } : {}),
+    ...(stopped === true && typeof cwd === "string" && cwd ? { cwd } : {}),
   };
   return Object.keys(entry).length > 0 ? entry : null;
 }
@@ -79,7 +87,7 @@ export const useSessionMemory = create<SessionMemoryState>((set, get) => {
     get()
       .flush()
       .catch((error) => {
-        // Only names and resume offers are at stake; the next change retries.
+        // Only names and resume offers are at stake, and it is tried again.
         console.warn("could not save session memory", error);
       });
 
@@ -128,6 +136,9 @@ export const useSessionMemory = create<SessionMemoryState>((set, get) => {
         await api.saveSetting(SESSION_MEMORY_KEY, get().entries);
       } catch (error) {
         dirty = true;
+        if (!frozen) {
+          timer ??= setTimeout(() => void flushQuietly(), RETRY_AFTER_MS);
+        }
         throw error;
       }
     },

@@ -39,6 +39,8 @@ function ShortcutHarness() {
       splitHorizontal: () => setLastCommand("horizontal"),
       splitVertical: () => setLastCommand("vertical"),
       closePane: () => undefined,
+      stopTerminal: () => undefined,
+      continueTerminal: () => undefined,
       hidePane: () => undefined,
       toggleWaiting: () => undefined,
       answerQuestions: () => undefined,

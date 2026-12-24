@@ -33,6 +33,9 @@ const COALESCE_MAX_BYTES: usize = 64 * 1024;
 const COALESCE_WINDOW: Duration = Duration::from_millis(8);
 const CLOSE_WAIT: Duration = Duration::from_millis(500);
 const FORCE_CLOSE_WAIT: Duration = Duration::from_millis(500);
+/// What a program may take to save its work after the shell around it has ended.
+#[cfg(unix)]
+const SAVE_WAIT: Duration = Duration::from_secs(5);
 const THREAD_JOIN_WAIT: Duration = Duration::from_millis(250);
 const PROCESS_POLL_INTERVAL: Duration = Duration::from_millis(250);
 /// For a program that does not read what it gets.
@@ -589,6 +592,13 @@ impl PtySession {
             self.force_shutdown(foreground_process_group);
             self.wait_for_waiter(FORCE_CLOSE_WAIT);
         }
+        #[cfg(unix)]
+        if let (Some(group), Some(shell)) = (
+            foreground_process_group.filter(|group| *group > 0),
+            self.shell_process(),
+        ) {
+            thread::spawn(move || end_leftovers(group, shell, SAVE_WAIT));
+        }
 
         self.join_threads_bounded(THREAD_JOIN_WAIT);
     }
@@ -986,5 +996,47 @@ fn read_loop(reader: &mut Box<dyn Read + Send>, reads: &SyncSender<Vec<u8>>) {
             Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
             Err(_) => break,
         }
+    }
+}
+
+/// A shell ends at once, but what ran in it can go on although it was told to
+/// end as well: it saves its work, or takes no notice.
+#[cfg(unix)]
+fn end_leftovers(process_group: i32, shell: i32, patience: Duration) {
+    let deadline = Instant::now() + patience;
+    // SAFETY: kill(2) with a negative, validated id is for a process group;
+    // signal 0 only asks whether it is there.
+    let signal = |signal| unsafe { libc::kill(-process_group, signal) } == 0;
+    // Another program can get the number of one that has ended, but never in the
+    // session of this shell. The first of a group can end before the others.
+    // SAFETY: getsid(2) only reads.
+    let is_ours = || [-1, shell].contains(&unsafe { libc::getsid(process_group) });
+    while is_ours() && signal(0) {
+        if Instant::now() >= deadline {
+            signal(libc::SIGKILL);
+            return;
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::os::unix::process::CommandExt;
+
+    #[test]
+    fn leaves_a_program_alone_that_only_got_the_number() {
+        let mut program = std::process::Command::new("/bin/sleep")
+            .arg("30")
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let group = program.id() as i32;
+        let shell = unsafe { libc::getsid(0) };
+        end_leftovers(group, shell + 1, Duration::ZERO);
+        assert!(program.try_wait().unwrap().is_none());
+        end_leftovers(group, shell, Duration::ZERO);
+        assert!(!program.wait().unwrap().success());
     }
 }

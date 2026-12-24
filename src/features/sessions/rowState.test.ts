@@ -17,6 +17,9 @@ it("tells how the work goes rather than what the screen does", () => {
   expect(workState(running("quiet"), undefined, program("working"))).toBe("working");
   expect(workState(running("active"), undefined, undefined)).toBe("active");
   expect(workState(undefined, undefined, undefined)).toBe("notStarted");
+  expect(workState(undefined, undefined, undefined, true)).toBe("stopped");
+  // Its shell runs again.
+  expect(workState(running("quiet"), undefined, undefined, true)).toBe("quiet");
   const codex = { ...running("quiet"), foregroundProcessTitle: "Codex" };
   expect(workState(codex, undefined, undefined)).toBe("unknown");
   expect(workState(codex, undefined, program("idle"))).toBe("idle");

@@ -90,7 +90,7 @@ fn project_folders(
 }
 
 /// What a new terminal with the default profile gets.
-fn default_env(
+pub(super) fn default_env(
     app: &AppHandle,
     state: &SharedAppState,
 ) -> Result<HashMap<String, String>, AppError> {

@@ -62,7 +62,7 @@ it.each(["ls\r", "ls\r\n", "ls\n"])("takes %j for one line", (text) => {
 it("pastes nothing into the shell that comes next", async () => {
   const found = vi.spyOn(liveSession, "findLiveSession");
   const isShell = (number: number) =>
-    found.mockReturnValue({ shells: () => number } as LiveSession);
+    found.mockReturnValue({ shell: () => number } as LiveSession);
   isShell(1);
   invoke.mockImplementation(async () => {
     isShell(2);

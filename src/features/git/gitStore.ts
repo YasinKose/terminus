@@ -212,10 +212,12 @@ export const useGitStore = create<GitStoreState>((set, get) => {
         const pinned = pins[target.projectId] ?? null;
         const staysAt = stays && !isOther ? shown : null;
         const { sessionId } = target;
-        const memory = useSessionMemory.getState().entries;
+        const { entries } = useSessionMemory.getState();
+        const memory = sessionId ? entries[sessionId] : undefined;
         place = await api.locate({
           ...target,
-          claude: (sessionId && memory[sessionId]?.claude) || null,
+          claude: memory?.claude ?? null,
+          folder: memory?.cwd ?? null,
           pinned: staysAt ?? pinned,
         });
         const { root, worktrees, work, isOfProject } = place;

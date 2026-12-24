@@ -14,6 +14,7 @@ const MARKS: Record<WorkState, [DotShape, string]> = {
   idle: ["dash", "text-muted-foreground"],
   unknown: ["points", "text-muted-foreground"],
   exited: ["square", "text-muted-foreground"],
+  stopped: ["bars", "text-muted-foreground"],
   notStarted: ["square", "text-muted-foreground"],
 };
 

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { findTerminal } from "@/features/notifications/findTerminal";
 import { createTerminalLeaf, type PaneNode } from "@/features/panes/model";
+import { useSessionMemory } from "@/features/sessions/sessionMemory";
 import { useTerminalStore } from "@/features/terminal/terminalStore";
 import { useUiStore } from "@/features/ui/uiStore";
 import { WorkspaceArea } from "@/features/workspaces/WorkspaceArea";
@@ -128,6 +129,16 @@ it("starts no shell for a look", () => {
   expect(screen.getByText("This terminal has not started yet")).toBeVisible();
   expect(screen.queryByTestId("terminal-late")).toBeNull();
   expect(onScreen()).toEqual([]);
+});
+
+it("shows that one is stopped, without starting it or its neighbours", () => {
+  useSessionMemory.setState({ entries: { e: { stopped: true } } });
+  render(show("e"));
+  expect(screen.queryByText("This terminal has not started yet")).toBeNull();
+  expect(screen.getByTestId("terminal-e")).toBeInTheDocument();
+  expect(onScreen()).toEqual(["e"]);
+  expect(useTerminalStore.getState().sessions.e).toBeUndefined();
+  useSessionMemory.setState({ entries: {} });
 });
 
 it("shows a running one alone where nothing else has started", () => {

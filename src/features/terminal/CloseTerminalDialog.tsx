@@ -8,23 +8,45 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { runsClaude } from "@/features/claude/resume";
+import { useAttentionStore } from "@/features/notifications/attention";
+import { findTerminal } from "@/features/notifications/findTerminal";
+import { useSessionMemory } from "@/features/sessions/sessionMemory";
+import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import type { CloseRequest } from "@/stores/closeRequestStore";
-import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useIsStopped } from "./stopped";
+import { useTerminalStore } from "./terminalStore";
 
 export type CloseTerminalDialogProps = {
   request: Extract<CloseRequest, { kind: "terminal" }>;
-  onConfirm: (dontAskAgain: boolean) => void;
+  onConfirm: () => void;
+  onStop: () => void;
   onCancel: () => void;
 };
 
+/** Asks whether a terminal is only stopped for now, or removed for good. */
 export function CloseTerminalDialog({
   request,
   onConfirm,
+  onStop,
   onCancel,
 }: CloseTerminalDialogProps) {
   const { t } = useTranslation();
-  const [dontAskAgain, setDontAskAgain] = useState(false);
+  const { sessionId, title } = request;
+  const workspaces = useWorkspaceStore((s) => s.workspaces);
+  const leaf = findTerminal(workspaces, sessionId)?.leaf;
+  const hasClaude = useTerminalStore((s) => runsClaude(s.sessions[sessionId]));
+  const isWorking = useAttentionStore(
+    (s) => s.programs[sessionId]?.state === "working",
+  );
+  const claude = useSessionMemory((s) => s.entries[sessionId]?.claude);
+  const isEnding = useTerminalStore(
+    (s) => s.sessions[sessionId]?.status === "closing",
+  );
+  const isStopped = useIsStopped(sessionId);
+  const offersStop =
+    leaf !== undefined && !leaf.tmuxSession && !isStopped && !isEnding;
 
   return (
     <AlertDialog
@@ -35,45 +57,87 @@ export function CloseTerminalDialog({
     >
       <AlertDialogContent data-testid="close-terminal-dialog">
         <AlertDialogHeader>
-          <AlertDialogTitle>{t("closeDialogs.terminal.title")}</AlertDialogTitle>
-          <AlertDialogDescription>
-            {t("closeDialogs.terminal.description", { name: request.title })}
-            {request.terminalCount > 1
-              ? ` ${t("closeDialogs.terminal.affects", {
-                  count: request.terminalCount,
-                })}`
-              : null}
+          <AlertDialogTitle>
+            {t(
+              offersStop
+                ? "closeDialogs.terminal.stopOrClose"
+                : "closeDialogs.terminal.title",
+            )}
+          </AlertDialogTitle>
+          <AlertDialogDescription asChild>
+            {offersStop ? (
+              <div className="w-full min-w-0 space-y-2.5">
+                <p className="truncate font-medium text-foreground" translate="no">
+                  {title}
+                </p>
+                <Choice
+                  name={t("closeDialogs.terminal.stop")}
+                  text={t(
+                    claude
+                      ? "closeDialogs.terminal.stopClaude"
+                      : "closeDialogs.terminal.stopShell",
+                  )}
+                />
+                <Choice
+                  name={t("closeDialogs.terminal.closeForGood")}
+                  text={t("closeDialogs.terminal.closeDescription")}
+                />
+                {hasClaude && isWorking ? (
+                  <Warning>{t("closeDialogs.terminal.working")}</Warning>
+                ) : null}
+                {hasClaude && !claude ? (
+                  <Warning>{t("closeDialogs.terminal.unknownClaude")}</Warning>
+                ) : null}
+              </div>
+            ) : (
+              <p>
+                {t(
+                  isStopped
+                    ? "closeDialogs.terminal.stoppedDescription"
+                    : "closeDialogs.terminal.description",
+                  { name: title },
+                )}
+              </p>
+            )}
           </AlertDialogDescription>
         </AlertDialogHeader>
-        <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-border/80 bg-surface-sunken/70 px-3 py-2.5">
-          <input
-            type="checkbox"
-            checked={dontAskAgain}
-            onChange={(event) => setDontAskAgain(event.target.checked)}
-            className="mt-0.5 size-4 shrink-0 accent-primary"
-          />
-          <span className="min-w-0">
-            <span className="block text-sm font-medium text-foreground">
-              {t("closeDialogs.dontAskAgain")}
-            </span>
-            <span className="mt-0.5 block text-xs leading-5 text-muted-foreground">
-              {t("closeDialogs.terminalPreference")}
-            </span>
-          </span>
-        </label>
         <AlertDialogFooter>
           <AlertDialogCancel onClick={onCancel}>
             {t("common.actions.cancel")}
           </AlertDialogCancel>
           <AlertDialogAction
             variant="destructive"
-            onClick={() => onConfirm(dontAskAgain)}
+            onClick={onConfirm}
             data-testid="close-terminal-confirm"
           >
-            {t("closeDialogs.terminal.action")}
+            {t(
+              offersStop
+                ? "closeDialogs.terminal.closeForGood"
+                : "closeDialogs.terminal.action",
+            )}
           </AlertDialogAction>
+          {offersStop ? (
+            <AlertDialogAction
+              onClick={onStop}
+              data-testid="stop-terminal-confirm"
+            >
+              {t("closeDialogs.terminal.stop")}
+            </AlertDialogAction>
+          ) : null}
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
   );
+}
+
+function Choice({ name, text }: { name: string; text: string }) {
+  return (
+    <p>
+      <span className="font-medium text-foreground">{name}:</span> {text}
+    </p>
+  );
+}
+
+function Warning({ children }: { children: string }) {
+  return <p className="text-status-warning">{children}</p>;
 }

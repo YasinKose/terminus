@@ -1,6 +1,7 @@
 import { freezeSessions } from "@/features/claude/resume";
 import { useSessionMemory } from "@/features/sessions/sessionMemory";
 import { create } from "zustand";
+import { closesSettled } from "@/stores/executeClose";
 import { errorMessage } from "@/lib/errors";
 import {
   tauriUpdatesApi,
@@ -96,6 +97,7 @@ export const useUpdateStore = create<UpdateStoreState>((set, get) => ({
     set({ phase: "installing", error: null });
     try {
       // Installing ends every terminal and restarts the app.
+      await closesSettled();
       await freezeSessions();
       await api.install();
     } catch (error) {

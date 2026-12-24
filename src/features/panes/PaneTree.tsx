@@ -37,7 +37,11 @@ import {
 } from "./tree";
 import type { LayoutChange } from "@/features/workspaces/layout";
 import { useSessionMemory } from "@/features/sessions/sessionMemory";
-import { hideSession } from "@/features/sessions/sessionActions";
+import {
+  hideSession,
+  requestCloseSession,
+} from "@/features/sessions/sessionActions";
+import { startAgain } from "@/features/terminal/stopped";
 import { reportError } from "@/lib/errors";
 import { cn } from "@/lib/utils/cn";
 import { sessionTitle } from "@/features/sessions/sessionTitle";
@@ -189,7 +193,6 @@ function TerminalLeafView({
       workspaceId,
       projectId,
       title: displayTitle,
-      terminalCount: 1,
     });
   };
 
@@ -208,6 +211,12 @@ function TerminalLeafView({
         onHide={hide}
         onRename={openRenameDialog}
         onSelectProfile={(profileId) => onSelectProfile(leaf.id, profileId)}
+        onStop={
+          leaf.tmuxSession
+            ? null
+            : () => requestCloseSession(leaf.id, { stops: true })
+        }
+        onContinue={() => startAgain(leaf.id, projectId)}
         onClose={requestClose}
       >
         <div
@@ -220,7 +229,10 @@ function TerminalLeafView({
           onMouseDown={activate}
           onFocus={(event) => {
             // The keyboard gets here too, and shortcuts act on this pane then.
-            if (!focused && event.target.closest(".xterm")) {
+            if (
+              !focused &&
+              event.target.closest(".xterm, [data-stopped-terminal]")
+            ) {
               onActivate?.(leaf.id);
             }
           }}

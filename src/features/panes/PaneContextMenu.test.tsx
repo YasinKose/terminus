@@ -7,6 +7,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import { useSessionMemory } from "@/features/sessions/sessionMemory";
 import { useTerminalStore } from "@/features/terminal/terminalStore";
 import {
   getDefaultTerminalRuntimeRegistry,
@@ -47,6 +48,8 @@ const actions = {
   onHide: vi.fn(),
   onRename: vi.fn(),
   onSelectProfile: vi.fn(),
+  onStop: vi.fn(),
+  onContinue: vi.fn(),
   onClose: vi.fn(),
 };
 
@@ -124,6 +127,29 @@ const choose = async (name: string | RegExp) => {
 };
 
 describe("PaneContextMenu", () => {
+  it("offers to stop what can be stopped, and to go on with it", async () => {
+    open();
+    expect(names()).not.toContain("Continue");
+    await choose("Stop terminal…");
+    await waitFor(() => expect(actions.onStop).toHaveBeenCalledOnce());
+    cleanup();
+
+    open({ onStop: null });
+    expect(names()).not.toContain("Stop terminal…");
+    cleanup();
+
+    useTerminalStore.setState({ sessions: {} });
+    useSessionMemory.setState({ entries: { t: { stopped: true } } });
+    open();
+    expect(names()).not.toContain("Stop terminal…");
+    for (const name of [/^Paste/, "Select all", /^Find in terminal/]) {
+      expect(item(name)).toHaveAttribute("data-disabled");
+    }
+    await choose("Continue");
+    await waitFor(() => expect(actions.onContinue).toHaveBeenCalledOnce());
+    useSessionMemory.setState({ entries: {} });
+  });
+
   it("pastes, copies and selects without the keyboard", async () => {
     look = { ...plain, selection: "total: 12" };
     open();

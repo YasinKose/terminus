@@ -11,6 +11,7 @@ export type RowState =
   | "unread"
   | "quiet"
   | "exited"
+  | "stopped"
   | "notStarted";
 
 /** The one thing a row says about its terminal, the most urgent first. */
@@ -21,11 +22,12 @@ export function rowState(
     | undefined,
   waiting: AttentionReason | undefined,
   program: ProgramActivity | undefined,
+  isStopped = false,
 ): RowState {
   if (waiting === "blocked" || program?.state === "blocked") return "blocked";
   if (session?.status === "error") return "failed";
   if (waiting) return waiting;
-  if (!session) return "notStarted";
+  if (!session) return isStopped ? "stopped" : "notStarted";
   if (session.status === "exited") return "exited";
   if (program?.state === "working") return "working";
   if (session.activity === "active") return "active";

@@ -31,7 +31,11 @@ import {
 } from "@/i18n";
 
 const SHORTCUTS_KEY = "shortcuts";
-const CONFIRM_TERMINAL_CLOSE_KEY = "confirmClose.terminal";
+/**
+ * Not the key of before 0.5.0: who turned that question off did not know yet
+ * that it would also offer to stop the terminal.
+ */
+const CONFIRM_TERMINAL_CLOSE_KEY = "confirmClose.stopOrClose";
 const CONFIRM_WORKSPACE_CLOSE_KEY = "confirmClose.workspace";
 const LANGUAGE_KEY = "ui.language";
 const AUTOMATIC_UPDATE_CHECK_KEY = "updates.automaticCheck";

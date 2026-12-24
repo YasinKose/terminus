@@ -35,7 +35,7 @@ describe("settingsStore", () => {
 
   it("hydrates terminal and workspace close confirmations independently", () => {
     useSettingsStore.getState().hydrateFromBootstrap({
-      "confirmClose.terminal": false,
+      "confirmClose.stopOrClose": false,
       "confirmClose.workspace": true,
     });
 
@@ -86,7 +86,7 @@ describe("settingsStore", () => {
     await setConfirmTerminalClose?.(false);
 
     expect(api.saveSetting).toHaveBeenCalledWith(
-      "confirmClose.terminal",
+      "confirmClose.stopOrClose",
       false,
     );
     expect(useSettingsStore.getState().confirmTerminalClose).toBe(false);

@@ -181,7 +181,7 @@
       "description": "Hangi yıkıcı kapatma işlemlerinin onay gerektireceğini seçin.",
       "terminal": {
         "label": "Terminali kapatmadan önce sor",
-        "description": "Kabuk işlemini sonlandırıp bölmesini kaldırmadan önce onay iste."
+        "description": "Kapalıyken X, terminali sormadan tamamen kapatır. Durdurma her zaman sorulur."
       },
       "workspace": {
         "label": "Çalışma alanını kapatmadan önce sor",
@@ -295,7 +295,9 @@
     "findInTerminals": "Tüm terminallerde ara",
     "prevCommand": "Önceki komuta git",
     "nextCommand": "Sonraki komuta git",
-    "askForTerminal": "Claude'a terminal buldur veya sor"
+    "askForTerminal": "Claude'a terminal buldur veya sor",
+    "stopTerminal": "Terminali durdur (belleği boşalt)",
+    "continueTerminal": "Durdurulan terminale devam et"
   },
   "commandPalette": {
     "title": "Komut paleti",
@@ -351,13 +353,20 @@
   },
   "closeDialogs": {
     "dontAskAgain": "Bir daha sorma",
-    "terminalPreference": "Terminal onaylarını Ayarlar'dan geri açabilirsiniz.",
     "workspacePreference": "Çalışma alanı onaylarını Ayarlar'dan geri açabilirsiniz.",
     "terminal": {
       "title": "Terminal kapatılsın mı?",
       "description": "“{{name}}” kapatılsın mı? Kabuk işlemi sonlandırılacak.",
-      "affects": "Bu işlem {{count}} terminali etkiler.",
-      "action": "Terminali kapat"
+      "action": "Terminali kapat",
+      "stopOrClose": "Durdurulsun mu, kapatılsın mı?",
+      "stop": "Durdur",
+      "stopClaude": "İçinde çalışanlar sonlanır ve kullandıkları bellek boşalır. Terminal yerinde kalır; Claude konuşmasına sonra bir düğmeyle kaldığı yerden devam edersiniz. Ekrandaki yazılar silinir.",
+      "stopShell": "İçinde çalışanlar sonlanır ve kullandıkları bellek boşalır. Terminal yerinde kalır; sonra bir düğmeyle yeniden başlatırsınız. Ekrandaki yazılar silinir.",
+      "closeForGood": "Tamamen kapat",
+      "closeDescription": "Terminal çalışma alanından da kalkar.",
+      "working": "Claude şu an çalışıyor. İki seçenekte de yaptığı iş yarıda kesilir.",
+      "unknownClaude": "Claude'un hangi konuşmada olduğu bilinmiyor. Durdurursanız o konuşmaya buradan devam edilemeyebilir.",
+      "stoppedDescription": "“{{name}}” durdurulmuş, içinde bir şey çalışmıyor. Kapatırsanız çalışma alanından kalkar ve buradan devam edilemez."
     },
     "workspace": {
       "title": "Çalışma alanı kapatılsın mı?",
@@ -439,6 +448,13 @@
           "description": "Türkçe klavyede @, # ve { karakterleri terminalde yazılamaz."
         }
       }
+    },
+    "stopped": {
+      "title": "Durduruldu",
+      "ending": "Durduruluyor…",
+      "start": "Terminali başlat",
+      "description": "Siz başlatana kadar burada hiçbir şey çalışmaz; Terminus'u yeniden açtığınızda da.",
+      "otherFolder": "Terminal başka bir klasörde başladı: {{now}}. Durdurulduğunda buradaydı: {{folder}}"
     }
   },
   "panes": {
@@ -480,9 +496,11 @@
       "rename": "Terminali yeniden adlandır…",
       "profile": "Profil",
       "globalDefault": "Genel varsayılan — {{name}}",
-      "close": "Terminali kapat…"
+      "close": "Terminali kapat…",
+      "stop": "Terminali durdur…",
+      "continue": "Devam et"
     },
-    "hide": "Gizle; program çalışmaya devam eder"
+    "hide": "Gizle; içinde çalışanlar devam eder"
   },
   "sourcePreview": {
     "region": "Kaynak önizlemesi",
@@ -700,7 +718,8 @@
     "openTerminal": "Terminal açılamadı",
     "changeLayout": "Yerleşim değiştirilemedi",
     "openFile": "Dosya açılamadı",
-    "passToAgent": "Ajana yazılamadı"
+    "passToAgent": "Ajana yazılamadı",
+    "stopTerminal": "Terminal durdurulamadı"
   },
   "updates": {
     "titlebar": "{{version}} sürümüne güncelle",
@@ -795,7 +814,7 @@
     "wakeNamed": "Ertelemeyi kaldır: {{name}}",
     "wakeHint": "Ertelemeyi kaldır",
     "onScreen": "Ekranda: {{name}}",
-    "hideHint": "Gizle; program çalışmaya devam eder",
+    "hideHint": "Gizle; içinde çalışanlar devam eder",
     "showHint": "Ekranda göster",
     "newIn": "{{name}} içinde yeni terminal",
     "states": {
@@ -810,7 +829,8 @@
       "idle": "Boşta",
       "unknown": "Durumu bilinmiyor",
       "exited": "Kapandı",
-      "notStarted": "Henüz başlamadı"
+      "notStarted": "Henüz başlamadı",
+      "stopped": "Durduruldu"
     },
     "menu": {
       "answer": "Soruyu yanıtla",
@@ -820,13 +840,18 @@
       "wake": "Ertelemeyi kaldır",
       "move": "Taşı…",
       "rename": "Yeniden adlandır…",
-      "close": "Kapat…"
+      "close": "Kapat…",
+      "stop": "Durdur…",
+      "continue": "Devam et"
     },
     "move": {
       "title": "Oturumu taşı",
-      "description": "“{{name}}” için çalışma alanını seçin. Program çalışmaya devam eder.",
+      "description": "“{{name}}” için çalışma alanını seçin. İçinde çalışanlar devam eder.",
       "here": "Şu an burada"
-    }
+    },
+    "alreadyStopped": "Bu terminal zaten durdurulmuş.",
+    "notStopped": "Bu terminal durdurulmuş değil.",
+    "runsInTmux": "Bu terminal tmux'a bağlı. İçindekiler tmux'ta çalışmayı sürdürür, bu yüzden durdurulamaz."
   },
   "terminalInfo": {
     "show": "Burada ne yapılıyor: {{name}}",

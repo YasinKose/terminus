@@ -30,16 +30,24 @@ export type LiveSession = {
   /** Starts the shell, or does nothing when it was started before. */
   open: (options: LaunchOptions) => Promise<void>;
   restart: (options: LaunchOptions) => Promise<void>;
+  /** Resolves when no shell is just being started; one that is has no end. */
+  settled: () => Promise<void>;
   setFocused: (focused: boolean) => void;
   resize: (size: { cols: number; rows: number }) => void;
   write: (data: string) => Promise<void>;
   /** Counts the shells that were started here, to tell one from the next. */
   launches: () => number;
-  /** Counts those too that took the place of one without a launch, on Windows. */
-  shells: () => number;
+  /**
+   * The number of the shell that is there now, which no other one has had. One
+   * can also take the place of another without a launch, on Windows.
+   */
+  shell: () => number;
 };
 
 const REDRAW_MS = 500;
+
+/** All that were started since the page was loaded. */
+let shells = 0;
 
 const liveSessions = new WeakMap<TerminalRuntimeHandle, LiveSession>();
 
@@ -80,16 +88,22 @@ function createLiveSession(
   let size = initialSize;
   let opened = false;
   let launches = 0;
-  let shells = 0;
+  let shell = 0;
   /** The launch whose shell is known to have ended. */
   let endedLaunch = 0;
   /** The last launch whose first shell has started. */
   let startedLaunch = 0;
   let resizedAt = 0;
+  let launching = Promise.resolve();
+
+  /** Another one can have the same terminal by now, after it was stopped. */
+  const isOver = () => runtime.lifecycle === "disposed";
 
   const tracker = createActivityTracker();
-  const projector = createThrottledProjector<TerminalActivitySnapshot>((snap) =>
-    store.applyActivity(sessionId, snap),
+  const projector = createThrottledProjector<TerminalActivitySnapshot>(
+    (snap) => {
+      if (!isOver()) store.applyActivity(sessionId, snap);
+    },
   );
   tracker.subscribe(projector.push);
 
@@ -104,7 +118,7 @@ function createLiveSession(
     pty
       .validateCwd(cwd, sessionId)
       .then((validated) => {
-        if (validated) store.setCwd(sessionId, validated);
+        if (validated && !isOver()) store.setCwd(sessionId, validated);
       })
       .catch(() => {
         // A stale OSC cwd is ignored; restart keeps the previous validated cwd.
@@ -112,6 +126,7 @@ function createLiveSession(
   });
 
   const outputParsed = createOutputAcker((seq) => {
+    if (isOver()) return;
     pty.ackPty(sessionId, seq).catch(() => {
       // The session was closed while its last output was being parsed.
     });
@@ -119,7 +134,9 @@ function createLiveSession(
 
   const programEnded = () => {
     // Reports in the last output are parsed after this event arrives.
-    runtime.write("", () => reportProgramStatus(sessionId, { type: "prompt" }));
+    runtime.write("", () => {
+      if (!isOver()) reportProgramStatus(sessionId, { type: "prompt" });
+    });
   };
 
   const closing = () =>
@@ -145,7 +162,7 @@ function createLiveSession(
   const handleEvent = (event: PtyEvent) => {
     switch (event.event) {
       case "started":
-        if (startedLaunch === launches) shells += 1;
+        if (startedLaunch === launches) shell = shells += 1;
         startedLaunch = launches;
         if (closing()) break;
         // After the last output of the shell before it, if there was one. On
@@ -182,7 +199,7 @@ function createLiveSession(
   ): Promise<void> => {
     opened = true;
     launches += 1;
-    shells += 1;
+    shell = shells += 1;
     const launch = launches;
     store.markStarting(sessionId);
     let state: PtySessionState;
@@ -191,11 +208,11 @@ function createLiveSession(
         { ...options, sessionId, cols: size.cols, rows: size.rows },
         (event) => {
           // The shell before a restart has nothing to say about the new one.
-          if (launch === launches) handleEvent(event);
+          if (launch === launches && !isOver()) handleEvent(event);
         },
       );
     } catch (error) {
-      if (launch !== launches) return;
+      if (launch !== launches || isOver()) return;
       opened = false;
       failed({
         code: "PTY_OPEN_FAILED",
@@ -204,7 +221,7 @@ function createLiveSession(
       });
       return;
     }
-    if (runtime.lifecycle === "disposed" || closing()) {
+    if (isOver() || closing()) {
       // Closed while the shell was starting, so nothing else would end it.
       pty.closePty(sessionId).catch(() => undefined);
       return;
@@ -232,17 +249,21 @@ function createLiveSession(
   return {
     open: async (options) => {
       // A terminal can come on screen while its removal is being saved.
-      if (!opened && !closing()) await launch(pty.openPty, options);
+      if (!opened && !closing()) {
+        await (launching = launch(pty.openPty, options));
+      }
     },
     restart: async (options) => {
       forgetTerminal(sessionId);
-      await launch(pty.restartPty, {
+      launching = launch(pty.restartPty, {
         ...options,
         initialCwd:
           useTerminalStore.getState().sessions[sessionId]?.cwd ??
           options.initialCwd,
       });
+      await launching;
     },
+    settled: () => launching,
     setFocused: tracker.setFocused,
     resize: (next) => {
       if (next.cols === size.cols && next.rows === size.rows) return;
@@ -252,6 +273,6 @@ function createLiveSession(
     },
     write: (data) => pty.writePty(sessionId, data),
     launches: () => launches,
-    shells: () => shells,
+    shell: () => shell,
   };
 }

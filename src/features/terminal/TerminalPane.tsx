@@ -5,7 +5,10 @@ import {
   type TerminalRuntimeRegistry,
 } from "@/features/terminal/runtime";
 import { ResumeBar } from "@/features/claude/ResumeBar";
+import { useSessionMemory } from "@/features/sessions/sessionMemory";
 import { useUiStore } from "@/features/ui/uiStore";
+import { useStoppedMemory } from "./stopped";
+import { StoppedTerminal } from "./StoppedTerminal";
 import { TerminalHost } from "./TerminalHost";
 import { TerminalSearchBar } from "./TerminalSearchBar";
 import { useTerminalStore } from "./terminalStore";
@@ -49,6 +52,20 @@ export function TerminalPane({
   const runtime = (
     registry ?? getDefaultTerminalRuntimeRegistryIfInitialized()
   )?.get(sessionId);
+  const stopped = useStoppedMemory(sessionId);
+  // Where it was stopped, until its new shell runs.
+  const keptCwd = useSessionMemory((s) => s.entries[sessionId]?.cwd);
+
+  if (stopped) {
+    return (
+      <StoppedTerminal
+        sessionId={sessionId}
+        projectId={projectId}
+        memory={stopped}
+        focused={focused}
+      />
+    );
+  }
 
   return (
     <div className="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden bg-surface-sunken">
@@ -58,7 +75,7 @@ export function TerminalPane({
           sessionId={sessionId}
           projectId={projectId}
           profileId={profileId}
-          initialCwd={initialCwd}
+          initialCwd={keptCwd ?? initialCwd}
           tmuxSession={tmuxSession}
           cols={cols}
           rows={rows}

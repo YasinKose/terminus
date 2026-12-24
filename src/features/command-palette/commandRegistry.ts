@@ -25,6 +25,8 @@ export type CommandContext = {
   splitHorizontal: () => void | Promise<void>;
   splitVertical: () => void | Promise<void>;
   closePane: () => void;
+  stopTerminal: () => void;
+  continueTerminal: () => void | Promise<void>;
   hidePane: () => void | Promise<void>;
   toggleWaiting: () => void;
   answerQuestions: () => void;
@@ -178,6 +180,18 @@ export function buildCommands(
       id: "closePane",
       label: t("commands.closePane"),
       run: () => ctx.closePane(),
+    },
+    {
+      id: "stopTerminal",
+      label: t("commands.stopTerminal"),
+      keywords: ["pause", "suspend", "memory", "ram", "close"],
+      run: () => ctx.stopTerminal(),
+    },
+    {
+      id: "continueTerminal",
+      label: t("commands.continueTerminal"),
+      keywords: ["resume", "start", "claude", "stopped"],
+      run: () => ctx.continueTerminal(),
     },
     {
       id: "hidePane",

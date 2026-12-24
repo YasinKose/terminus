@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   resetSessionMemoryForTests,
+  RETRY_AFTER_MS,
   SAVE_AFTER_MS,
   setSessionMemoryApi,
   useSessionMemory,
@@ -34,6 +35,22 @@ describe("session memory", () => {
     });
     memory().hydrate("broken", new Set(["a"]));
     expect(memory().entries).toEqual({});
+  });
+
+  it("restores that a terminal was stopped, and where", () => {
+    memory().hydrate(
+      {
+        a: { stopped: true, cwd: "/shop/api", claude: CLAUDE },
+        b: { stopped: "yes", cwd: 4, title: "Kept" },
+        // A folder says nothing about one that was not stopped.
+        c: { cwd: "/shop" },
+      },
+      new Set(["a", "b", "c"]),
+    );
+    expect(memory().entries).toEqual({
+      a: { stopped: true, cwd: "/shop/api", claude: CLAUDE },
+      b: { title: "Kept" },
+    });
   });
 
   it("writes many changes at once", () => {
@@ -71,6 +88,16 @@ describe("session memory", () => {
     memory().remember("a", { title: "one" });
     await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
     await memory().flush();
+    expect(saveSetting).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(RETRY_AFTER_MS);
+    expect(saveSetting).toHaveBeenCalledTimes(2);
+  });
+
+  it("tries a failed save again by itself", async () => {
+    saveSetting.mockRejectedValueOnce(new Error("disk full"));
+    memory().remember("a", { title: "one" });
+    await expect(memory().flush()).rejects.toThrow("disk full");
+    await vi.advanceTimersByTimeAsync(RETRY_AFTER_MS);
     expect(saveSetting).toHaveBeenCalledTimes(2);
   });
 

@@ -22,6 +22,7 @@ import {
 import type { TerminalLeaf } from "@/features/panes/model";
 import { usePaneDragStore } from "@/features/panes/paneDragStore";
 import { useProjectStore } from "@/features/projects/projectStore";
+import { useIsStopped } from "@/features/terminal/stopped";
 import { useTerminalStore } from "@/features/terminal/terminalStore";
 import { useUiStore } from "@/features/ui/uiStore";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
@@ -29,7 +30,12 @@ import { reportError } from "@/lib/errors";
 import type { WorkspaceView } from "@/lib/tauri/contracts";
 import { cn } from "@/lib/utils/cn";
 import { rowState, workState } from "./rowState";
-import { hideSession, requestCloseSession, showSession } from "./sessionActions";
+import {
+  continueSession,
+  hideSession,
+  requestCloseSession,
+  showSession,
+} from "./sessionActions";
 import { useSessionMemory } from "./sessionMemory";
 import { sessionTitle } from "./sessionTitle";
 import { Since } from "./Since";
@@ -85,6 +91,7 @@ export const SessionRow = memo(function SessionRow({
   const maximised = useUiStore((s) => s.focusedPanes[workspace.id]);
   const openQuestions = useUiStore((s) => s.openQuestions);
   const asks = useAsks(id);
+  const isStopped = useIsStopped(id);
   const previewed = useUiStore((s) => s.previewed);
   const dragged = usePaneDragStore(
     (s) => s.drag.status === "dragging" && s.drag.source.paneId === id,
@@ -98,8 +105,8 @@ export const SessionRow = memo(function SessionRow({
   const name = sessionTitle(leaf, session, memory);
   const state =
     view === "waiting"
-      ? workState(session, waiting ?? snooze?.reason, program)
-      : rowState(session, waiting, program);
+      ? workState(session, waiting ?? snooze?.reason, program, isStopped)
+      : rowState(session, waiting, program, isStopped);
   const stateLabel = t(`sessions.states.${state}`);
   const isNews = Boolean(waiting || snooze);
   const message =
@@ -261,6 +268,17 @@ export const SessionRow = memo(function SessionRow({
           {t("sessions.menu.rename")}
         </ContextMenuItem>
         <ContextMenuSeparator />
+        {isStopped ? (
+          <ContextMenuItem onSelect={() => run(continueSession(id))}>
+            {t("sessions.menu.continue")}
+          </ContextMenuItem>
+        ) : leaf.tmuxSession ? null : (
+          <ContextMenuItem
+            onSelect={() => requestCloseSession(id, { stops: true })}
+          >
+            {t("sessions.menu.stop")}
+          </ContextMenuItem>
+        )}
         <ContextMenuItem
           variant="destructive"
           onSelect={() => requestCloseSession(id)}

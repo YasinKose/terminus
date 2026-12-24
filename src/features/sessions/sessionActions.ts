@@ -25,6 +25,7 @@ import {
 } from "@/features/panes/tree";
 import { useProjectStore } from "@/features/projects/projectStore";
 import { resolveSplitCwd } from "@/features/terminal/splitCwd";
+import { startAgain } from "@/features/terminal/stopped";
 import { useUiStore } from "@/features/ui/uiStore";
 import {
   activePaneOf,
@@ -289,8 +290,21 @@ export async function renameSession(
   );
 }
 
+/** Goes to a stopped terminal and starts its shell. */
+export async function continueSession(sessionId: string): Promise<void> {
+  await openTerminal(sessionId);
+  const { activeWorkspaceId } = useWorkspaceStore.getState();
+  // The user can have gone somewhere else meanwhile.
+  if (!activeWorkspaceId || currentPane(activeWorkspaceId) !== sessionId) return;
+  const found = locate(sessionId);
+  if (found) startAgain(sessionId, found.workspace.projectId);
+}
+
 /** Asks first, like every other way to close a terminal. */
-export function requestCloseSession(sessionId: string): void {
+export function requestCloseSession(
+  sessionId: string,
+  { stops = false } = {},
+): void {
   const found = locate(sessionId);
   if (!found) return;
   useCloseRequestStore.getState().requestClose({
@@ -299,7 +313,7 @@ export function requestCloseSession(sessionId: string): void {
     workspaceId: found.workspace.id,
     projectId: found.workspace.projectId,
     title: currentSessionTitle(found.leaf),
-    terminalCount: 1,
+    ...(stops ? { stops } : {}),
   });
 }
 

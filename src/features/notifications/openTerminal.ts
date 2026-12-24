@@ -1,7 +1,7 @@
 import { useProjectStore } from "@/features/projects/projectStore";
 import { useSettingsStore } from "@/features/settings/settingsStore";
 import { useSourcePreviewStore } from "@/features/source-preview/sourcePreviewStore";
-import { getDefaultTerminalRuntimeRegistryIfInitialized } from "@/features/terminal/runtime";
+import { focusTerminal } from "@/features/terminal/focusTerminal";
 import { useUiStore } from "@/features/ui/uiStore";
 import { parseRoot } from "@/features/panes/parseRoot";
 import { setPaneHidden } from "@/features/panes/tree";
@@ -77,7 +77,7 @@ export async function openTerminal(
     await opened;
     if (superseded()) return;
     if (locate()?.workspace.id === id) {
-      getDefaultTerminalRuntimeRegistryIfInitialized()?.get(sessionId)?.focus();
+      focusTerminal(sessionId);
       return;
     }
   }

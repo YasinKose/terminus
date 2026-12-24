@@ -26,6 +26,7 @@ import {
   type TerminalLook,
 } from "@/features/terminal/runtime";
 import { resolveSplitCwd } from "@/features/terminal/splitCwd";
+import { useIsStopped } from "@/features/terminal/stopped";
 import { useTerminalStore } from "@/features/terminal/terminalStore";
 import { useUiStore } from "@/features/ui/uiStore";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
@@ -47,6 +48,9 @@ type Actions = {
   onHide: () => void;
   onRename: () => void;
   onSelectProfile: (profileId: string | null) => void;
+  /** Null for one that cannot be stopped. */
+  onStop: (() => void) | null;
+  onContinue: () => void;
   onClose: () => void;
 };
 
@@ -120,6 +124,8 @@ function Items({
   onHide,
   onRename,
   onSelectProfile,
+  onStop,
+  onContinue,
   onClose,
 }: Omit<PaneContextMenuProps, "children" | "onOpen"> & {
   look: TerminalLook | null;
@@ -132,6 +138,8 @@ function Items({
   const isRunning = useTerminalStore(
     (s) => s.sessions[sessionId]?.status === "running",
   );
+  // Neither a shell nor what it showed is there.
+  const isStopped = useIsStopped(sessionId);
   const isInfoShown = useUiStore((s) => s.shownInfo[sessionId] === true);
   const hasOtherWorkspaces = useWorkspaceStore((s) => s.workspaces.length > 1);
   const ui = useUiStore.getState();
@@ -159,11 +167,17 @@ function Items({
         {t("panes.menu.paste")}
         <ContextMenuShortcut>{isMac ? "⌘V" : "Ctrl+V"}</ContextMenuShortcut>
       </ContextMenuItem>
-      <ContextMenuItem onSelect={() => runtimeOf(sessionId)?.selectAll()}>
+      <ContextMenuItem
+        disabled={isStopped}
+        onSelect={() => runtimeOf(sessionId)?.selectAll()}
+      >
         {t("panes.menu.selectAll")}
       </ContextMenuItem>
       <ContextMenuSeparator />
-      <ContextMenuItem onSelect={leave(() => ui.openTerminalSearch(sessionId))}>
+      <ContextMenuItem
+        disabled={isStopped}
+        onSelect={leave(() => ui.openTerminalSearch(sessionId))}
+      >
         {t("panes.menu.find")}
         <Shortcut id="findInTerminal" />
       </ContextMenuItem>
@@ -173,7 +187,7 @@ function Items({
       <ContextMenuItem onSelect={() => ui.setSidePanel("git")}>
         {t("panes.menu.git")}
       </ContextMenuItem>
-      <FolderItems sessionId={sessionId} />
+      <FolderItems sessionId={sessionId} isStopped={isStopped} />
       <ContextMenuSeparator />
       <ContextMenuItem onSelect={leave(() => onSplit("row"))}>
         {t("panes.menu.splitRight")}
@@ -233,6 +247,15 @@ function Items({
         </ContextMenuSub>
       ) : null}
       <ContextMenuSeparator />
+      {isStopped ? (
+        <ContextMenuItem onSelect={leave(onContinue)}>
+          {t("panes.menu.continue")}
+        </ContextMenuItem>
+      ) : onStop ? (
+        <ContextMenuItem onSelect={leave(onStop)}>
+          {t("panes.menu.stop")}
+        </ContextMenuItem>
+      ) : null}
       <ContextMenuItem variant="destructive" onSelect={leave(onClose)}>
         {t("panes.menu.close")}
         <Shortcut id="closePane" />
@@ -265,7 +288,13 @@ function LinkItems({ link }: { link: LinkTarget }) {
   );
 }
 
-function FolderItems({ sessionId }: { sessionId: string }) {
+function FolderItems({
+  sessionId,
+  isStopped,
+}: {
+  sessionId: string;
+  isStopped: boolean;
+}) {
   const { t } = useTranslation();
   const platform = detectDesktopPlatform();
   const chosen = useSettingsStore((s) => s.editor);
@@ -297,11 +326,18 @@ function FolderItems({ sessionId }: { sessionId: string }) {
         >
           {t("panes.menu.copyPath")}
         </ContextMenuItem>
-        <ContextMenuItem onSelect={() => openSessionFolder(sessionId, false)}>
+        {/* Only a shell can say where it is. */}
+        <ContextMenuItem
+          disabled={isStopped}
+          onSelect={() => openSessionFolder(sessionId, false)}
+        >
           {t(`panes.menu.showFolder.${platform === "unknown" ? "linux" : platform}`)}
         </ContextMenuItem>
         {editor && FOLDER_EDITORS.includes(editor) ? (
-          <ContextMenuItem onSelect={() => openSessionFolder(sessionId, true)}>
+          <ContextMenuItem
+            disabled={isStopped}
+            onSelect={() => openSessionFolder(sessionId, true)}
+          >
             {t("panes.menu.openInEditor")}
           </ContextMenuItem>
         ) : null}

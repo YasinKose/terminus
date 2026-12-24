@@ -207,3 +207,11 @@ it("gives up when nobody waits for it any more", async () => {
     findMentions.mock.calls[0]![0],
   );
 });
+
+it("finds a stopped terminal by the folder that it was in", async () => {
+  useSessionMemory.setState({
+    entries: { c: { stopped: true, cwd: "/trees/ABC-123" } },
+  });
+  const found = await findWork("ABC-123", always);
+  expect(found?.map(({ sessionId }) => sessionId)).toEqual(["c"]);
+});

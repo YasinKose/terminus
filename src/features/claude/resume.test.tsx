@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   resetSessionMemoryForTests,
@@ -12,6 +13,7 @@ import {
 import { createTerminalLeaf } from "@/features/panes/model";
 import * as actions from "@/features/sessions/sessionActions";
 import * as live from "@/features/terminal/liveSession";
+import { whileStopping } from "@/features/terminal/stopped";
 import {
   resetTerminalStoreForTests,
   useTerminalStore,
@@ -24,6 +26,8 @@ import {
   forgetResume,
   freezeSessions,
   LAST_LOOK_MS,
+  lookOnceMore,
+  SAVING_MS,
   resetClaudeResumeForTests,
   setClaudeApi,
   START_TIMEOUT_MS,
@@ -45,6 +49,7 @@ const now = (id: string, more: Partial<ClaudeNow> = {}): ClaudeNow => ({
 let launches = 1;
 const memory = () => useSessionMemory.getState().entries.t1;
 const terminal = () => useTerminalStore.getState();
+const session = () => terminal().sessions.t1;
 const settle = (ms = 0) => act(() => vi.advanceTimersByTimeAsync(ms));
 
 function show(entry: Parameters<
@@ -74,6 +79,7 @@ beforeEach(() => {
   launches = 1;
   vi.spyOn(live, "findLiveSession").mockReturnValue({
     launches: () => launches,
+    shell: () => launches,
   } as Partial<live.LiveSession> as live.LiveSession);
   terminal().ensureSession("t1", "p1");
 });
@@ -230,6 +236,115 @@ describe("an imported session", () => {
   });
 });
 
+describe("a stopped terminal that runs again", () => {
+  const stopped = { claude: A, stopped: true, cwd: "/shop/api" };
+
+  it("goes on with its session, and is not stopped any more", async () => {
+    const saveSetting = vi.fn(async () => undefined);
+    setSessionMemoryApi({ saveSetting });
+    show(stopped);
+    act(() => terminal().markRunning("t1"));
+    await settle();
+    expect(resume).toHaveBeenCalledExactlyOnceWith("t1", A, true, false);
+    expect(memory()).toEqual({ claude: A });
+    expect(saveSetting).toHaveBeenCalledBefore(resume);
+  });
+
+  it("says why it could not go on, as the user asked for it", async () => {
+    resume.mockResolvedValue("busy");
+    show(stopped);
+    act(() => terminal().markRunning("t1"));
+    await settle();
+    expect(screen.getByRole("status")).toHaveTextContent(/not ready/);
+    expect(continueButton()).toBeVisible();
+  });
+
+  it("waits for its old Claude, which can still be saving", async () => {
+    resume.mockResolvedValue("running");
+    show(stopped);
+    act(() => terminal().markRunning("t1"));
+    await settle(1000);
+    expect(screen.queryByRole("status")).toBeNull();
+    resume.mockResolvedValue("started");
+    await settle(1000);
+    const calls = resume.mock.calls.length;
+    await settle(1000);
+    expect(resume).toHaveBeenCalledTimes(calls);
+    expect(useClaudeResume.getState().tries.t1).toBe("started");
+  });
+
+  it("says that its session is open elsewhere, but not at once", async () => {
+    resume.mockResolvedValue("running");
+    show(stopped);
+    act(() => terminal().markRunning("t1"));
+    await settle(SAVING_MS + 500);
+    expect(useClaudeResume.getState().tries.t1).toBe("running");
+    const calls = resume.mock.calls.length;
+    await settle(1000);
+    expect(resume).toHaveBeenCalledTimes(calls);
+  });
+
+  it("keeps its session when Claude has gone before the answer came", async () => {
+    let answer: (result: ClaudeResume) => void = () => undefined;
+    resume.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    sessionOf.mockResolvedValue(null);
+    show(stopped);
+    act(() => terminal().markRunning("t1"));
+    await settle();
+    act(() => terminal().setForegroundProcessTitle("t1", "Claude Code"));
+    act(() => terminal().setForegroundProcessTitle("t1", null));
+    answer("started");
+    await settle();
+    expect(memory()?.claude).toBe(A);
+    expect(continueButton()).toBeVisible();
+  });
+
+  it("only gets a shell when there was no Claude", async () => {
+    const saveSetting = vi.fn(async () => undefined);
+    setSessionMemoryApi({ saveSetting });
+    show({ title: "Logs", stopped: true, cwd: "/shop" });
+    act(() => terminal().markRunning("t1"));
+    await settle();
+    expect(resume).not.toHaveBeenCalled();
+    expect(memory()).toEqual({ title: "Logs" });
+    // Else a crash would find it stopped.
+    expect(saveSetting).toHaveBeenLastCalledWith("sessionMemory", {
+      t1: { title: "Logs" },
+    });
+  });
+
+  it("tells when its folder is gone", async () => {
+    const warning = vi.spyOn(toast, "warning");
+    show(stopped);
+    act(() => terminal().markRunning("t1", "/shop"));
+    await settle();
+    expect(warning).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining("/shop/api"),
+    );
+  });
+
+  it("keeps its session when Claude ends before it has shown it", async () => {
+    sessionOf.mockResolvedValue(null);
+    show(stopped);
+    act(() => terminal().markRunning("t1"));
+    await settle();
+    act(() => terminal().setForegroundProcessTitle("t1", "Claude Code"));
+    await settle();
+    act(() => terminal().setForegroundProcessTitle("t1", null));
+    await settle();
+    expect(memory()?.claude).toBe(A);
+    expect(continueButton()).toBeVisible();
+  });
+
+  it("stays stopped while no shell could be started", async () => {
+    show(stopped);
+    act(() =>
+      terminal().markError("t1", { code: "x", message: "x", recoverable: true }),
+    );
+    expect(memory()).toEqual(stopped);
+  });
+});
+
 describe("an imported session that cannot go on by itself", () => {
   it.each<ClaudeResume>(["busy", "unfinished", "used"])(
     "is offered without a complaint when the shell is %s",
@@ -357,6 +472,74 @@ describe("while Claude runs", () => {
     await useSessionMemory.getState().freeze();
     act(() => terminal().markExited("t1", 0));
     expect(memory()?.claude).toBe(A);
+  });
+
+  it("keeps what is known of a terminal that is being stopped", async () => {
+    show({});
+    act(() => {
+      terminal().markRunning("t1");
+      terminal().setTitle("t1", "✳ Refund flow");
+      terminal().setForegroundProcessTitle("t1", "Claude Code");
+    });
+    await settle();
+    const known = memory();
+    expect(known).toMatchObject({ claude: A, claudeTitle: "Refund flow" });
+    act(() => {
+      terminal().markClosing("t1");
+      // Claude ends before its shell does.
+      terminal().setForegroundProcessTitle("t1", null);
+    });
+    expect(memory()).toEqual(known);
+    act(() => terminal().removeSession("t1"));
+    expect(memory()).toEqual(known);
+  });
+
+  it.each<[string, (end: () => void) => Promise<void>]>([
+    ["is being stopped", (end) => whileStopping("t1", async () => end())],
+    [
+      "was closed and could not be removed",
+      async (end) => {
+        terminal().markClosing("t1");
+        end();
+      },
+    ],
+  ])("keeps the session of a terminal that %s", async (_name, close) => {
+    show({});
+    act(() => {
+      terminal().markRunning("t1");
+      terminal().setForegroundProcessTitle("t1", "Claude Code");
+    });
+    await settle();
+    await act(() => close(() => terminal().markExited("t1", 0)));
+    expect(session()).toMatchObject({ status: "exited" });
+    expect(memory()?.claude).toBe(A);
+  });
+
+  it("asks for a terminal that was not on screen since the page began", async () => {
+    act(() => terminal().removeSession("t1"));
+    show({ claude: A, claudeTitle: "Refund flow" });
+    await lookOnceMore("t1");
+    expect(memory()).toEqual({ claude: A, claudeTitle: "Refund flow" });
+    sessionOf.mockResolvedValue(now(B));
+    await lookOnceMore("t1");
+    expect(memory()).toEqual({ claude: B });
+    sessionOf.mockResolvedValue(null);
+    await lookOnceMore("t1");
+    expect(memory()).toEqual({ claude: B });
+  });
+
+  it("ignores an answer about the shell before another one", async () => {
+    let answer: (claude: ClaudeNow) => void = () => undefined;
+    sessionOf.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    show({});
+    act(() => {
+      terminal().markRunning("t1");
+      terminal().setForegroundProcessTitle("t1", "Claude Code");
+    });
+    launches = 2;
+    answer(now(B));
+    await settle();
+    expect(memory()?.claude).toBeUndefined();
   });
 
   it("looks once more before the app closes, but not for long", async () => {

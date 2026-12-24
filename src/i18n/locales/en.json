@@ -181,7 +181,7 @@
       "description": "Choose which destructive close actions require confirmation.",
       "terminal": {
         "label": "Ask before closing a terminal",
-        "description": "Confirm before terminating a shell process and removing its pane."
+        "description": "When off, X closes a terminal for good without asking. Stopping always asks."
       },
       "workspace": {
         "label": "Ask before closing a workspace",
@@ -295,7 +295,9 @@
     "findInTerminals": "Search in all terminals",
     "prevCommand": "Go to the previous command",
     "nextCommand": "Go to the next command",
-    "askForTerminal": "Find a terminal or ask Claude"
+    "askForTerminal": "Find a terminal or ask Claude",
+    "stopTerminal": "Stop terminal (free its memory)",
+    "continueTerminal": "Continue stopped terminal"
   },
   "commandPalette": {
     "title": "Command palette",
@@ -351,13 +353,20 @@
   },
   "closeDialogs": {
     "dontAskAgain": "Don't ask again",
-    "terminalPreference": "You can restore terminal confirmations in Settings.",
     "workspacePreference": "You can restore workspace confirmations in Settings.",
     "terminal": {
       "title": "Close terminal?",
       "description": "Close “{{name}}”? The shell process will be terminated.",
-      "affects": "This action affects {{count}} terminals.",
-      "action": "Close terminal"
+      "action": "Close terminal",
+      "stopOrClose": "Stop or close?",
+      "stop": "Stop",
+      "stopClaude": "What runs in it ends and the memory it uses is freed. The terminal keeps its place; a button in it continues the Claude conversation later. What is on the screen is lost.",
+      "stopShell": "What runs in it ends and the memory it uses is freed. The terminal keeps its place; a button in it starts it again later. What is on the screen is lost.",
+      "closeForGood": "Close for good",
+      "closeDescription": "The terminal is also removed from the workspace.",
+      "working": "Claude is working right now. Both cut off what it does.",
+      "unknownClaude": "It is not known which conversation Claude has open. If you stop it, that one may not be continued from here.",
+      "stoppedDescription": "“{{name}}” is stopped and nothing runs in it. If you close it, it is removed from the workspace and cannot be continued from here."
     },
     "workspace": {
       "title": "Close workspace?",
@@ -439,6 +448,13 @@
           "description": "Characters that need Option, such as @ on some keyboards, cannot be typed in a terminal."
         }
       }
+    },
+    "stopped": {
+      "title": "Stopped",
+      "ending": "Stopping…",
+      "start": "Start terminal",
+      "description": "Nothing runs here until you start it, also after you open Terminus again.",
+      "otherFolder": "The terminal started in another folder: {{now}}. When it was stopped it was in {{folder}}."
     }
   },
   "panes": {
@@ -480,9 +496,11 @@
       "rename": "Rename terminal…",
       "profile": "Profile",
       "globalDefault": "Global default — {{name}}",
-      "close": "Close terminal…"
+      "close": "Close terminal…",
+      "stop": "Stop terminal…",
+      "continue": "Continue"
     },
-    "hide": "Hide; the program keeps running"
+    "hide": "Hide; what runs in it goes on"
   },
   "sourcePreview": {
     "region": "Source preview",
@@ -700,7 +718,8 @@
     "openTerminal": "Could not open the terminal",
     "changeLayout": "Could not change the layout",
     "openFile": "Could not open the file",
-    "passToAgent": "Could not write to the agent"
+    "passToAgent": "Could not write to the agent",
+    "stopTerminal": "Could not stop the terminal"
   },
   "updates": {
     "titlebar": "Update {{version}}",
@@ -797,7 +816,7 @@
     "wakeNamed": "Stop putting off: {{name}}",
     "wakeHint": "Stop putting off",
     "onScreen": "On screen: {{name}}",
-    "hideHint": "Hide; the program keeps running",
+    "hideHint": "Hide; what runs in it goes on",
     "showHint": "Show on screen",
     "newIn": "New terminal in {{name}}",
     "states": {
@@ -812,7 +831,8 @@
       "idle": "Idle",
       "unknown": "State unknown",
       "exited": "Exited",
-      "notStarted": "Not started yet"
+      "notStarted": "Not started yet",
+      "stopped": "Stopped"
     },
     "menu": {
       "answer": "Answer the question",
@@ -822,13 +842,18 @@
       "wake": "Stop putting off",
       "move": "Move…",
       "rename": "Rename…",
-      "close": "Close…"
+      "close": "Close…",
+      "stop": "Stop…",
+      "continue": "Continue"
     },
     "move": {
       "title": "Move terminal",
-      "description": "Choose the workspace for “{{name}}”. Its program keeps running.",
+      "description": "Choose the workspace for “{{name}}”. What runs in it goes on.",
       "here": "It is here"
-    }
+    },
+    "alreadyStopped": "This terminal is stopped already.",
+    "notStopped": "This terminal is not stopped.",
+    "runsInTmux": "This terminal is attached to tmux. What runs in it goes on there, so it cannot be stopped."
   },
   "terminalInfo": {
     "show": "What happens here: {{name}}",

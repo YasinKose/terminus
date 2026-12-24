@@ -36,6 +36,8 @@ const ctx = {
   splitHorizontal: vi.fn(),
   splitVertical: vi.fn(),
   closePane: vi.fn(),
+  stopTerminal: vi.fn(),
+  continueTerminal: vi.fn(),
   hidePane: vi.fn(),
   toggleWaiting: vi.fn(),
   answerQuestions: vi.fn(),

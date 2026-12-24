@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { useOverlays } from "@/components/ui/overlay-mark";
 import { shownTerminal } from "@/features/notifications/goToTerminal";
-import { getDefaultTerminalRuntimeRegistryIfInitialized } from "./runtime";
+import { focusTerminal } from "./focusTerminal";
 
 /**
  * When the last dialog or menu has closed, what the user types is for their
@@ -19,8 +19,7 @@ export function useKeyboardHome(): void {
             useOverlays.getState().open > 0 ||
             (document.activeElement ?? document.body) !== document.body;
           const paneId = shownTerminal();
-          if (isTaken || !paneId) return;
-          getDefaultTerminalRuntimeRegistryIfInitialized()?.get(paneId)?.focus();
+          if (!isTaken && paneId) focusTerminal(paneId);
         });
       }),
     [],

@@ -79,7 +79,7 @@ describe("SettingsSheet confirmations", () => {
     await user.click(terminalConfirmation);
 
     expect(api.saveSetting).toHaveBeenCalledWith(
-      "confirmClose.terminal",
+      "confirmClose.stopOrClose",
       false,
     );
     expect(terminalConfirmation).not.toBeChecked();

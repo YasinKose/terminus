@@ -290,6 +290,24 @@ describe("the menu of a terminal", () => {
     await userEvent.click(await screen.findByRole("menuitem", { name: item }));
   };
 
+  it("stops one after a question, and goes on with it", async () => {
+    show();
+    await choose("a", "Stop…");
+    expect(useCloseRequestStore.getState().request).toMatchObject({
+      kind: "terminal",
+      sessionId: "a",
+      stops: true,
+    });
+    act(() => useSessionMemory.setState({ entries: { b: { stopped: true } } }));
+    expect(row("b")).toHaveAttribute("data-state", "stopped");
+    await choose("b", "Continue");
+    // It is on screen before its shell starts.
+    await waitFor(() =>
+      expect(useTerminalStore.getState().sessions.b?.status).toBe("starting"),
+    );
+    expect(collectVisibleIds(root("w1"))).toContain("b");
+  });
+
   it("asks before it closes", async () => {
     show();
     await choose("a", "Close…");

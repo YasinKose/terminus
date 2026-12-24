@@ -28,6 +28,8 @@ function SettingsWithShortcutHost() {
       splitHorizontal: () => undefined,
       splitVertical: () => undefined,
       closePane: () => undefined,
+      stopTerminal: () => undefined,
+      continueTerminal: () => undefined,
       hidePane: () => undefined,
       toggleWaiting: () => undefined,
       answerQuestions: () => undefined,

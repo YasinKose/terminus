@@ -7,7 +7,8 @@ export type CloseRequest =
       workspaceId: string;
       projectId: string;
       title: string;
-      terminalCount: number;
+      /** The user chose to stop it, which is always confirmed. */
+      stops?: true;
     }
   | {
       kind: "workspace";

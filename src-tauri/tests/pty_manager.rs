@@ -609,3 +609,55 @@ fn gives_up_a_write_that_the_program_does_not_read() {
     assert!(!out.contains("STUCK"));
     manager.close("s-stuck").unwrap();
 }
+
+/// An interactive shell ends at once, and what ran in it would stay behind.
+#[cfg(unix)]
+#[test]
+fn close_ends_a_program_that_outlives_its_shell() {
+    let manager = SessionManager::new();
+    let (sink, events) = collect_sink();
+    let profile = ResolvedProfile {
+        executable: "/bin/bash".into(),
+        args: vec!["--norc".into(), "--noprofile".into(), "-i".into()],
+        env: HashMap::new(),
+        cwd: std::env::temp_dir(),
+    };
+    let request = OpenSessionRequest {
+        session_id: "close-outlives".into(),
+        profile,
+        cols: 80,
+        rows: 24,
+    };
+    manager.open(request, sink).expect("open");
+    let program = "/bin/sh -c 'trap \"\" HUP; echo is-$$-up; while :; do sleep 1; done'\n";
+    manager.write("close-outlives", program).expect("write");
+    let id = |output: &str| -> Option<i32> {
+        let (_, after) = output.rsplit_once("is-")?;
+        after.split_once("-up")?.0.parse().ok()
+    };
+    let mut output = String::new();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while id(&output).is_none() {
+        assert!(Instant::now() < deadline, "not started: {output:?}");
+        output.push_str(&wait_for_output_containing(
+            &events,
+            "",
+            Duration::from_secs(10),
+        ));
+    }
+    let id = id(&output).expect("process id");
+    let is_there = || unsafe { libc::kill(id, 0) } == 0;
+    assert!(is_there());
+
+    let began = Instant::now();
+    manager.close("close-outlives").expect("close");
+    // It gets time to save its work, for which nobody has to wait.
+    assert!(began.elapsed() < Duration::from_secs(2));
+    assert!(is_there());
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while is_there() {
+        assert!(Instant::now() < deadline, "the program still runs");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}

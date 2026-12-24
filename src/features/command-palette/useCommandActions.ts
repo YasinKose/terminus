@@ -1,6 +1,7 @@
 import { useCallback, useMemo } from "react";
 import { toast } from "sonner";
 import { useAttentionStore } from "@/features/notifications/attention";
+import { findTerminal } from "@/features/notifications/findTerminal";
 import { shownTerminal } from "@/features/notifications/goToTerminal";
 import type { Edge } from "@/features/panes/model";
 import { parseRoot } from "@/features/panes/parseRoot";
@@ -9,13 +10,16 @@ import { useProjectStore } from "@/features/projects/projectStore";
 import { useSettingsStore } from "@/features/settings/settingsStore";
 import {
   addTerminal,
+  continueSession,
   hideSession,
   goBack,
   nextWaitingSession,
   requestCloseSession,
   showSession,
 } from "@/features/sessions/sessionActions";
+import { focusTerminal } from "@/features/terminal/focusTerminal";
 import { getDefaultTerminalRuntimeRegistryIfInitialized } from "@/features/terminal/runtime";
+import { isStopped } from "@/features/terminal/stopped";
 import { useUiStore } from "@/features/ui/uiStore";
 import { activatePane, currentPane } from "@/features/workspaces/layout";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
@@ -29,7 +33,7 @@ async function goToPane(workspaceId: string, paneId: string): Promise<void> {
   const { activeWorkspaceId } = useWorkspaceStore.getState();
   if (activeWorkspaceId !== workspaceId) return;
   if (currentPane(workspaceId) !== paneId) return;
-  getDefaultTerminalRuntimeRegistryIfInitialized()?.get(paneId)?.focus();
+  focusTerminal(paneId);
 }
 
 export function useCommandActions(options: {
@@ -95,6 +99,23 @@ export function useCommandActions(options: {
     if (paneId) requestCloseSession(paneId);
   }, []);
 
+  const stopTerminal = useCallback(() => {
+    const paneId = shownTerminal();
+    if (!paneId) return;
+    const { workspaces } = useWorkspaceStore.getState();
+    if (isStopped(paneId)) toast.info(t("sessions.alreadyStopped"));
+    else if (findTerminal(workspaces, paneId)?.leaf.tmuxSession) {
+      toast.info(t("sessions.runsInTmux"));
+    } else requestCloseSession(paneId, { stops: true });
+  }, [t]);
+
+  const continueTerminal = useCallback(async () => {
+    const paneId = shownTerminal();
+    if (!paneId) return;
+    if (isStopped(paneId)) await continueSession(paneId);
+    else toast.info(t("sessions.notStopped"));
+  }, [t]);
+
   const hidePane = useCallback(async () => {
     const paneId = shownTerminal();
     if (paneId) await hideSession(paneId);
@@ -115,7 +136,8 @@ export function useCommandActions(options: {
 
   const findInTerminal = useCallback(() => {
     const paneId = shownTerminal();
-    if (paneId) useUiStore.getState().openTerminalSearch(paneId);
+    if (!paneId || isStopped(paneId)) return;
+    useUiStore.getState().openTerminalSearch(paneId);
   }, []);
 
   const goToCommand = useCallback(
@@ -202,6 +224,8 @@ export function useCommandActions(options: {
       splitHorizontal: () => addToActive("row"),
       splitVertical: () => addToActive("column"),
       closePane,
+      stopTerminal,
+      continueTerminal,
       hidePane,
       toggleWaiting,
       nextWaiting,
@@ -241,6 +265,8 @@ export function useCommandActions(options: {
       activeProjectId,
       addToActive,
       closePane,
+      stopTerminal,
+      continueTerminal,
       findInTerminal,
       goToCommand,
       openTerminalsSearch,

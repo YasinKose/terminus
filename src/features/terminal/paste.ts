@@ -14,7 +14,7 @@ const runtimeOf = (sessionId: string) =>
 
 /** Another one when another shell has taken the place of the one before. */
 const shellOf = (sessionId: string) =>
-  findLiveSession(runtimeOf(sessionId))?.shells();
+  findLiveSession(runtimeOf(sessionId))?.shell();
 
 /**
  * Every paste goes through here. A program that knows about pasting gets the

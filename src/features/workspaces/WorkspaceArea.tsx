@@ -7,6 +7,7 @@ import { PaneTree } from "@/features/panes/PaneTree";
 import { usePaneDragStore } from "@/features/panes/paneDragStore";
 import type { FoundTerminal } from "@/features/notifications/findTerminal";
 import { previewLayout } from "@/features/terminal-finder/preview";
+import { useIsStopped } from "@/features/terminal/stopped";
 import { useTerminalStore } from "@/features/terminal/terminalStore";
 import { useUiStore } from "@/features/ui/uiStore";
 import { dropSession } from "@/features/sessions/sessionActions";
@@ -73,10 +74,13 @@ export function WorkspaceArea({
   const hasStarted = useTerminalStore((s) =>
     Boolean(previewed && s.sessions[previewed.leaf.id]),
   );
-  const notStarted = previewed !== null && !hasStarted;
+  // A stopped one starts nothing by itself, and says more about itself.
+  const isStopped = useIsStopped(previewed?.leaf.id ?? "");
+  const canBeDrawn = hasStarted || isStopped;
+  const notStarted = previewed !== null && !canBeDrawn;
   const drawn = workspaces.filter(
     (w) =>
-      (w.initialized || (hasStarted && w.id === previewed?.workspace.id)) &&
+      (w.initialized || (canBeDrawn && w.id === previewed?.workspace.id)) &&
       !quitting &&
       !closing.includes(w.id),
   );

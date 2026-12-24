@@ -5,7 +5,7 @@ import { useSettingsStore } from "@/features/settings/settingsStore";
 import { CloseTerminalDialog } from "@/features/terminal/CloseTerminalDialog";
 import { CloseWorkspaceDialog } from "@/features/workspaces/CloseWorkspaceDialog";
 import { reportError } from "@/lib/errors";
-import { executeClose } from "@/stores/executeClose";
+import { executeClose, stopTerminal } from "@/stores/executeClose";
 import { useCloseRequestStore } from "@/stores/closeRequestStore";
 import { useTranslation } from "react-i18next";
 
@@ -22,9 +22,6 @@ export function CloseHost({ destroyWindow }: CloseHostProps) {
   );
   const confirmWorkspaceClose = useSettingsStore(
     (s) => s.confirmWorkspaceClose,
-  );
-  const setConfirmTerminalClose = useSettingsStore(
-    (s) => s.setConfirmTerminalClose,
   );
   const setConfirmWorkspaceClose = useSettingsStore(
     (s) => s.setConfirmWorkspaceClose,
@@ -51,9 +48,7 @@ export function CloseHost({ destroyWindow }: CloseHostProps) {
 
       void (async () => {
         try {
-          if (current.kind === "terminal") {
-            await setConfirmTerminalClose(false);
-          } else if (current.kind === "workspace") {
+          if (current.kind === "workspace") {
             await setConfirmWorkspaceClose(false);
           }
         } catch (error) {
@@ -62,12 +57,21 @@ export function CloseHost({ destroyWindow }: CloseHostProps) {
         runClose(current);
       })();
     },
-    [runClose, setConfirmTerminalClose, setConfirmWorkspaceClose, t],
+    [runClose, setConfirmWorkspaceClose, t],
   );
+
+  const handleStop = useCallback(() => {
+    const { request: current, clear } = useCloseRequestStore.getState();
+    if (current?.kind !== "terminal") return;
+    clear();
+    stopTerminal(current.sessionId).catch((error) => {
+      reportError(t("errors.stopTerminal"), error);
+    });
+  }, [t]);
 
   const bypassConfirmation =
     request?.kind === "terminal"
-      ? !confirmTerminalClose
+      ? !confirmTerminalClose && !request.stops
       : request?.kind === "workspace"
         ? !confirmWorkspaceClose && !request.changed
         : false;
@@ -91,7 +95,8 @@ export function CloseHost({ destroyWindow }: CloseHostProps) {
       return (
         <CloseTerminalDialog
           request={request}
-          onConfirm={handleConfirm}
+          onConfirm={() => handleConfirm()}
+          onStop={handleStop}
           onCancel={cancel}
         />
       );

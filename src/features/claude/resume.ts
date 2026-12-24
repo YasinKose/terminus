@@ -30,6 +30,10 @@ export function getClaudeApi(): ClaudeApi {
   return api;
 }
 
+/** How long a Claude that was stopped may take to save its work. */
+export const SAVING_MS = 5000;
+const SAVING_LOOK_MS = 250;
+
 /** The terminal can take the session later, or once the user says so. */
 const NOT_READY: readonly ClaudeResume[] = ["busy", "unfinished", "used"];
 
@@ -48,14 +52,19 @@ function setTry(sessionId: string, value: ClaudeResume | null): void {
   });
 }
 
+/** Where a session was asked for and Claude has not shown yet that it has it. */
+const unconfirmed = new Set<string>();
+
 const liveSessionOf = (sessionId: string) =>
   findLiveSession(
     getDefaultTerminalRuntimeRegistryIfInitialized()?.get(sessionId),
   );
 
 type ResumeOptions = {
-  /** The user did not press anything for it. */
+  /** The shell has just started, and anything typed there calls it off. */
   unasked?: boolean;
+  /** The user goes on with a terminal that they had stopped. */
+  afterStop?: boolean;
   /** Has to succeed first. */
   after?: Promise<unknown>;
 };
@@ -63,7 +72,7 @@ type ResumeOptions = {
 /** Goes on with the Claude session that ran in a terminal, at its prompt. */
 export async function resumeClaude(
   sessionId: string,
-  { unasked = false, after }: ResumeOptions = {},
+  { unasked = false, afterStop = false, after }: ResumeOptions = {},
 ): Promise<void> {
   const claude = useSessionMemory.getState().entries[sessionId]?.claude;
   const live = liveSessionOf(sessionId);
@@ -85,10 +94,25 @@ export async function resumeClaude(
   try {
     await after;
     if (!sameShell()) return;
-    const result = await api.resume(sessionId, claude, unasked, startOver);
+    // Claude can come and go before the answer does.
+    unconfirmed.add(sessionId);
+    const resume = () => api.resume(sessionId, claude, unasked, startOver);
+    let result = await resume();
+    if (afterStop) {
+      // The Claude that was stopped here can still be saving.
+      const until = Date.now() + SAVING_MS;
+      while (result === "running" && sameShell() && Date.now() < until) {
+        await new Promise((resolve) => setTimeout(resolve, SAVING_LOOK_MS));
+        if (sameShell()) result = await resume();
+      }
+    }
     if (!sameShell()) return;
-    setTry(sessionId, unasked && NOT_READY.includes(result) ? null : result);
-    if (result !== "started") return;
+    // Only who asked for it wants to know why not.
+    const isSilent = unasked && !afterStop && NOT_READY.includes(result);
+    const isOver = result === "started" && !unconfirmed.has(sessionId);
+    setTry(sessionId, isSilent || isOver ? null : result);
+    if (result !== "started") unconfirmed.delete(sessionId);
+    if (result !== "started" || isOver) return;
     setTimeout(() => {
       if (
         sameShell() &&
@@ -99,14 +123,21 @@ export async function resumeClaude(
     }, START_TIMEOUT_MS);
   } catch (error) {
     if (!sameShell()) return;
-    setTry(sessionId, null);
+    forgetResume(sessionId);
     throw error;
   }
 }
 
 /** The terminal was closed or has a new shell. */
 export function forgetResume(sessionId: string): void {
+  unconfirmed.delete(sessionId);
   setTry(sessionId, null);
+}
+
+/** Back at the prompt: the user is done with it, if it has come up at all. */
+export function claudeEnded(sessionId: string): void {
+  if (unconfirmed.has(sessionId)) forgetResume(sessionId);
+  else dismissResume(sessionId);
 }
 
 /** The user does not want to go on with it. */
@@ -127,8 +158,8 @@ const latestLook = new Map<string, number>();
 /** Looks in a row that found nothing, though a Claude runs there. */
 const misses = new Map<string, number>();
 const MAX_MISSES = 2;
-/** The last look is on its way; another one would take its place. */
-let lastLook = false;
+/** Last looks on their way; another one would take their place. */
+let lastLooks = 0;
 
 export const runsClaude = (session: TerminalSessionView | undefined) =>
   session?.foregroundProcessTitle === CLAUDE;
@@ -146,17 +177,31 @@ export async function currentClaude(
   return useSessionMemory.getState().entries[sessionId]?.claude;
 }
 
-async function track(sessionId: string): Promise<void> {
+/** `isUnseen` is for a terminal that was not on screen since the page began. */
+async function track(sessionId: string, isUnseen = false): Promise<void> {
   looks += 1;
   const look = looks;
   latestLook.set(sessionId, look);
+  const live = liveSessionOf(sessionId);
+  const shell = live?.shell();
   // Without an answer the terminal was closed; its memory goes with it.
   const claude = await api.sessionOf(sessionId).catch(() => null);
   if (latestLook.get(sessionId) !== look) return;
   latestLook.delete(sessionId);
+  // It was about the shell that was there before.
+  if (liveSessionOf(sessionId) !== live || live?.shell() !== shell) {
+    misses.delete(sessionId);
+    return;
+  }
   const session = useTerminalStore.getState().sessions[sessionId];
-  // Claude may have ended while the answer was on its way.
-  if (!runsClaude(session)) return void misses.delete(sessionId);
+  // Claude may have ended while the answer was on its way, or is about to.
+  const isThere = isUnseen
+    ? !session && claude
+    : runsClaude(session) && session?.status !== "closing";
+  if (!isThere) {
+    misses.delete(sessionId);
+    return;
+  }
   if (!claude) {
     const count = (misses.get(sessionId) ?? 0) + 1;
     misses.set(sessionId, count);
@@ -165,21 +210,23 @@ async function track(sessionId: string): Promise<void> {
     return;
   }
   misses.delete(sessionId);
+  unconfirmed.delete(sessionId);
   const memory = useSessionMemory.getState();
+  const known = memory.entries[sessionId];
+  const isSame = known?.claude === claude.id;
   // Nothing ended there when the user goes on with another conversation.
-  if (memory.entries[sessionId]?.claude !== claude.id) {
-    observeProgram(sessionId, null);
-  }
+  if (!isSame) observeProgram(sessionId, null);
   observeProgram(sessionId, claude.state, claude.since);
+  const title = agentTopic(CLAUDE, session?.oscTitle ?? null) ?? undefined;
   memory.remember(sessionId, {
     claude: claude.id,
-    claudeTitle: agentTopic(CLAUDE, session?.oscTitle ?? null) ?? undefined,
+    claudeTitle: isUnseen && isSame ? known.claudeTitle : title,
   });
 }
 
 /** Learns which session each running Claude has open. */
 export async function trackClaude(): Promise<void> {
-  if (!lastLook) await lookAtAll();
+  if (lastLooks === 0) await lookAtAll();
 }
 
 async function lookAtAll(): Promise<void> {
@@ -190,27 +237,44 @@ async function lookAtAll(): Promise<void> {
   );
 }
 
-/** Keeps what is known about the terminals, just before the app ends them. */
-export async function freezeSessions(): Promise<void> {
+/** Waits for a look that is the last one before `then`, but not for long. */
+async function lookLast(
+  look: () => Promise<void>,
+  then?: () => Promise<void>,
+): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  lastLook = true;
+  lastLooks += 1;
   try {
     await Promise.race([
-      lookAtAll(),
+      look(),
       new Promise((resolve) => {
         timer = setTimeout(resolve, LAST_LOOK_MS);
       }),
     ]);
     clearTimeout(timer);
-    await useSessionMemory.getState().freeze();
+    await then?.();
   } finally {
-    lastLook = false;
+    lastLooks -= 1;
   }
+}
+
+/** Keeps what is known about the terminals, just before the app ends them. */
+export function freezeSessions(): Promise<void> {
+  return lookLast(lookAtAll, () => useSessionMemory.getState().freeze());
+}
+
+/** The same for one terminal that the user stops. */
+export async function lookOnceMore(sessionId: string): Promise<void> {
+  const session = useTerminalStore.getState().sessions[sessionId];
+  if (session && !runsClaude(session)) return;
+  await lookLast(() => track(sessionId, !session));
 }
 
 export function resetClaudeResumeForTests(): void {
   api = tauriClaudeApi;
   latestLook.clear();
   misses.clear();
+  unconfirmed.clear();
+  lastLooks = 0;
   useClaudeResume.setState({ tries: {} });
 }

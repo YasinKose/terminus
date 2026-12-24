@@ -2,6 +2,7 @@ import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PtyApi, PtyEventHandler, SessionLifecycle } from "@/lib/tauri/pty";
 import { Terminal } from "@xterm/xterm";
+import { useSessionMemory } from "@/features/sessions/sessionMemory";
 import { findLiveSession, FRESH_MODES } from "./liveSession";
 import { TerminalRuntimeRegistry } from "./runtime";
 import { WEBGL_RELEASE_MS } from "./runtime/TerminalRuntime";
@@ -203,7 +204,7 @@ describe("a terminal without a panel", () => {
     let first = 0;
     t.openPty.mockImplementationOnce(async (request, onEvent) => {
       const state = await opened(request, onEvent);
-      first = findLiveSession(t.registry.get("t1"))!.shells();
+      first = findLiveSession(t.registry.get("t1"))!.shell();
       onEvent({ event: "started", data: { sessionId: "t1", cwd: "/start" } });
       return state;
     });
@@ -211,10 +212,10 @@ describe("a terminal without a panel", () => {
     await waitFor(() => expect(session()?.status).toBe("running"));
     expect(session()?.cwd).toBe("/start");
     const live = findLiveSession(t.registry.get("t1"))!;
-    expect(live.shells()).toBe(first);
+    expect(live.shell()).toBe(first);
     t.written.length = 0;
     started("/other");
-    expect(live.shells()).toBe(first + 1);
+    expect(live.shell()).toBe(first + 1);
     expect(live.launches()).toBe(1);
     expect(session()?.cwd).toBe("/other");
     expect(t.written).toEqual([FRESH_MODES]);
@@ -225,9 +226,9 @@ describe("a terminal without a panel", () => {
     t.show();
     await waitFor(() => expect(session()?.status).toBe("running"));
     const live = findLiveSession(t.registry.get("t1"))!;
-    const before = live.shells();
+    const before = live.shell();
     t.emit({ event: "started", data: { sessionId: "t1", cwd: "/start" } });
-    expect(live.shells()).toBe(before + 1);
+    expect(live.shell()).toBe(before + 1);
   });
 
   it("gives the next shell a terminal as a new one is", async () => {
@@ -251,6 +252,70 @@ describe("a terminal without a panel", () => {
     await write(FRESH_MODES);
     expect(state()).toEqual(before);
     term.dispose();
+  });
+
+  it("hears nothing more once another has its place", async () => {
+    const t = setup();
+    const opened = t.openPty.getMockImplementation()!;
+    let old: PtyEventHandler = () => undefined;
+    t.openPty.mockImplementationOnce(async (request, onEvent) => {
+      old = onEvent;
+      return opened(request, onEvent);
+    });
+    const first = t.show();
+    await waitFor(() => expect(session()?.status).toBe("running"));
+    act(() => old(output));
+    first.unmount();
+    t.registry.delete("t1");
+    act(() => useTerminalStore.getState().removeSession("t1"));
+    t.show();
+    await waitFor(() => expect(session()?.status).toBe("running"));
+    act(() => old({ event: "exited", data: { sessionId: "t1", code: 0 } }));
+    await act(async () => vi.advanceTimersByTime(3000));
+    expect(session()).toMatchObject({ status: "running", unread: false });
+  });
+
+  it("shows a card for a stopped one, and starts it where it was", async () => {
+    const t = setup();
+    useSessionMemory.setState({
+      entries: { t1: { stopped: true, cwd: "/shop/api", title: "Logs" } },
+    });
+    t.show();
+    expect(screen.getByRole("status")).toHaveTextContent("Stopped");
+    expect(screen.getByText("/shop/api")).toBeVisible();
+    await act(async () => vi.advanceTimersByTime(50));
+    expect(t.openPty).not.toHaveBeenCalled();
+    expect(t.registry.has("t1")).toBe(false);
+
+    act(() => screen.getByRole("button", { name: "Start terminal" }).click());
+    await waitFor(() => expect(session()?.status).toBe("running"));
+    expect(t.openPty).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ sessionId: "t1", initialCwd: "/shop/api" }),
+      expect.anything(),
+    );
+    expect(screen.queryByRole("button", { name: "Start terminal" })).toBeNull();
+    useSessionMemory.setState({ entries: {} });
+  });
+
+  it("cannot be started again before its programs have ended", async () => {
+    const t = setup();
+    t.show();
+    await waitFor(() => expect(session()?.status).toBe("running"));
+    act(() => {
+      useSessionMemory.setState({ entries: { t1: { stopped: true } } });
+    });
+    // Its shell runs until it is noted that it was stopped.
+    expect(screen.queryByRole("status")).toBeNull();
+    act(() => useTerminalStore.getState().markClosing("t1"));
+    expect(screen.getByRole("status")).toHaveTextContent("Stopping…");
+    const button = () => screen.getByRole("button", { name: "Start terminal" });
+    expect(button()).toBeDisabled();
+    act(() => {
+      t.registry.delete("t1");
+      useTerminalStore.getState().removeSession("t1");
+    });
+    expect(button()).toBeEnabled();
+    useSessionMemory.setState({ entries: {} });
   });
 
   it("hears nothing more from the shell before a restart", async () => {

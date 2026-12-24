@@ -55,13 +55,14 @@ export function names(text: string, work: string): boolean {
 function isNamedAfter(terminal: KnownTerminal, work: string): boolean {
   const { sessionId, title, leaf, workspace } = terminal;
   const session = useTerminalStore.getState().sessions[sessionId];
+  const memory = useSessionMemory.getState().entries[sessionId];
   return [
     title,
     session?.oscTitle,
-    useSessionMemory.getState().entries[sessionId]?.claudeTitle,
+    memory?.claudeTitle,
     workspace.name,
     // A worktree often has the name of its branch.
-    session?.cwd ?? leaf.initialCwd,
+    session?.cwd ?? memory?.cwd ?? leaf.initialCwd,
   ].some((text) => text && names(text, work));
 }
 

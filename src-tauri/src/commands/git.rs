@@ -16,6 +16,9 @@ use crate::pty::PtySession;
 use crate::state::SharedAppState;
 use crate::AppError;
 
+use super::claude::{default_env, from};
+use super::pty::validate_cwd_path;
+
 #[derive(Debug, Clone, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GitRootInput {
@@ -90,6 +93,8 @@ pub struct GitLocateInput {
     pub session_id: Option<String>,
     /// The Claude Code session that this terminal had last.
     pub claude: Option<String>,
+    /// Where the shell of a terminal was that the user has stopped.
+    pub folder: Option<String>,
     /// The user wants this one, as long as it is there, wherever they are.
     pub pinned: Option<String>,
 }
@@ -142,6 +147,16 @@ fn places_of(session: &PtySession, claude: Option<&str>) -> WorkPlaces {
     places
 }
 
+/// The same for a terminal that was stopped in `folder`.
+fn places_left(config: Option<&Path>, folder: &Path, claude: Option<&str>) -> WorkPlaces {
+    let mut places = match (config, claude) {
+        (Some(config), Some(id)) => last_work_places(config, id, folder),
+        _ => WorkPlaces::default(),
+    };
+    places.folder.get_or_insert_with(|| folder.to_path_buf());
+    places
+}
+
 /// Which working tree the panel is about: the one in which the work of a
 /// terminal is, or the one that the user has pinned.
 #[tauri::command(async)]
@@ -162,8 +177,17 @@ pub fn git_locate(
     let session = input
         .session_id
         .and_then(|id| state.sessions().get_session(&id).ok());
-    let places = session.map(|session| places_of(&session, input.claude.as_deref()));
-    let places = places.unwrap_or_default();
+    let claude = input.claude.as_deref();
+    let folder = input.folder.as_deref().and_then(validate_cwd_path);
+    let places = match (session, folder) {
+        (Some(session), _) => places_of(&session, claude),
+        (None, Some(folder)) => {
+            let env = default_env(&app, &state)?;
+            let config = config_dir(from(&env));
+            places_left(config.as_deref(), Path::new(&folder), claude)
+        }
+        (None, None) => WorkPlaces::default(),
+    };
     let work = locate(
         places.folder.as_deref(),
         &places.touched,
@@ -300,6 +324,17 @@ pub fn git_stash_pop(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stopped_terminal_is_where_it_was() {
+        let folder = Path::new("/shop-fix");
+        let places = places_left(None, folder, Some("x"));
+        assert_eq!(places.folder.as_deref(), Some(folder));
+        assert!(places.touched.is_empty());
+        let config = tempfile::tempdir().unwrap();
+        let places = places_left(Some(config.path()), folder, None);
+        assert_eq!(places.folder.as_deref(), Some(folder));
+    }
 
     #[test]
     fn takes_only_the_working_trees_that_it_has_named() {

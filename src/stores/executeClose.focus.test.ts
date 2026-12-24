@@ -98,7 +98,6 @@ describe("executeClose focus cleanup", () => {
         workspaceId: "ws-1",
         projectId: "p1",
         title: "Shell",
-        terminalCount: 1,
       },
       { ptyApi: fakePtyApi, registry: fakeRegistry },
     );
@@ -114,7 +113,6 @@ describe("executeClose focus cleanup", () => {
         workspaceId: "ws-1",
         projectId: "p1",
         title: "Shell",
-        terminalCount: 1,
       },
       { ptyApi: fakePtyApi, registry: fakeRegistry },
     );
@@ -179,7 +177,6 @@ describe("executeClose focus cleanup", () => {
         workspaceId: "ws-1",
         projectId: "p1",
         title: "Shell",
-        terminalCount: 1,
       },
       { ptyApi: fakePtyApi, registry: fakeRegistry },
     );
@@ -201,7 +198,6 @@ describe("closing what the user agreed to", () => {
     workspaceId: "ws-1",
     projectId: "p1",
     title: "Shell",
-    terminalCount: 1,
   };
   const deps = { ptyApi: fakePtyApi, registry: fakeRegistry };
   const status = (id: string) =>
@@ -618,7 +614,6 @@ describe("closing what the user agreed to", () => {
       title: "Other",
       projectId: "p1",
       workspaceId: "ws-2",
-      terminalCount: 1,
     };
     store.requestClose(second);
     await closing;

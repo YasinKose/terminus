@@ -89,6 +89,11 @@ Linux `.deb` installations are told about new versions but are updated by hand.
   when. Those that work or are idle are only counted until you open their line.
   Put one off for 30 minutes, and go back to where you were with **⌘⇧J**
   (elsewhere Ctrl+Shift+K).
+- **Stop a terminal, go on later** — the X of a terminal asks whether to stop it
+  or to close it for good. Stopping ends what runs there and frees its memory,
+  but the terminal keeps its place, also after a restart of Terminus. One button
+  in it starts the shell in the same folder, and Claude Code goes on with its
+  conversation.
 - **What happens in a terminal** — point at the info mark above it to see what
   the work is for, how far it is, and what you and Claude wrote last. It comes
   from Claude Code's own records on your computer; nothing is sent. Click it to

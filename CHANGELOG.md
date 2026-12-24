@@ -4,6 +4,13 @@
 
 ### Added
 
+- Stop a terminal instead of closing it, to free its memory: what runs there
+  ends, but the terminal keeps its place, also after Terminus was closed. A
+  button in it starts it again in the same folder, and Claude Code goes on with
+  its conversation. What was on the screen is not kept. On Windows it is the last
+  folder that the shell has told Terminus. Stop is in the question
+  that the X of a terminal asks, in the menu of the right mouse button, and in
+  the command palette; not for terminals that are attached to tmux.
 - Claude Code on Windows: bring earlier sessions into the list, go on with those
   that ran before a restart, ask Claude in the import dialog, find a terminal
   with Claude (Ctrl+Shift+Enter), search the conversations, and see in the list
@@ -40,6 +47,9 @@
 
 ### Changed
 
+- The X of a terminal asks again whether to stop or to close it, also when you
+  had turned that question off: it did not offer to stop before. In **Settings**
+  you can turn it off again; X then closes for good.
 - What a terminal does is shown with small squares of dots: they turn while a
   program works, and are an exclamation mark, a check, or a cross when it waits
   for you, has finished, or has failed. The list, the bar above a terminal, and
@@ -72,6 +82,8 @@
   pointer moves.
 - Pasted text can no longer end the paste early and run the rest of itself.
 - After a dialog closes, what you type goes to your terminal again.
+- A program that takes no notice when its terminal is closed no longer runs on
+  without one: it gets five seconds to save its work.
 - A terminal that is restarted while an editor or another program had the whole
   screen no longer keeps that screen and its mouse.
 - The Git panel only takes back the stash that it showed, and leaves out other

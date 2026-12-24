@@ -30,9 +30,16 @@ archived `legacy/` trees are intentionally excluded from version control.
 - In-app updates from signed GitHub releases: explicit download and install,
   Rust-owned, no updater permission for the web view
 - Session list: hidden terminals that keep running, moves between workspaces
+- **Stopping a terminal**: what runs there ends, as when Terminus quits, and a
+  card with a button takes its place until the user goes on with it, also after
+  a restart. Only the user stops and continues; never by itself after some time.
 - Continuing the user's own Claude Code sessions (`claude --resume` typed at an
   idle prompt). A session that is open in another terminal is ended there
   first, only after the user confirms it. Terminus does not coordinate agents.
+  On Windows nothing tells whether a shell waits for a command, so there the
+  shell of the terminal is started anew with the session: without a question only
+  when nothing was typed in it, and never while something runs there. A session
+  that is open elsewhere is closed there by the user. Not inside WSL.
 - **Ask Claude** in that import dialog: one `claude -p` call without tools, only
   when the user presses the button or Enter.
 - **Find a terminal with Claude**: the same kind of call for a request typed in
@@ -58,6 +65,10 @@ archived `legacy/` trees are intentionally excluded from version control.
   up and only uses known editor links, or Preview for pictures; the default
   program of a file is never asked, and other files are only shown in their
   folder.
+- Menu of the right mouse button on a terminal: copy and paste through Rust,
+  which reads the clipboard only when the user pastes; open the terminal's folder
+  in the file manager or in a known editor. Terminus asks before it pastes
+  several lines into a shell that would run each of them.
 - Search in all terminals: output and the user's local Claude Code records,
   nothing leaves the computer
 - Images of terminal programs (kitty protocol, PNG inside the output only,
@@ -84,7 +95,7 @@ archived `legacy/` trees are intentionally excluded from version control.
 4. **Runtime identity ≠ React mount identity** — remount/move/hide must not dispose PTY or xterm. Dispose only on explicit user close.
 5. **Domain:** `Project → Workspace → n-ary PaneNode` (`TerminalLeaf | SplitContainer`). Leaf `id` == PTY session id. Preserve leaf identity across layout ops (single-child splits allowed when needed).
 6. **Restart semantics:** restore layout from SQLite; spawn **fresh** shells. No process or scrollback restore.
-7. **Close semantics:** only explicit user action closes a session; every close path confirms; exited panes stay visible and restartable.
+7. **Close semantics:** only explicit user action closes or stops a session; every close path confirms (the user can turn that off for X, not for stopping); exited panes stay visible and restartable.
 8. **Security:** profile-validated spawn only (no free-form shell executor); parameterized SQL; restrictive CSP/capabilities; OSC/title/cwd treated as untrusted; no secrets store claim for env overrides.
 
 ## Target tree (post Phase 0)

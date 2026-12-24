@@ -36,6 +36,15 @@ pub struct WritePtyInput {
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct RunInPtyInput {
+    pub session_id: String,
+    pub command: String,
+    /// The terminal was opened for it, so its shell may still be starting.
+    pub is_new: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AckPtyInput {
     pub session_id: String,
     pub seq: u64,
@@ -164,6 +173,25 @@ pub fn open_pty(
 #[tauri::command]
 pub fn write_pty(state: State<'_, SharedAppState>, input: WritePtyInput) -> Result<(), AppError> {
     state.sessions().write(&input.session_id, &input.data)
+}
+
+/// Runs a command that the user chose. False when nothing was typed, because the
+/// shell does not wait for one.
+#[tauri::command]
+pub async fn run_in_pty(
+    state: State<'_, SharedAppState>,
+    input: RunInPtyInput,
+) -> Result<bool, AppError> {
+    let session = state.sessions().get_session(&input.session_id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        if input.is_new {
+            session.run_first(&input.command)
+        } else {
+            session.run_if_free(&input.command)
+        }
+    })
+    .await
+    .map_err(|error| AppError::Message(format!("run in PTY task failed: {error}")))?
 }
 
 #[tauri::command]

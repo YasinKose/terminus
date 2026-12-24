@@ -201,3 +201,23 @@ export const tauriPtyApi: PtyApi = {
   validateCwd: (path, sessionId) =>
     invoke<string | null>("validate_cwd", { sessionId, path }),
 };
+
+/** How a command that the user chose gets into a terminal. */
+export interface CommandApi {
+  writePty: PtyApi["writePty"];
+  /**
+   * Types a command and Enter if the shell waits for one; whether it did.
+   * `isNew`: the terminal was just opened for it, so that can take a while.
+   */
+  runInPty: (
+    sessionId: string,
+    command: string,
+    isNew: boolean,
+  ) => Promise<boolean>;
+}
+
+export const tauriCommandApi: CommandApi = {
+  writePty: tauriPtyApi.writePty,
+  runInPty: (sessionId, command, isNew) =>
+    invoke<boolean>("run_in_pty", { input: { sessionId, command, isNew } }),
+};

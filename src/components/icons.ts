@@ -33,6 +33,7 @@ export { FileMagnifyingGlassIcon } from "@phosphor-icons/react/dist/csr/FileMagn
 export { GearIcon } from "@phosphor-icons/react/dist/csr/Gear";
 export { GitBranchIcon } from "@phosphor-icons/react/dist/csr/GitBranch";
 export { GitForkIcon } from "@phosphor-icons/react/dist/csr/GitFork";
+export { CursorTextIcon } from "@phosphor-icons/react/dist/csr/CursorText";
 export { InfoIcon } from "@phosphor-icons/react/dist/csr/Info";
 export { KeyboardIcon } from "@phosphor-icons/react/dist/csr/Keyboard";
 export { MagnifyingGlassIcon } from "@phosphor-icons/react/dist/csr/MagnifyingGlass";

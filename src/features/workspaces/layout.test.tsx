@@ -12,6 +12,7 @@ import { createTerminalLeaf } from "@/features/panes/model";
 import { SnippetsPanel } from "@/features/snippets/SnippetsPanel";
 import { useSnippetStore } from "@/features/snippets/snippetStore";
 import * as runtime from "@/features/terminal/runtime";
+import { useTerminalStore } from "@/features/terminal/terminalStore";
 import { useUiStore } from "@/features/ui/uiStore";
 import type { WorkspaceRecord } from "@/lib/tauri/contracts";
 import { useCloseRequestStore } from "@/stores/closeRequestStore";
@@ -103,7 +104,7 @@ it("shows the pane that is clicked, not the one that was picked before", async (
 });
 
 it("puts a snippet into the pane the user went to", async () => {
-  const insertIntoSession = vi.fn(async () => undefined);
+  const insertIntoSession = vi.fn(async () => true);
   useSnippetStore.setState({
     refresh: async () => undefined,
     scanMakefile: async () => undefined,
@@ -119,9 +120,11 @@ it("puts a snippet into the pane the user went to", async () => {
   );
   const done = busy();
   await Promise.resolve();
+  useTerminalStore.getState().ensureSession("b", "p1");
+  useTerminalStore.getState().markRunning("b", "/p1");
   const going = activatePane("w1", "b");
   fireEvent.click(screen.getByText("clean"));
-  expect(insertIntoSession).toHaveBeenCalledWith("b", "make clean\n");
+  expect(insertIntoSession).toHaveBeenCalledWith("b", "make clean");
   done();
   await act(() => going);
 });

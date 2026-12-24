@@ -390,6 +390,28 @@ impl PtySession {
         Ok(self.why_not(typed))
     }
 
+    /// Runs what the user chose just now, while they look at this terminal. False
+    /// when nothing was typed: a program has the terminal, or something stands
+    /// on the line already.
+    pub fn run_if_free(&self, command: &str) -> Result<bool, AppError> {
+        self.run_if(command, |input| !input.unfinished)
+    }
+
+    fn run_if(
+        &self,
+        command: &str,
+        fits: impl FnOnce(&TypedInput) -> bool,
+    ) -> Result<bool, AppError> {
+        // Nothing the user types comes between the look and the command.
+        let mut input = self.input.lock().expect("input");
+        if self.is_replaced.load(Ordering::SeqCst) || !fits(&input) || !self.takes_commands() {
+            return Ok(false);
+        }
+        self.write_data(&format!("{command}\r"))?;
+        input.count += 1;
+        Ok(true)
+    }
+
     fn why_not(&self, typed: TypedInput) -> CommandRun {
         if *self.input.lock().expect("input") == typed {
             CommandRun::Busy
@@ -869,6 +891,33 @@ impl PtySession {
         {
             false
         }
+    }
+
+    /// Whether a command would reach the shell now, as far as anybody can tell.
+    fn takes_commands(&self) -> bool {
+        #[cfg(windows)]
+        {
+            // Nothing tells there whether the shell itself asks for something.
+            // What it gets before its first prompt waits for that.
+            self.seq.load(Ordering::SeqCst) > 0 && self.runs_nothing()
+        }
+        #[cfg(not(windows))]
+        {
+            self.at_prompt()
+        }
+    }
+
+    /// Waits for the first prompt of a new shell and runs a command there. False
+    /// when the user began to use it before, or it never got that far.
+    pub fn run_first(&self, command: &str) -> Result<bool, AppError> {
+        let deadline = Instant::now() + UNASKED_PROMPT_WAIT;
+        while self.typed().count == 0 && self.is_running() && Instant::now() < deadline {
+            if self.run_if(command, |input| input.count == 0)? {
+                return Ok(true);
+            }
+            thread::sleep(PROMPT_POLL_INTERVAL);
+        }
+        Ok(false)
     }
 
     /// The key that interrupts, unless it was turned off.

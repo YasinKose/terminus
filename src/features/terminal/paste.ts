@@ -13,7 +13,7 @@ const runtimeOf = (sessionId: string) =>
   getDefaultTerminalRuntimeRegistryIfInitialized()?.get(sessionId);
 
 /** Another one when another shell has taken the place of the one before. */
-const shellOf = (sessionId: string) =>
+export const shellOf = (sessionId: string) =>
   findLiveSession(runtimeOf(sessionId))?.shell();
 
 /**
@@ -29,8 +29,27 @@ export function pasteText(sessionId: string, text: string): void {
   // Copied together with a command, it would run it.
   const plain = text.replace(/(?:\r\n|\r|\n)$/, "");
   if (look.fullScreen || !/[\r\n]/.test(plain)) return runtime.paste(plain);
+  askToPaste(sessionId, plain);
+}
+
+/** Lets the user see that there are several lines before they are pasted. */
+export function askToPaste(sessionId: string, text: string): void {
   const shell = shellOf(sessionId);
-  useUiStore.getState().setPasteQuestion({ sessionId, shell, text: plain });
+  useUiStore.getState().setPasteQuestion({ sessionId, shell, text });
+}
+
+/** The form in which a paste reaches a program, as xterm writes it. */
+export function asPasted(sessionId: string, text: string) {
+  // The program would take that for the end of the paste, or for a key.
+  const plain = text.replace(/\r?\n/g, "\r").replaceAll("\u001b", "\u241b");
+  const isMarked = runtimeOf(sessionId)?.look()?.bracketedPaste === true;
+  return {
+    data: isMarked ? `\u001b[200~${plain}\u001b[201~` : plain,
+    /** It would take each line for one that the user has entered. */
+    hasEnter: !isMarked && plain.includes("\r"),
+    /** It would take them for keys: Enter, and the one that completes. */
+    hasKeys: !isMarked && /[\r\t]/.test(plain),
+  };
 }
 
 /** The user has seen that there are several lines. */

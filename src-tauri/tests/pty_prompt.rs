@@ -315,6 +315,76 @@ fn keys_of_the_user_call_it_off() {
     }
 }
 
+/// A click in front of the terminal, where the user has worked before.
+#[test]
+fn runs_what_the_user_clicked_only_at_a_free_prompt() {
+    for shell in shells("") {
+        let click = |command: &str| shell.session.run_if_free(command).expect("click");
+        let settle = || sleep(Duration::from_millis(300));
+        shell.session.wait_for_prompt(true);
+        shell.write("true\r");
+        settle();
+        let before = shell.output.lock().expect("output").len();
+        assert!(click("touch one"), "{}", shell.name);
+        shell.wait_for_file("one");
+        let shown = shell.output.lock().expect("output")[before..].to_string();
+        assert!(!shown.contains("^C"), "{}: {shown:?}", shell.name);
+        settle();
+
+        shell.write("touch mi");
+        assert!(!click("touch two"), "{} has a begun line", shell.name);
+        shell.write("ne\r");
+        shell.wait_for_file("mine");
+        settle();
+
+        shell.write("cat > said\r");
+        shell.wait_for_file("said");
+        settle();
+        assert!(!click("touch two"), "{} runs a program", shell.name);
+        shell.write("\x04");
+        settle();
+        assert_eq!(shell.files(), ["mine", "one", "said"], "{}", shell.name);
+        let said = std::fs::read_to_string(shell.work().join("said")).expect("said");
+        assert_eq!(said, "", "{}", shell.name);
+    }
+}
+
+#[test]
+fn runs_the_first_command_of_a_new_shell_unless_the_user_is_faster() {
+    for shell in shells("sleep 1\n") {
+        assert!(shell.session.run_first(COMMAND).expect("run"));
+        shell.wait_for_file("ran");
+    }
+    for shell in shells("sleep 1\n") {
+        shell.write("touch mine\r");
+        assert!(!shell.session.run_first(COMMAND).expect("run"));
+        shell.wait_for_file("mine");
+        sleep(Duration::from_millis(300));
+        assert_eq!(shell.files(), ["mine"], "{}", shell.name);
+    }
+}
+
+#[test]
+fn runs_several_pasted_lines_with_one_enter() {
+    for shell in shells("") {
+        // The old one of macOS does not know the marks around a paste.
+        if cfg!(target_os = "macos") && shell.name == "/bin/bash" {
+            continue;
+        }
+        shell.session.wait_for_prompt(true);
+        shell.wait_for_output("\x1b[?2004h");
+        let lines = "\x1b[200~for a in 1 2; do\r  touch f$a\rdone\x1b[201~";
+        let lines = if shell.name.ends_with("fish") {
+            "\x1b[200~touch f1\rtouch f2\x1b[201~"
+        } else {
+            lines
+        };
+        assert!(shell.session.run_if_free(lines).expect("run"));
+        shell.wait_for_file("f2");
+        assert_eq!(shell.files(), ["f1", "f2"], "{}", shell.name);
+    }
+}
+
 /// Getting a new prompt takes time, in which the reason can go away.
 #[test]
 fn asks_last_whether_it_is_still_wanted() {

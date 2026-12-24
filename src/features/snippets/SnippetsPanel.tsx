@@ -28,10 +28,15 @@ import {
 import { useSnippetStore } from "@/features/snippets/snippetStore";
 import { findTerminal } from "@/features/notifications/findTerminal";
 import { shownTerminal } from "@/features/notifications/goToTerminal";
+import { useSourcePreviewStore } from "@/features/source-preview/sourcePreviewStore";
+import { focusTerminal } from "@/features/terminal/focusTerminal";
+import { useTerminalStore } from "@/features/terminal/terminalStore";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
+import { dropHeldKey } from "@/lib/utils/dropHeldKey";
 import type { Snippet } from "@/lib/tauri/snippets";
-import { PencilSimpleIcon, PlayIcon, TrashIcon } from "@/components/icons";
+import { PencilSimpleIcon, TrashIcon } from "@/components/icons";
 import { useTranslation } from "react-i18next";
+import { RunSnippetButton } from "./RunSnippetButton";
 
 export type SnippetsPanelProps = {
   projectId: string | null;
@@ -58,6 +63,8 @@ export function SnippetsPanel({ projectId, open, onClose }: SnippetsPanelProps) 
   const insertIntoSession = useSnippetStore(
     (state) => state.insertIntoSession,
   );
+  const runInSession = useSnippetStore((state) => state.runInSession);
+  const runInNewTerminal = useSnippetStore((state) => state.runInNewTerminal);
 
   const [editing, setEditing] = useState<Snippet | null>(null);
   const [editName, setEditName] = useState("");
@@ -90,14 +97,42 @@ export function SnippetsPanel({ projectId, open, onClose }: SnippetsPanelProps) 
 
   if (!open) return null;
 
+  const workspaceHere = workspaces.find(
+    ({ id, projectId: owner }) => id === activeWorkspaceId && owner === projectId,
+  );
+
   // Asked on the click: the pane selected last can still wait to be saved.
-  const insert = (body: string) => {
+  const send = async (toSession: typeof runInSession, body: string) => {
+    // Held down it would press the button again, or run what was written.
+    dropHeldKey({ key: "Enter", code: "" });
+    useSourcePreviewStore.getState().close();
     const shown = shownTerminal();
     const found = shown && findTerminal(workspaces, shown);
     // What another project has does not belong into this one.
-    const isHere = found && found.workspace.projectId === projectId;
-    void insertIntoSession(isHere ? shown : null, body);
+    const isHere =
+      found &&
+      found.workspace.projectId === projectId &&
+      useTerminalStore.getState().sessions[shown]?.status === "running";
+    const isWritten = await toSession(isHere ? shown : null, body);
+    // Enter would press the button again, and write it once more.
+    if (isWritten && shown && shown === shownTerminal()) focusTerminal(shown);
   };
+  const insert = (body: string) => void send(insertIntoSession, body);
+  const run = (body: string) => void send(runInSession, body);
+  const runInNew = (workspaceId: string, body: string) => {
+    dropHeldKey({ key: "Enter", code: "" });
+    useSourcePreviewStore.getState().close();
+    void runInNewTerminal(workspaceId, body);
+  };
+  const runButton = (name: string, body: string) => (
+    <RunSnippetButton
+      name={name}
+      disabled={busy || !body.trim()}
+      onRun={() => run(body)}
+      onWrite={() => insert(body)}
+      onRunInNew={workspaceHere && (() => runInNew(workspaceHere.id, body))}
+    />
+  );
 
   const canCreate = Boolean(
     projectId && draftName.trim() && !loading && !busy,
@@ -193,7 +228,9 @@ export function SnippetsPanel({ projectId, open, onClose }: SnippetsPanelProps) 
                       <button
                         type="button"
                         className="min-w-0 flex-1 rounded-lg border border-transparent px-2 py-1.5 text-left outline-none hover:border-border/50 hover:bg-surface-raised focus-visible:ring-2 focus-visible:ring-ring/35 disabled:opacity-60"
-                        onClick={() => insert(snippet.body)}
+                        onClick={(event) => {
+                          if (event.detail < 2) insert(snippet.body);
+                        }}
                         title={t("snippets.insertFocused")}
                         disabled={busy}
                       >
@@ -207,15 +244,6 @@ export function SnippetsPanel({ projectId, open, onClose }: SnippetsPanelProps) 
                         </span>
                       </button>
                       <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
-                        <ToolbarIconButton
-                          label={t("snippets.insertNamed", {
-                            name: snippet.name,
-                          })}
-                          disabled={busy}
-                          onClick={() => insert(snippet.body)}
-                        >
-                          <PlayIcon className="size-3.5" aria-hidden />
-                        </ToolbarIconButton>
                         <ToolbarIconButton
                           label={t("snippets.editNamed", {
                             name: snippet.name,
@@ -238,6 +266,7 @@ export function SnippetsPanel({ projectId, open, onClose }: SnippetsPanelProps) 
                           />
                         </ToolbarIconButton>
                       </div>
+                      {runButton(snippet.name, snippet.body)}
                     </li>
                   ))}
                 </ul>
@@ -262,11 +291,17 @@ export function SnippetsPanel({ projectId, open, onClose }: SnippetsPanelProps) 
                 />
                 <ul className="py-1">
                   {makefileTargets.slice(0, 12).map((target) => (
-                    <li key={target.name} className="px-1.5 py-0.5">
+                    <li
+                      key={target.name}
+                      className="flex items-center gap-1 px-1.5 py-0.5"
+                    >
                       <button
                         type="button"
-                        className="w-full rounded-lg px-2 py-1.5 text-left outline-none hover:bg-surface-raised focus-visible:ring-2 focus-visible:ring-ring/35"
-                        onClick={() => insert(`${target.command}\n`)}
+                        className="min-w-0 flex-1 rounded-lg px-2 py-1.5 text-left outline-none hover:bg-surface-raised focus-visible:ring-2 focus-visible:ring-ring/35"
+                        onClick={(event) => {
+                          if (event.detail < 2) insert(target.command);
+                        }}
+                        title={t("snippets.insertFocused")}
                         disabled={busy}
                       >
                         <span className="block truncate font-mono text-xs text-foreground">
@@ -278,6 +313,7 @@ export function SnippetsPanel({ projectId, open, onClose }: SnippetsPanelProps) 
                           </span>
                         ) : null}
                       </button>
+                      {runButton(target.name, target.command)}
                     </li>
                   ))}
                 </ul>

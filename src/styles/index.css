@@ -1,6 +1,9 @@
 @import "tailwindcss";
 @import "@xterm/xterm/css/xterm.css";
 
+/* The palette says what is dark, not the system. */
+@custom-variant dark (&:where(:root:not([data-scheme="light"]) *));
+
 @theme inline {
   --font-sans: var(--font-ui);
   --font-mono: var(--font-code);
@@ -22,6 +25,7 @@
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive-text: var(--destructive-text);
   --color-ring: var(--ring);
   --color-surface: var(--surface);
   --color-surface-raised: var(--surface-raised);
@@ -114,21 +118,21 @@
 
 }
 
-:root,
-[data-theme="graphite"] {
-  --background: #0d0f12;
-  --foreground: #f4f6f8;
-  --card: #171a1f;
-  --card-foreground: #f4f6f8;
-  --primary: #2dd4bf;
-  --primary-foreground: #052b27;
-  --muted: #22262d;
-  --muted-foreground: #a8b0bb;
-  --accent: #252b33;
-  --accent-foreground: #f7f9fb;
-  --destructive: #fb7185;
-  --border: #303640;
-  --ring: #5eead4;
+/* The default palette of presets.ts, until the saved one is known. */
+:root {
+  --background: #061629;
+  --foreground: #d6deeb;
+  --card: #0d1f35;
+  --card-foreground: #d6deeb;
+  --primary: #38bdf8;
+  --primary-foreground: #061629;
+  --muted: #152941;
+  --muted-foreground: #9aabbf;
+  --accent: #1d324d;
+  --accent-foreground: #d6deeb;
+  --destructive: #ff7b72;
+  --border: #2c4361;
+  --ring: #38bdf8;
   --field-focus-shadow:
     0 0 0 1px color-mix(in oklab, var(--ring) 45%, transparent) inset,
     0 1px 0 rgb(255 255 255 / 0.025) inset;
@@ -136,111 +140,31 @@
   --pane-border-width: 1px;
   --pane-radius: 8px;
   --active-pane-highlight: 1;
-  --terminal-background: #0d0f12;
-  --terminal-foreground: #dce1e7;
-  --terminal-cursor: #5eead4;
-  --terminal-selection-background: #2dd4bf42;
-  --terminal-black: #15181d;
-  --terminal-red: #fb7185;
-  --terminal-green: #4ade80;
-  --terminal-yellow: #fbbf24;
-  --terminal-blue: #60a5fa;
-  --terminal-magenta: #c084fc;
-  --terminal-cyan: #2dd4bf;
-  --terminal-white: #dce1e7;
-  --terminal-bright-black: #737d8b;
-  --terminal-bright-red: #fda4af;
-  --terminal-bright-green: #86efac;
-  --terminal-bright-yellow: #fde68a;
-  --terminal-bright-blue: #93c5fd;
-  --terminal-bright-magenta: #d8b4fe;
-  --terminal-bright-cyan: #5eead4;
-  --terminal-bright-white: #f8fafc;
+  --terminal-background: #061629;
+  --terminal-foreground: #d6deeb;
+  --terminal-cursor: #38bdf8;
+  --terminal-selection-background: #38bdf840;
+  --terminal-black: #0d1f35;
+  --terminal-red: #ef5350;
+  --terminal-green: #22da6e;
+  --terminal-yellow: #ffca16;
+  --terminal-blue: #82aaff;
+  --terminal-magenta: #c792ea;
+  --terminal-cyan: #4ccce6;
+  --terminal-white: #b3c0ca;
+  --terminal-bright-black: #748294;
+  --terminal-bright-red: #ff6f6b;
+  --terminal-bright-green: #5fee94;
+  --terminal-bright-yellow: #ffdf7c;
+  --terminal-bright-blue: #9dbdff;
+  --terminal-bright-magenta: #eea4ff;
+  --terminal-bright-cyan: #6eddf5;
+  --terminal-bright-white: #edf3f7;
   --terminal-font-family:
     "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular,
     Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
   --terminal-font-size: 14px;
   --terminal-line-height: 1.25;
-}
-
-[data-theme="ocean"] {
-  --background: #0b1220;
-  --foreground: #e2e8f0;
-  --card: #111827;
-  --card-foreground: #e2e8f0;
-  --primary: #38bdf8;
-  --primary-foreground: #082f49;
-  --muted: #1e293b;
-  --muted-foreground: #94a3b8;
-  --accent: #1e293b;
-  --accent-foreground: #e2e8f0;
-  --destructive: #fb7185;
-  --border: #334155;
-  --ring: #38bdf8;
-}
-
-[data-theme="sunset"] {
-  --background: #1a1210;
-  --foreground: #fff7ed;
-  --card: #241816;
-  --card-foreground: #fff7ed;
-  --primary: #fb923c;
-  --primary-foreground: #431407;
-  --muted: #3b241c;
-  --muted-foreground: #d6b09a;
-  --accent: #3b241c;
-  --accent-foreground: #fff7ed;
-  --destructive: #f43f5e;
-  --border: #5b3a2e;
-  --ring: #fb923c;
-}
-
-[data-theme="forest"] {
-  --background: #0f1410;
-  --foreground: #ecfdf5;
-  --card: #162019;
-  --card-foreground: #ecfdf5;
-  --primary: #4ade80;
-  --primary-foreground: #052e16;
-  --muted: #1f2a22;
-  --muted-foreground: #86a894;
-  --accent: #1f2a22;
-  --accent-foreground: #ecfdf5;
-  --destructive: #f87171;
-  --border: #2f4034;
-  --ring: #4ade80;
-}
-
-[data-theme="orchid"] {
-  --background: #141018;
-  --foreground: #faf5ff;
-  --card: #1c1524;
-  --card-foreground: #faf5ff;
-  --primary: #c084fc;
-  --primary-foreground: #3b0764;
-  --muted: #2a2035;
-  --muted-foreground: #c4b5d4;
-  --accent: #2a2035;
-  --accent-foreground: #faf5ff;
-  --destructive: #fb7185;
-  --border: #3f3150;
-  --ring: #c084fc;
-}
-
-[data-theme="paper"] {
-  --background: #f7f4ef;
-  --foreground: #1c1917;
-  --card: #ffffff;
-  --card-foreground: #1c1917;
-  --primary: #0f766e;
-  --primary-foreground: #ecfdf5;
-  --muted: #ebe6de;
-  --muted-foreground: #57534e;
-  --accent: #ebe6de;
-  --accent-foreground: #1c1917;
-  --destructive: #b91c1c;
-  --border: #d6d3d1;
-  --ring: #0f766e;
 }
 
 :root {
@@ -255,7 +179,9 @@
   --input: color-mix(in oklab, var(--border) 82%, var(--foreground));
   --popover: color-mix(in oklab, var(--card) 92%, var(--foreground));
   --popover-foreground: var(--foreground);
-  --destructive-foreground: #ffffff;
+  --destructive-foreground: var(--background);
+  /* For words on a surface that is tinted with the same colour. */
+  --destructive-text: color-mix(in oklab, var(--destructive) 65%, var(--foreground));
   --surface: color-mix(in oklab, var(--card) 88%, var(--background));
   --surface-raised: color-mix(in oklab, var(--card) 94%, var(--foreground) 6%);
   --surface-sunken: color-mix(in oklab, var(--background) 94%, #000000);
@@ -283,21 +209,24 @@
   color-scheme: dark;
 }
 
-[data-theme="paper"] {
+[data-scheme="light"] {
   --destructive-foreground: #ffffff;
-  /* The light ones of the dark themes are hard to see on paper. */
+  /* What is above the others is lighter here as well, not greyer. */
+  --popover: #ffffff;
+  --surface-raised: #ffffff;
+  /* The light ones of the dark themes are hard to see here. */
   --status-info: #0369a1;
   --status-success: #047857;
   --status-warning: #92400e;
   --status-special: #7e22ce;
-  --surface-sunken: color-mix(in oklab, var(--background) 94%, #8f8678);
+  --surface-sunken: color-mix(in oklab, var(--background) 94%, #6b7684);
   --shadow-panel:
     0 1px 0 rgb(255 255 255 / 0.8) inset,
-    0 14px 40px rgb(69 61 50 / 0.1);
+    0 14px 40px rgb(31 41 55 / 0.1);
   --shadow-dialog:
     0 1px 0 rgb(255 255 255 / 0.9) inset,
-    0 28px 80px rgb(69 61 50 / 0.22),
-    0 8px 24px rgb(69 61 50 / 0.12);
+    0 28px 80px rgb(31 41 55 / 0.22),
+    0 8px 24px rgb(31 41 55 / 0.12);
   color-scheme: light;
 }
 

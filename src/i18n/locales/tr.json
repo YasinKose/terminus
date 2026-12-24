@@ -168,11 +168,12 @@
         "activeHighlightDescription": "Odaktaki terminalde bir işaret şeridi gösterin."
       },
       "presets": {
-        "graphite": "Grafit",
         "ocean": "Okyanus",
-        "sunset": "Gün Batımı",
-        "forest": "Orman",
         "orchid": "Orkide",
+        "forest": "Orman",
+        "rose": "Gül",
+        "amber": "Kehribar",
+        "graphite": "Grafit",
         "paper": "Kâğıt"
       }
     },

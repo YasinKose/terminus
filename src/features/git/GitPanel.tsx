@@ -78,14 +78,14 @@ function statusMeta(file: GitFileEntry, t: TFunction): {
     return {
       letter: "U",
       label: t("git.status.untracked"),
-      className: "bg-status-info/15 text-status-info ring-status-info/25",
+      className: "bg-status-info/15 ring-status-info/25 [--tone:var(--status-info)]",
     };
   }
   if (raw.includes("conflict") || raw.includes("unmerged") || raw === "u") {
     return {
       letter: "C",
       label: t("git.status.conflict"),
-      className: "bg-status-danger/15 text-status-danger ring-status-danger/30",
+      className: "bg-status-danger/15 ring-status-danger/30 [--tone:var(--status-danger)]",
     };
   }
   if (raw.includes("added") || raw.includes("new") || raw === "a") {
@@ -93,14 +93,14 @@ function statusMeta(file: GitFileEntry, t: TFunction): {
       letter: "A",
       label: t("git.status.added"),
       className:
-        "bg-status-success/15 text-status-success ring-status-success/25",
+        "bg-status-success/15 ring-status-success/25 [--tone:var(--status-success)]",
     };
   }
   if (raw.includes("deleted") || raw === "d") {
     return {
       letter: "D",
       label: t("git.status.deleted"),
-      className: "bg-status-danger/15 text-status-danger ring-status-danger/25",
+      className: "bg-status-danger/15 ring-status-danger/25 [--tone:var(--status-danger)]",
     };
   }
   if (raw.includes("renamed") || raw === "r") {
@@ -108,14 +108,14 @@ function statusMeta(file: GitFileEntry, t: TFunction): {
       letter: "R",
       label: t("git.status.renamed"),
       className:
-        "bg-status-special/15 text-status-special ring-status-special/25",
+        "bg-status-special/15 ring-status-special/25 [--tone:var(--status-special)]",
     };
   }
   return {
     letter: "M",
     label: t("git.status.modified"),
     className:
-      "bg-status-warning/15 text-status-warning ring-status-warning/25",
+      "bg-status-warning/15 ring-status-warning/25 [--tone:var(--status-warning)]",
   };
 }
 
@@ -700,6 +700,7 @@ function FileRow({
         <span
           className={cn(
             "inline-flex size-5 shrink-0 items-center justify-center rounded font-mono text-[10px] font-semibold ring-1 ring-inset",
+            "text-[color-mix(in_oklab,var(--tone)_65%,var(--foreground))]",
             meta.className,
           )}
           aria-label={meta.label}

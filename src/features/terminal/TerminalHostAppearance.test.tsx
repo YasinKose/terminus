@@ -1,7 +1,7 @@
 import { cleanup, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useAppearanceStore } from "@/features/appearance/appearanceStore";
-import { DEFAULT_APPEARANCE } from "@/features/appearance/presets";
+import { DEFAULT_APPEARANCE, PRESETS } from "@/features/appearance/presets";
 import {
   resetDefaultTerminalRuntimeRegistryForTests,
   resetParkingContainerForTests,
@@ -73,7 +73,7 @@ describe("TerminalHost initial appearance", () => {
     useAppearanceStore.setState({
       appearance: {
         ...DEFAULT_APPEARANCE,
-        presetId: "ocean",
+        presetId: "rose",
         terminal: {
           ...DEFAULT_APPEARANCE.terminal,
           fontFamily: "Menlo",
@@ -110,7 +110,7 @@ describe("TerminalHost initial appearance", () => {
           fontSize: 17,
           fontFamily: expect.stringContaining("Menlo"),
           theme: expect.objectContaining({
-            background: "#0b1220",
+            background: PRESETS.rose.xterm.background,
           }),
         },
       },

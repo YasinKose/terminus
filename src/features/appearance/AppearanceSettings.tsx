@@ -1,6 +1,6 @@
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { PRESET_ORDER, getPreset } from "./presets";
+import { PRESET_ORDER, getPreset, type AppearancePreset } from "./presets";
 import { useAppearanceStore } from "./appearanceStore";
 import { CheckIcon } from "@/components/icons";
 import { useTranslation } from "react-i18next";
@@ -8,6 +8,37 @@ import { useSettingsStore } from "@/features/settings/settingsStore";
 import type { SupportedLanguage } from "@/i18n";
 import { reportError } from "@/lib/errors";
 import { TerminalAppearanceSettings } from "./TerminalAppearanceSettings";
+
+/** A small terminal beside its sidebar, in the colours of the palette. */
+function PresetPreview({ preset: { app, xterm } }: { preset: AppearancePreset }) {
+  const lines = [
+    [app.primary, xterm.foreground],
+    [xterm.green, xterm.yellow, xterm.magenta],
+    [xterm.red, xterm.blue, xterm.cyan],
+  ];
+  return (
+    <span
+      aria-hidden
+      className="flex h-10 w-16 shrink-0 overflow-hidden rounded-md border"
+      style={{ backgroundColor: app.background, borderColor: app.border }}
+    >
+      <span className="w-3.5" style={{ backgroundColor: app.card }} />
+      <span className="flex flex-1 flex-col justify-center gap-1.5 px-2">
+        {lines.map((colors) => (
+          <span key={colors[0]} className="flex gap-1">
+            {colors.map((color) => (
+              <span
+                key={color}
+                className="h-1 flex-1 rounded-full"
+                style={{ backgroundColor: color }}
+              />
+            ))}
+          </span>
+        ))}
+      </span>
+    </span>
+  );
+}
 
 export function AppearanceSettings() {
   const { t } = useTranslation();
@@ -89,25 +120,13 @@ export function AppearanceSettings() {
                   void setPreset(id);
                 }}
               >
-                <span className="flex shrink-0 -space-x-1.5" aria-hidden>
-                  {[preset.app.background, preset.app.card, preset.app.primary].map(
-                    (color, index) => (
-                      <span
-                        key={color}
-                        className="size-5 rounded-full border-2 border-surface-raised"
-                        style={{ backgroundColor: color, zIndex: 3 - index }}
-                      />
-                    ),
-                  )}
-                </span>
+                <PresetPreview preset={preset} />
                 <span className="min-w-0">
                   <span className="block font-medium">
                     {t(`settings.appearance.presets.${id}`)}
                   </span>
                   <span className="mt-0.5 block text-[10px] text-muted-foreground">
-                    {id === "paper"
-                      ? t("settings.appearance.themeMode.light")
-                      : t("settings.appearance.themeMode.dark")}
+                    {t(`settings.appearance.themeMode.${preset.scheme}`)}
                   </span>
                 </span>
                 {selected ? (

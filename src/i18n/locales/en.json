@@ -168,11 +168,12 @@
         "activeHighlightDescription": "Show a signal rail on the focused terminal."
       },
       "presets": {
-        "graphite": "Graphite",
         "ocean": "Ocean",
-        "sunset": "Sunset",
-        "forest": "Forest",
         "orchid": "Orchid",
+        "forest": "Forest",
+        "rose": "Rose",
+        "amber": "Amber",
+        "graphite": "Graphite",
         "paper": "Paper"
       }
     },

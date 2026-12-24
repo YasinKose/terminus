@@ -236,7 +236,7 @@ function Marked({ text, wanted }: { text: string; wanted: string }) {
   return (
     <>
       {text.slice(0, at)}
-      <mark className="rounded-sm bg-primary/30 text-foreground">
+      <mark className="rounded-sm bg-primary/20 text-foreground">
         {text.slice(at, end)}
       </mark>
       {text.slice(end)}

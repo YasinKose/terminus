@@ -157,7 +157,7 @@ describe("createLiveXtermAdapter appearance", () => {
   it("opens with the hydrated theme and typography instead of defaults", () => {
     const presentation = terminalPresentationFromAppearance({
       ...DEFAULT_APPEARANCE,
-      presetId: "ocean",
+      presetId: "forest",
       terminal: {
         fontFamily: "Menlo",
         fontSize: 16,
@@ -362,7 +362,7 @@ describe("createLiveXtermAdapter appearance", () => {
     const fitCallsAfterOpen = xtermHarness.fitCalls;
     const presentation = terminalPresentationFromAppearance({
       ...DEFAULT_APPEARANCE,
-      presetId: "sunset",
+      presetId: "amber",
       terminal: {
         fontFamily: "system-mono",
         fontSize: 18,

@@ -120,4 +120,13 @@ describe("session memory", () => {
     memory().forget("a");
     expect(memory().entries).toEqual({});
   });
+
+  it("saves later what could not be saved when quitting was called off", async () => {
+    saveSetting.mockRejectedValueOnce(new Error("disk full"));
+    memory().remember("a", { title: "one" });
+    await memory().freeze();
+    memory().thaw();
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    expect(saveSetting).toHaveBeenCalledTimes(2);
+  });
 });

@@ -150,6 +150,7 @@ export const useSessionMemory = create<SessionMemoryState>((set, get) => {
 
     thaw: () => {
       frozen = false;
+      if (dirty) schedule();
     },
   };
 });

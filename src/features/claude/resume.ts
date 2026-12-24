@@ -54,6 +54,8 @@ function setTry(sessionId: string, value: ClaudeResume | null): void {
 
 /** Where a session was asked for and Claude has not shown yet that it has it. */
 const unconfirmed = new Set<string>();
+/** When to stop waiting for it to show. */
+const timeouts = new Map<string, ReturnType<typeof setTimeout>>();
 
 const liveSessionOf = (sessionId: string) =>
   findLiveSession(
@@ -113,7 +115,10 @@ export async function resumeClaude(
     setTry(sessionId, isSilent || isOver ? null : result);
     if (result !== "started") unconfirmed.delete(sessionId);
     if (result !== "started" || isOver) return;
-    setTimeout(() => {
+    // One of an earlier try would cut this one short.
+    clearTimeout(timeouts.get(sessionId));
+    const timeout = setTimeout(() => {
+      timeouts.delete(sessionId);
       if (
         sameShell() &&
         useClaudeResume.getState().tries[sessionId] === "started"
@@ -121,6 +126,7 @@ export async function resumeClaude(
         setTry(sessionId, null);
       }
     }, START_TIMEOUT_MS);
+    timeouts.set(sessionId, timeout);
   } catch (error) {
     if (!sameShell()) return;
     forgetResume(sessionId);
@@ -188,15 +194,19 @@ async function track(sessionId: string, isUnseen = false): Promise<void> {
   const claude = await api.sessionOf(sessionId).catch(() => null);
   if (latestLook.get(sessionId) !== look) return;
   latestLook.delete(sessionId);
-  // It was about the shell that was there before.
-  if (liveSessionOf(sessionId) !== live || live?.shell() !== shell) {
+  // It was about the shell that was there before. One that is not on screen
+  // stays the same when the user opens its workspace now.
+  if (
+    !isUnseen &&
+    (liveSessionOf(sessionId) !== live || live?.shell() !== shell)
+  ) {
     misses.delete(sessionId);
     return;
   }
   const session = useTerminalStore.getState().sessions[sessionId];
   // Claude may have ended while the answer was on its way, or is about to.
   const isThere = isUnseen
-    ? !session && claude
+    ? claude
     : runsClaude(session) && session?.status !== "closing";
   if (!isThere) {
     misses.delete(sessionId);
@@ -268,6 +278,8 @@ export async function lookOnceMore(sessionId: string): Promise<void> {
   const session = useTerminalStore.getState().sessions[sessionId];
   if (session && !runsClaude(session)) return;
   await lookLast(() => track(sessionId, !session));
+  // What comes later is about a terminal that has ended by then.
+  latestLook.delete(sessionId);
 }
 
 export function resetClaudeResumeForTests(): void {
@@ -275,6 +287,8 @@ export function resetClaudeResumeForTests(): void {
   latestLook.clear();
   misses.clear();
   unconfirmed.clear();
+  timeouts.forEach((timeout) => clearTimeout(timeout));
+  timeouts.clear();
   lastLooks = 0;
   useClaudeResume.setState({ tries: {} });
 }

@@ -30,6 +30,7 @@ import {
   SAVING_MS,
   resetClaudeResumeForTests,
   setClaudeApi,
+  resumeClaude,
   START_TIMEOUT_MS,
   trackClaude,
   useClaudeResume,
@@ -526,6 +527,46 @@ describe("while Claude runs", () => {
     sessionOf.mockResolvedValue(null);
     await lookOnceMore("t1");
     expect(memory()).toEqual({ claude: B });
+  });
+
+  it("takes the answer when the terminal comes on screen meanwhile", async () => {
+    act(() => terminal().removeSession("t1"));
+    show({ claude: A });
+    let answer: (claude: ClaudeNow) => void = () => undefined;
+    sessionOf.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    const look = lookOnceMore("t1");
+    act(() => terminal().ensureSession("t1", "p1"));
+    answer(now(B));
+    await look;
+    expect(memory()?.claude).toBe(B);
+  });
+
+  it("drops an answer that comes after the last look", async () => {
+    act(() => terminal().removeSession("t1"));
+    show({ claude: A });
+    let answer: (claude: ClaudeNow) => void = () => undefined;
+    sessionOf.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    const look = lookOnceMore("t1");
+    await settle(LAST_LOOK_MS);
+    await look;
+    answer(now(B, { state: "blocked" }));
+    await settle();
+    expect(memory()?.claude).toBe(A);
+  });
+
+  it("gives a second try all of its time", async () => {
+    show({ claude: A });
+    act(() => terminal().markRunning("t1"));
+    await act(() => resumeClaude("t1"));
+    await settle(START_TIMEOUT_MS - 1000);
+    expect(useClaudeResume.getState().tries.t1).toBe("started");
+    act(() => forgetResume("t1"));
+    await act(() => resumeClaude("t1"));
+    expect(useClaudeResume.getState().tries.t1).toBe("started");
+    await settle(2000);
+    expect(useClaudeResume.getState().tries.t1).toBe("started");
+    await settle(START_TIMEOUT_MS);
+    expect(useClaudeResume.getState().tries.t1).toBeUndefined();
   });
 
   it("ignores an answer about the shell before another one", async () => {

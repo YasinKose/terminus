@@ -148,12 +148,12 @@ Linux `.deb` installations are told about new versions but are updated by hand.
   copies, pastes, opens links and files, shows its folder, and moves it.
 - **Project-local tasks** — maintain a small board stored with the project.
 - **Reusable snippets** — manage snippets, discover optional Makefile targets,
-  and insert text into the focused terminal.
+  and run them in the focused or in a new terminal, or only write them there.
 - **Optional tmux bridge** — detect, list, and attach to existing user tmux
   sessions without replacing the default local PTY workflow.
 - **Keyboard-first control** — command palette, configurable shortcuts, focus
   mode, and workspace navigation.
-- **Cohesive appearance** — six app-and-terminal color presets, terminal
+- **Cohesive appearance** — seven app-and-terminal color presets, terminal
   typography controls, pane chrome settings, and English/Turkish UI.
 
 <table>

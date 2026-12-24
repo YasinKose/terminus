@@ -1,5 +1,40 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- The play button of a snippet runs it. The arrow beside it only writes it to
+  the terminal, or runs it in a new terminal. Targets of a Makefile have the same
+  button. Where a program runs or a line is begun, it is only written, and
+  Terminus says so: Enter could answer what that program asks.
+
+### Changed
+
+- A click on the name of a Makefile target only writes it, as for a snippet. It
+  ran the target at once.
+- New colour palettes. Ocean, Orchid and Forest are clearer; Rose (pink on dark
+  wine) and Amber (gold on slate) are new; Graphite is now a plain dark grey and
+  Paper a clean white. Sunset is gone: who used it gets Ocean and keeps the font
+  and all other settings. The settings show each palette as a small terminal.
+- Easier to read in every palette: hints that programs write in the terminal's
+  own grey, selected text, red buttons and menu entries, and the letters for
+  changed files in the Git panel.
+
+### Fixed
+
+- Asking Claude works on computers where a company decides which MCP servers
+  Claude Code may use. It ended there with “You cannot use --strict-mcp-config
+  when an enterprise MCP config is present”. Claude still gets no tools, also
+  none of the company.
+- When Claude notifies you, because you asked it to or by itself, the message
+  comes as a notification of Terminus, in Claude's own words. Claude Code writes
+  it only to a few terminals that it knows, and said that it was sent in
+  Terminus as well, where nothing came. While you are at that terminal, Claude
+  sends none.
+- After a click on a snippet the keyboard goes to the terminal too. It stayed on
+  the button, so that Enter wrote the snippet a second time.
+
 ## 0.5.1 — 2026-12-24
 
 ### Fixed

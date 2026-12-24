@@ -1,5 +1,4 @@
 import {
-  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -68,7 +67,7 @@ function Questions({
   const [begun] = useState<Begun>(() => new Map());
   // An answer takes a while, and others can ask something meanwhile.
   const latest = useRef(questions);
-  useEffect(() => {
+  useLayoutEffect(() => {
     latest.current = questions;
   }, [questions]);
 

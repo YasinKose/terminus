@@ -320,6 +320,24 @@ describe("the window with the questions of agents", () => {
     expect(passAnswers).not.toHaveBeenCalled();
   });
 
+  it("knows the next question as soon as it shows that this one is gone", async () => {
+    asks("b", questions("call-b"));
+    await open("Where should refunds live?");
+    asks("b", questions("call-next", HOW));
+    // Before anything that React leaves for after the paint.
+    await new Promise<void>((resolve) => {
+      const observer = new MutationObserver(() => {
+        if (!screen.queryByText(/no longer open/)) return;
+        observer.disconnect();
+        resolve();
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+    });
+    enter();
+    expect(isOpen()).toBe(true);
+    await screen.findByRole("heading", { name: "How can they pay?" });
+  });
+
   it("only shows what can be answered in the terminal alone", async () => {
     asks("a", questions("call-a", question({ hasPreview: true })));
     asks("b", {

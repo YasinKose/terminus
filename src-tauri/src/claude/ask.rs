@@ -39,6 +39,13 @@ const MAX_MESSAGE_CHARS: usize = 4_000;
 /// Claude does, it answers with a list of everything.
 const SETTINGS: &str = r#"{"disableAllHooks":true,"outputStyle":"default","viewMode":"default"}"#;
 
+/// Leaves out the user's MCP servers. Claude refuses it on computers where a
+/// company decides about them.
+const NO_SERVERS: &str = "--strict-mcp-config";
+/// Leaves out those of a company, too, but also more than it has to. Versions
+/// that do not know it would not keep to the denied tools either.
+const NO_SERVERS_OF_A_COMPANY: &str = "--safe-mode";
+
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct SearchMatch {
     pub id: String,
@@ -249,6 +256,24 @@ pub(super) fn ask(
     question: Question,
     env: &HashMap<String, String>,
 ) -> Result<Reply, SearchError> {
+    // Of both together.
+    let deadline = Instant::now() + PATIENCE;
+    let reply = ask_with(NO_SERVERS, run, claude, &question, env, deadline)?;
+    if reply.is_refused_by_a_company() {
+        let no_servers = NO_SERVERS_OF_A_COMPANY;
+        return ask_with(no_servers, run, claude, &question, env, deadline);
+    }
+    Ok(reply)
+}
+
+fn ask_with(
+    no_servers: &str,
+    run: &SearchRun,
+    claude: &Path,
+    question: &Question,
+    env: &HashMap<String, String>,
+    deadline: Instant,
+) -> Result<Reply, SearchError> {
     let failed = |error: std::io::Error| SearchError::Failed(error.to_string());
     let pipes = {
         // Held until the child is known, so that a cancel cannot miss it.
@@ -264,12 +289,9 @@ pub(super) fn ask(
             .args(["--output-format", "json"])
             .args(["--json-schema", question.schema])
             .args(["--system-prompt", question.instructions])
-            .args([
-                "--tools",
-                "",
-                "--strict-mcp-config",
-                "--disable-slash-commands",
-            ])
+            // The first is only about the tools of Claude itself.
+            .args(["--tools", "", "--disallowedTools", "mcp__*"])
+            .args([no_servers, "--disable-slash-commands"])
             .args(["--no-session-persistence", "--settings", SETTINGS])
             // On Linux everybody can put settings into the folder it runs in.
             .args(["--setting-sources", "user"])
@@ -303,13 +325,13 @@ pub(super) fn ask(
         return Err(SearchError::Failed("no way to talk to claude".into()));
     };
     // All at once: a full pipe would make them wait for each other.
+    let text = question.text.clone();
     std::thread::spawn(move || {
         // When Claude ends early, its answer says why.
-        let _ = stdin.write_all(question.text.as_bytes());
+        let _ = stdin.write_all(text.as_bytes());
     });
     let said = Heard::listen(stdout, MAX_ANSWER_BYTES);
     let errors = Heard::listen(stderr, MAX_ERROR_BYTES);
-    let deadline = Instant::now() + PATIENCE;
     let mut looked_at = 0;
     let mut answered = None;
     let ended = loop {
@@ -379,6 +401,16 @@ fn sentences(text: &str) -> impl DoubleEndedIterator<Item = String> + Clone + '_
 }
 
 impl Reply {
+    /// Claude ended before it asked anything: "You cannot use
+    /// --strict-mcp-config when an enterprise MCP config is present".
+    fn is_refused_by_a_company(&self) -> bool {
+        let has_failed = self.status.is_some_and(|status| !status.success());
+        has_failed
+            && String::from_utf8_lossy(&self.errors)
+                .lines()
+                .any(|line| line.contains(NO_SERVERS) && line.contains("enterprise MCP config"))
+    }
+
     fn failure(&self, result: Option<&Value>) -> SearchError {
         let errors = String::from_utf8_lossy(&self.errors);
         if errors.contains("error: unknown option") {
@@ -505,10 +537,28 @@ mod tests {
         let run = runs.begin(1);
         let reply = ask(&run, stand_in::program(), question, &HashMap::new()).unwrap();
         let said = String::from_utf8(reply.said).unwrap();
+        assert!(said.contains(
+            "--tools\u{1f}\u{1f}--disallowedTools\u{1f}mcp__*\u{1f}--strict-mcp-config\u{1f}"
+        ));
         let parts: Vec<_> = said.split('\u{1f}').collect();
         assert!(parts.contains(&"Say \"yes\".\nAnd 100% <no> more: ^ & |"));
         assert!(parts.contains(&r#"{"type":"object"}"#));
         assert_eq!(*parts.last().unwrap(), text);
+    }
+
+    #[test]
+    fn asks_again_where_a_company_decides_about_tools() {
+        let question = Question {
+            instructions: "x",
+            schema: "{}",
+            text: "company".into(),
+        };
+        let run = SearchRuns::default().begin(1);
+        let reply = ask(&run, stand_in::program(), question, &HashMap::new()).unwrap();
+        let said = String::from_utf8(reply.said).unwrap();
+        assert!(said
+            .contains("--tools\u{1f}\u{1f}--disallowedTools\u{1f}mcp__*\u{1f}--safe-mode\u{1f}"));
+        assert!(said.ends_with("\u{1f}company"));
     }
 
     #[test]

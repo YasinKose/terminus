@@ -165,7 +165,9 @@ mod tests {
              one can be chosen:\n- A table: of its own\n- The order\n</question>\n"
         );
         assert!(!seen("args").contains("Where?"));
-        assert!(seen("args").contains("--tools\n\n--strict-mcp-config\n"));
+        assert!(
+            seen("args").contains("--tools\n\n--disallowedTools\nmcp__*\n--strict-mcp-config\n")
+        );
     }
 
     #[test]

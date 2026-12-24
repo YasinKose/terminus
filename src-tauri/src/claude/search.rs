@@ -564,6 +564,61 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(10));
     }
 
+    /// What Claude Code 2.1.358 says when a company decides about MCP servers.
+    const COMPANY: &str = "case \"$*\" in *--strict-mcp-config*) \
+        echo 'You cannot use --strict-mcp-config when an enterprise MCP config is present' >&2; \
+        exit 1;; esac";
+
+    #[test]
+    fn asks_without_tools_where_a_company_decides_about_them() {
+        let answers = "printf '%s\\n' \"$@\" > args; cat > question";
+        let setup = setup(&format!("{COMPANY}\n{answers}\necho '{RESULT}'"));
+        let found = setup.search(&SearchRun::default(), "fonts");
+        assert_eq!(found.unwrap().matches[0].id, B);
+        assert_eq!(setup.seen("asked").lines().count(), 2);
+        assert!(setup
+            .seen("args")
+            .contains("--tools\n\n--disallowedTools\nmcp__*\n--safe-mode\n"));
+        assert!(setup.seen("question").contains("<request>fonts</request>"));
+    }
+
+    #[test]
+    fn does_not_ask_an_old_claude_that_would_have_the_tools_of_a_company() {
+        let old = "case \"$*\" in *--safe-mode*) \
+            echo \"error: unknown option '--safe-mode'\" >&2; exit 1;; esac";
+        let setup = setup(&format!("{COMPANY}\n{old}\necho '{RESULT}'"));
+        let found = setup.search(&SearchRun::default(), "fonts");
+        assert!(matches!(found, Err(SearchError::Outdated(_))), "{found:?}");
+        assert_eq!(setup.seen("asked").lines().count(), 2);
+    }
+
+    #[test]
+    fn asks_only_once_when_something_else_goes_wrong() {
+        // A script in the place of Claude can tell what it was started with.
+        let setup = setup("echo \"starting claude $*\" >&2; echo 'Error: no way out' >&2; exit 1");
+        let found = setup.search(&SearchRun::default(), "fonts");
+        assert_eq!(found, Err(SearchError::Failed("Error: no way out".into())));
+        assert_eq!(setup.seen("asked").lines().count(), 1);
+    }
+
+    #[test]
+    fn can_be_cancelled_while_it_asks_again() {
+        let setup = setup(&format!("{COMPANY}\nsleep 30"));
+        let runs = SearchRuns::default();
+        let run = runs.begin(1);
+        let started = Instant::now();
+        std::thread::scope(|scope| {
+            let search = scope.spawn(|| setup.search(&run, "fonts"));
+            while setup.seen("asked").lines().count() < 2 && started.elapsed().as_secs() < 10 {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            runs.cancel(1);
+            assert_eq!(search.join().unwrap(), Err(SearchError::Cancelled));
+        });
+        assert_eq!(setup.seen("asked").lines().count(), 2);
+        assert!(started.elapsed() < Duration::from_secs(15));
+    }
+
     #[test]
     fn says_that_claude_is_too_old() {
         let old = "echo 'some warning' >&2; echo \"error: unknown option '--tools'\" >&2; exit 1";

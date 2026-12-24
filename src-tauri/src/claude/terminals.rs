@@ -546,7 +546,7 @@ mod tests {
         let args = setup.seen("args");
         assert!(args.contains("return exactly one"));
         // Texts of programs are in the question, so nothing may act on them.
-        assert!(args.contains("--tools\n\n--strict-mcp-config\n"));
+        assert!(args.contains("--tools\n\n--disallowedTools\nmcp__*\n--strict-mcp-config\n"));
         assert!(args.contains(r#""disableAllHooks":true"#));
         assert_eq!(setup.seen("asked").lines().count(), 1);
     }

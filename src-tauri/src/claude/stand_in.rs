@@ -32,6 +32,10 @@ fn main() {
     if args.first().is_some_and(|arg| arg == "-p") {
         let mut asked = String::new();
         std::io::stdin().read_to_string(&mut asked).unwrap();
+        if asked == "company" && args.iter().any(|arg| arg == "--strict-mcp-config") {
+            eprintln!("You cannot use --strict-mcp-config when an enterprise MCP config is present");
+            std::process::exit(1);
+        }
         if asked == "fail" {
             eprintln!("Error: no shell");
             std::process::exit(1);

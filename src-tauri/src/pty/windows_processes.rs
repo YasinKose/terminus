@@ -208,11 +208,8 @@ mod tests {
         let started = Instant::now();
         loop {
             let table = all_processes().unwrap();
-            let found = table
-                .processes
-                .iter()
-                .find(|process| process.parent == shell && process.name != "conhost.exe");
-            if let Some(process) = found {
+            // Others can still name an old process that had the same number.
+            if let Some(process) = table.started_by(shell, &process_started_at).next() {
                 return process.id;
             }
             assert!(started.elapsed() < Duration::from_secs(20));
@@ -225,11 +222,15 @@ mod tests {
         let mut shell = family();
         let job = crate::platform::Job::of(&shell).unwrap();
         let below = start_below(&mut shell);
+        let began = process_started_at(below);
+        assert!(began.is_some());
         job.end_all();
         shell.wait().unwrap();
         let started = Instant::now();
-        while process_name(below).is_some() {
-            assert!(started.elapsed() < Duration::from_secs(10));
+        // Its number can belong to another one right after.
+        while process_started_at(below) == began {
+            let name = process_name(below);
+            assert!(started.elapsed() < Duration::from_secs(10), "{name:?} runs");
             std::thread::sleep(Duration::from_millis(20));
         }
     }

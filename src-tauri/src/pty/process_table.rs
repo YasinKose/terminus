@@ -33,7 +33,7 @@ fn is_one_of(name: &str, known: &[&str]) -> bool {
 impl ProcessTable {
     /// `began` tells when a process did. A number is used again, so the parent
     /// of a process can be gone, and a later program can have its number.
-    fn started_by<'a>(
+    pub fn started_by<'a>(
         &'a self,
         parent: i32,
         began: &'a impl Fn(i32) -> Option<SystemTime>,

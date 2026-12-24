@@ -884,7 +884,7 @@
       "missing": "Claude bu oturumu artık bulamıyor.",
       "used": "Bu terminalde yazdıklarınız silinir: kabuk, oturumla birlikte yeniden başlar.",
       "startOver": "Yeniden başlat ve devam et",
-      "wrongShell": "Bu yalnızca Komut İstemi ve PowerShell ile çalışır. Burada claude --resume komutunu kendiniz çalıştırın.",
+      "wrongShell": "Bu yalnızca Komut İstemi, PowerShell ve WSL ile çalışır. Burada claude --resume komutunu kendiniz çalıştırın.",
       "noClaude": "claude programı bulunamadı.",
       "failed": "Claude oturumuna devam edilemedi"
     },

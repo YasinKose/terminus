@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 
 use super::digest::lines_in;
-use super::{folder_name, records_of, Record};
+use super::{folder_name, records_of, Place, Record};
 use crate::platform::same_name;
 
 /// Records can be hundreds of megabytes; only the newest places matter.
@@ -65,32 +65,37 @@ struct Input {
 }
 
 /// Nothing when there is no record of the session `id`.
-pub fn work_places(config: &Path, id: &str) -> WorkPlaces {
+pub fn work_places(config: &Place, id: &str) -> WorkPlaces {
     let records = records_of(config, id).unwrap_or_default();
-    records.first().map(places_in).unwrap_or_default()
+    let newest = records.first().map(|record| places_in(config, record));
+    newest.unwrap_or_default()
 }
 
 /// The same for a session that has ended, as long as its shell is still in the
 /// folder where the session was started.
-pub fn last_work_places(config: &Path, id: &str, shell: &Path) -> WorkPlaces {
+pub fn last_work_places(config: &Place, id: &str, shell: &Path) -> WorkPlaces {
     let records = records_of(config, id).unwrap_or_default();
-    let started_in = folder_name(&shell.to_string_lossy());
+    let started_in = folder_name(&config.to_claude(shell).unwrap_or_default());
     records
         .iter()
         .find(|record| same_name(&record.folder, &started_in))
-        .map(places_in)
+        .map(|record| places_in(config, record))
         .unwrap_or_default()
 }
 
-fn places_in(record: &Record) -> WorkPlaces {
-    read(&record.path, TAIL_BYTES).unwrap_or_default()
+fn places_in(config: &Place, record: &Record) -> WorkPlaces {
+    read(config, &record.path, TAIL_BYTES).unwrap_or_default()
 }
 
-fn read(path: &Path, tail: u64) -> std::io::Result<WorkPlaces> {
+fn read(config: &Place, path: &Path, tail: u64) -> std::io::Result<WorkPlaces> {
     let mut file = File::open(path)?;
     let length = file.metadata()?.len();
     file.seek(SeekFrom::Start(length.saturating_sub(tail)))?;
-    let mut reading = Reading::default();
+    let mut reading = Reading {
+        config,
+        places: WorkPlaces::default(),
+        asked: HashMap::new(),
+    };
     // The end can be written right now.
     lines_in(file.take(tail), || true, |line| reading.note(line))?;
     let mut places = reading.places;
@@ -98,15 +103,15 @@ fn read(path: &Path, tail: u64) -> std::io::Result<WorkPlaces> {
     Ok(places)
 }
 
-#[derive(Default)]
-struct Reading {
+struct Reading<'a> {
+    config: &'a Place,
     places: WorkPlaces,
     /// The folders of the changes that Claude has asked for, by the name of the
     /// request. The user can still say no, or it can fail.
     asked: HashMap<String, PathBuf>,
 }
 
-impl Reading {
+impl Reading<'_> {
     fn note(&mut self, line: &[u8]) {
         let Ok(entry) = serde_json::from_slice::<Entry>(line) else {
             return;
@@ -114,7 +119,7 @@ impl Reading {
         if entry.is_sidechain {
             return;
         }
-        if let Some(folder) = entry.cwd.filter(|folder| folder.is_absolute()) {
+        if let Some(folder) = entry.cwd.and_then(|folder| self.folder(&folder)) {
             if self.places.folder.as_ref() != Some(&folder) {
                 self.places.touch(folder.clone());
                 self.places.folder = Some(folder);
@@ -125,7 +130,7 @@ impl Reading {
         };
         for part in parts {
             match part.kind.as_deref() {
-                Some("tool_use") => self.asked.extend(change_in(part)),
+                Some("tool_use") => self.asked.extend(self.change_in(part)),
                 Some("tool_result") => {
                     let folder = part.tool_use_id.and_then(|id| self.asked.remove(&id));
                     let is_done = part.is_error != Some(true);
@@ -139,6 +144,25 @@ impl Reading {
     }
 }
 
+impl Reading<'_> {
+    /// As this computer names it.
+    fn folder(&self, noted: &Path) -> Option<PathBuf> {
+        let folder = self.config.folder_noted_as(noted)?;
+        folder.is_absolute().then_some(folder)
+    }
+
+    /// The name of a request to change a file, and the folder of that file.
+    fn change_in(&self, request: Part) -> Option<(String, PathBuf)> {
+        let changes = matches!(
+            request.name.as_deref()?,
+            "Edit" | "MultiEdit" | "Write" | "NotebookEdit"
+        );
+        let input = request.input.filter(|_| changes)?;
+        let file = input.file_path.or(input.notebook_path)?;
+        Some((request.id?, self.folder(file.parent()?)?))
+    }
+}
+
 impl WorkPlaces {
     /// The newest is the last one, as long as it reads.
     fn touch(&mut self, folder: PathBuf) {
@@ -148,18 +172,6 @@ impl WorkPlaces {
         }
         self.touched.push(folder);
     }
-}
-
-/// The name of a request to change a file, and the folder of that file.
-fn change_in(request: Part) -> Option<(String, PathBuf)> {
-    let changes = matches!(
-        request.name.as_deref()?,
-        "Edit" | "MultiEdit" | "Write" | "NotebookEdit"
-    );
-    let input = request.input.filter(|_| changes)?;
-    let file = input.file_path.or(input.notebook_path)?;
-    let folder = file.parent().filter(|folder| folder.is_absolute())?;
-    Some((request.id?, folder.to_owned()))
 }
 
 #[cfg(test)]
@@ -207,8 +219,12 @@ mod tests {
         config
     }
 
+    fn place(dir: &tempfile::TempDir) -> Place {
+        dir.path().to_path_buf().into()
+    }
+
     fn places_of(lines: &[Value]) -> WorkPlaces {
-        work_places(record(lines).path(), ID)
+        work_places(&place(&record(lines)), ID)
     }
 
     #[test]
@@ -257,15 +273,15 @@ mod tests {
     #[test]
     fn the_work_counts_after_the_session_until_its_shell_goes_away() {
         let config = record(&tool("Edit", "trees/fix/a.rs"));
-        let after = last_work_places(config.path(), ID, &at("shop"));
+        let after = last_work_places(&place(&config), ID, &at("shop"));
         assert_eq!(after.touched[0], at("trees/fix"));
-        let gone = last_work_places(config.path(), ID, &at("trees/new"));
+        let gone = last_work_places(&place(&config), ID, &at("trees/new"));
         assert_eq!(gone, WorkPlaces::default());
     }
 
     #[test]
     fn a_session_without_a_record_has_no_places() {
-        let nowhere = work_places(Path::new("/nowhere/at.all"), ID);
+        let nowhere = work_places(&PathBuf::from("/nowhere/at.all").into(), ID);
         assert_eq!(nowhere, WorkPlaces::default());
     }
 }

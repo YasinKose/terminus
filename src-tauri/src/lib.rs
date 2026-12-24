@@ -16,6 +16,8 @@ pub mod snippets;
 mod state;
 pub mod tasks;
 pub mod tmux;
+#[cfg(windows)]
+mod wsl;
 
 pub use app_error::{AppError, ErrorPayload};
 #[cfg(windows)]

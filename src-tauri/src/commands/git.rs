@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use parking_lot::Mutex;
 use tauri::{AppHandle, State};
 
-use crate::claude::{config_dir, last_work_places, session_of_process, work_places, WorkPlaces};
+use crate::claude::{last_work_places, session_of_process, work_places, Place, WorkPlaces};
 use crate::git::{
     checkout_branch, commit, create_branch, diff_file, family_at, list_branches, locate, read_file,
     resolve_project_path, stage_paths, stash_list, stash_pop, stash_push, status, unstage_paths,
@@ -16,7 +16,7 @@ use crate::pty::PtySession;
 use crate::state::SharedAppState;
 use crate::AppError;
 
-use super::claude::{default_env, from};
+use super::claude::{claude_of, DefaultShell};
 use super::pty::validate_cwd_path;
 
 #[derive(Debug, Clone, serde::Deserialize)]
@@ -134,10 +134,10 @@ impl GitRoots {
 /// `claude` is the session that it had last, which can have ended.
 fn places_of(session: &PtySession, claude: Option<&str>) -> WorkPlaces {
     let shell = session.last_dir();
-    let config = config_dir(|key| session.env(key));
+    let config = claude_of(session);
     let running = session
         .program_in_front()
-        .and_then(|process_id| session_of_process(config.as_deref()?, process_id));
+        .and_then(|process_id| session_of_process(config.as_ref()?, process_id));
     let mut places = match (config, running, claude) {
         (Some(config), Some(now), _) => work_places(&config, &now.id),
         (Some(config), None, Some(id)) => last_work_places(&config, id, &shell),
@@ -148,7 +148,7 @@ fn places_of(session: &PtySession, claude: Option<&str>) -> WorkPlaces {
 }
 
 /// The same for a terminal that was stopped in `folder`.
-fn places_left(config: Option<&Path>, folder: &Path, claude: Option<&str>) -> WorkPlaces {
+fn places_left(config: Option<&Place>, folder: &Path, claude: Option<&str>) -> WorkPlaces {
     let mut places = match (config, claude) {
         (Some(config), Some(id)) => last_work_places(config, id, folder),
         _ => WorkPlaces::default(),
@@ -182,9 +182,8 @@ pub fn git_locate(
     let places = match (session, folder) {
         (Some(session), _) => places_of(&session, claude),
         (None, Some(folder)) => {
-            let env = default_env(&app, &state)?;
-            let config = config_dir(from(&env));
-            places_left(config.as_deref(), Path::new(&folder), claude)
+            let config = DefaultShell::of(&app, &state)?.claude();
+            places_left(config.as_ref(), Path::new(&folder), claude)
         }
         (None, None) => WorkPlaces::default(),
     };
@@ -332,7 +331,7 @@ mod tests {
         assert_eq!(places.folder.as_deref(), Some(folder));
         assert!(places.touched.is_empty());
         let config = tempfile::tempdir().unwrap();
-        let places = places_left(Some(config.path()), folder, None);
+        let places = places_left(Some(&config.path().to_path_buf().into()), folder, None);
         assert_eq!(places.folder.as_deref(), Some(folder));
     }
 

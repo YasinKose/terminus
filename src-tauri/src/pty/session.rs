@@ -14,7 +14,6 @@ use serde::Serialize;
 use super::events::PtyEvent;
 use super::output::{decode_utf8, FlowGate};
 use super::process_title::process_name;
-#[cfg(not(windows))]
 use super::process_title::recognized_process_title;
 use super::profile::ResolvedProfile;
 use super::prompt::TypedInput;
@@ -100,6 +99,12 @@ struct Front {
 /// How long after the last output a program can still begin or end.
 #[cfg(windows)]
 const LAST_CHANGE: Duration = Duration::from_millis(500);
+/// There Claude is only known once it has written about itself.
+#[cfg(windows)]
+const LAST_CHANGE_IN_LINUX: Duration = Duration::from_secs(5);
+/// It means reading files of the other system.
+#[cfg(windows)]
+const LINUX_POLL_INTERVAL: Duration = Duration::from_secs(1);
 
 /// When to look again at what runs in a terminal.
 #[cfg(windows)]
@@ -107,6 +112,30 @@ const LAST_CHANGE: Duration = Duration::from_millis(500);
 struct Looked {
     seq: Option<u64>,
     due: Option<Instant>,
+    /// Not before, in a Linux inside Windows.
+    next: Option<Instant>,
+}
+
+/// As [`PtySession::front`]. Only Claude Code tells there that it runs.
+#[cfg(windows)]
+fn look_in_linux(looked: &mut Looked, target: &crate::wsl::Target, mark: &str) -> Option<Front> {
+    let due = looked.due?;
+    let now = Instant::now();
+    if looked.next.is_some_and(|next| now < next) {
+        return None;
+    }
+    let is_there = crate::claude::claude_in_terminal(target, mark).is_some();
+    looked.next = Some(Instant::now() + LINUX_POLL_INTERVAL);
+    if now >= due {
+        looked.due = None;
+    }
+    Some(Front {
+        title: is_there
+            .then(|| recognized_process_title("claude"))
+            .flatten()
+            .map(str::to_owned),
+        is_shell: !is_there,
+    })
 }
 
 /// For the thread that writes.
@@ -750,10 +779,19 @@ impl PtySession {
     /// None while nothing can have changed, or when Windows does not tell.
     #[cfg(windows)]
     fn front(&self, looked: &mut Looked) -> Option<Front> {
+        let in_linux = crate::wsl::shell_in(&self.profile);
         let seq = self.seq.load(Ordering::SeqCst);
         if looked.seq != Some(seq) {
             looked.seq = Some(seq);
-            looked.due = Some(Instant::now() + LAST_CHANGE);
+            let last_change = if in_linux.is_some() {
+                LAST_CHANGE_IN_LINUX
+            } else {
+                LAST_CHANGE
+            };
+            looked.due = Some(Instant::now() + last_change);
+        }
+        if let Some((target, mark)) = in_linux {
+            return look_in_linux(looked, &target, &mark);
         }
         // A program that begins or ends writes something, or its shell does.
         let due = looked.due?;
@@ -775,6 +813,7 @@ impl PtySession {
     }
 
     /// The process of the agent that runs here, or of whatever has the terminal.
+    /// In a Linux inside Windows, the number that it has there.
     pub fn program_in_front(&self) -> Option<i32> {
         #[cfg(not(windows))]
         {
@@ -782,6 +821,9 @@ impl PtySession {
         }
         #[cfg(windows)]
         {
+            if let Some((target, mark)) = crate::wsl::shell_in(&self.profile) {
+                return crate::claude::claude_in_terminal(&target, &mark);
+            }
             let (agent, _) =
                 recent_processes()?.agent_in(self.shell_process()?, process_started_at)?;
             Some(agent)
@@ -791,6 +833,9 @@ impl PtySession {
     /// Nothing runs in the shell. False when Windows does not tell.
     #[cfg(windows)]
     pub(crate) fn runs_nothing(&self) -> bool {
+        if let Some((target, mark)) = crate::wsl::shell_in(&self.profile) {
+            return target.runs_nothing(&mark);
+        }
         self.shell_process().is_some_and(|shell| {
             all_processes()
                 .is_some_and(|processes| !processes.runs_anything(shell, process_started_at))
@@ -899,7 +944,10 @@ impl PtySession {
         {
             // Nothing tells there whether the shell itself asks for something.
             // What it gets before its first prompt waits for that.
-            self.seq.load(Ordering::SeqCst) > 0 && self.runs_nothing()
+            // To ask Linux takes too long while somebody types.
+            self.seq.load(Ordering::SeqCst) > 0
+                && crate::wsl::shell_in(&self.profile).is_none()
+                && self.runs_nothing()
         }
         #[cfg(not(windows))]
         {

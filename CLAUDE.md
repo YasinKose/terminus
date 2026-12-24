@@ -41,6 +41,8 @@ archived `legacy/` trees are intentionally excluded from version control.
   when nothing was typed in it, and never while something runs there. To end a
   session elsewhere, a second short run of Terminus sends Ctrl+C to the console of
   that Claude, only when nothing else runs in it. Not inside WSL.
+  Whether Claude is meant that runs inside WSL is decided by the profile: the
+  default one for the list and for questions, that of the terminal otherwise.
 - **Ask Claude** in that import dialog: one `claude -p` call without tools, only
   when the user presses the button or Enter.
 - **Find a terminal with Claude**: the same kind of call for a request typed in

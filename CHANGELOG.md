@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- Claude Code inside WSL. When the default profile opens WSL, Terminus brings in
+  the sessions from there, goes on with them in such a terminal, asks the Claude
+  that is installed there, and sees what it does. Projects can be folders of
+  Windows or of Linux. A session that is open in another terminal has to be
+  closed there by you. Other agents in WSL are not recognized yet.
+
 ## 0.6.0 — 2026-12-24
 
 ### Added

@@ -10,6 +10,7 @@ mod calls;
 mod digest;
 mod explain;
 mod mentions;
+mod place;
 mod places;
 mod program;
 #[cfg(windows)]
@@ -24,11 +25,12 @@ mod start;
 mod starts;
 mod terminals;
 
-pub use ask::{SearchAnswer, SearchError, SearchMatch, SearchRuns, Tell};
+pub use ask::{Asker, SearchAnswer, SearchError, SearchMatch, SearchRuns, Tell};
 pub use asked::{answers, is_unchanged, look, Answers, Asked, Look, Seen};
 pub use calls::{last_calls, Call};
 pub use explain::{explain, Language};
 pub use mentions::{find_mentions, Mentions};
+pub use place::Place;
 pub use places::{last_work_places, work_places, WorkPlaces};
 #[cfg(windows)]
 pub(crate) use program::find_claude;
@@ -54,6 +56,8 @@ use uuid::Uuid;
 
 use crate::platform::{same_name, HOME};
 use crate::pty::{began_at, descends_from, hides_its_name, process_name, process_started_at};
+#[cfg(windows)]
+use crate::wsl::{is_own, Process, System, Target};
 
 /// Records can be hundreds of megabytes; what is needed is at both ends.
 const PART_BYTES: u64 = 64 * 1024;
@@ -94,7 +98,7 @@ pub struct ClaudeSessions {
 
 /// Where Claude Code keeps its records when it runs with `env`, if it was ever
 /// used here.
-pub fn config_dir(env: impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
+fn config_dir(env: impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
     let set = |key: &str| env(key).filter(|value| !value.trim().is_empty());
     let dir = match set("CLAUDE_CONFIG_DIR") {
         Some(dir) => PathBuf::from(dir),
@@ -114,10 +118,21 @@ pub struct ProjectFolders {
     holds_home: bool,
 }
 
+/// Two names of Windows for the same files of a Linux inside it.
+fn real(path: &Path) -> PathBuf {
+    let real = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    match real
+        .to_str()
+        .and_then(|real| real.strip_prefix(r"\\?\UNC\wsl$\"))
+    {
+        Some(rest) => PathBuf::from(format!(r"\\?\UNC\wsl.localhost\{rest}")),
+        None => real,
+    }
+}
+
 impl ProjectFolders {
     /// `projects` are the folders of all projects, `home` that of the user.
     pub fn new(given: &Path, projects: &[PathBuf], home: Option<&Path>) -> Self {
-        let real = |path: &Path| fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
         let root = real(given);
         let mut others: Vec<_> = projects.iter().map(|path| real(path)).collect();
         others.retain(|other| *other != root && other.starts_with(&root));
@@ -127,6 +142,12 @@ impl ProjectFolders {
             root,
             others,
         }
+    }
+
+    /// The user has another home as well, in a Linux inside Windows.
+    pub fn with_home(mut self, home: Option<&Path>) -> Self {
+        self.holds_home |= home.is_some_and(|home| real(home).starts_with(&self.root));
+        self
     }
 
     fn has(&self, folder: &Path) -> bool {
@@ -139,7 +160,7 @@ impl ProjectFolders {
 }
 
 /// The sessions of a project, newest first.
-pub fn list_sessions(config: &Path, project: &ProjectFolders) -> Vec<ClaudeSession> {
+pub fn list_sessions(config: &Place, project: &ProjectFolders) -> Vec<ClaudeSession> {
     listed(config, project, SystemTime::now(), own_process())
         .into_iter()
         .map(|(session, _)| session)
@@ -153,21 +174,25 @@ fn own_process() -> i32 {
 /// With the record of each session. The ones that are open in a terminal of
 /// `own` are left out: there is nothing to bring in.
 fn listed(
-    config: &Path,
+    config: &Place,
     project: &ProjectFolders,
     now: SystemTime,
     own: i32,
 ) -> Vec<(ClaudeSession, PathBuf)> {
     let running = running_claudes(config);
-    let mut records = find_records(&config.join("projects"), &project.given, now);
+    let Some(root) = config.to_claude(&project.given) else {
+        return Vec::new();
+    };
+    let mut records = find_records(&config.join("projects"), &root, now);
     records.sort_by_key(|record| std::cmp::Reverse(record.modified));
     let mut seen = HashSet::new();
     records
         .into_iter()
         .filter_map(|record| {
-            let found = read_record(&record)?;
+            let found = read_record(config, &record)?;
+            let folder = config.folder_noted_as(Path::new(&found.cwd))?;
             // The folder may be a link to somewhere else.
-            let cwd = fs::canonicalize(&found.cwd).ok()?;
+            let cwd = real(&folder);
             let inside = cwd.is_dir() && project.has(&cwd);
             let open: Vec<_> = running
                 .iter()
@@ -186,7 +211,7 @@ fn listed(
                     && matches!(open[..], [claude] if claude.in_terminal && !claude.can_end),
                 id: record.id,
                 title: found.title,
-                cwd: found.cwd,
+                cwd: folder.to_str()?.to_owned(),
                 branch: found.branch,
                 updated_at: record
                     .modified
@@ -201,7 +226,7 @@ fn listed(
 
 /// Whether a session is open somewhere, or may be: what cannot be read does not
 /// say that it is closed.
-pub fn is_running(config: &Path, session_id: &str) -> bool {
+pub fn is_running(config: &Place, session_id: &str) -> bool {
     let Some(id) = canonical_id(session_id) else {
         return false;
     };
@@ -214,7 +239,7 @@ pub fn is_running(config: &Path, session_id: &str) -> bool {
         let Ok(path) = file.map(|file| file.path()) else {
             return true;
         };
-        match claude_of(&path) {
+        match claude_of(config, &path) {
             Ok(claude) => claude.is_some_and(|claude| claude.session_id == id),
             // One in a form that is not known must not block all the others.
             Err(_) => named_session(&path).map_or(true, |named| named == id),
@@ -236,12 +261,12 @@ fn named_session(path: &Path) -> Option<String> {
 /// Asks the Claude that has a session open to quit, as closing its terminal
 /// would. False when it goes on, it is never forced, or when it is not certain
 /// which program to ask.
-pub fn end_session(config: &Path, session_id: &str, patience: Duration) -> bool {
+pub fn end_session(config: &Place, session_id: &str, patience: Duration) -> bool {
     end_session_outside(config, session_id, patience, own_process())
 }
 
 pub(crate) fn end_session_outside(
-    config: &Path,
+    config: &Place,
     session_id: &str,
     patience: Duration,
     own: i32,
@@ -262,7 +287,7 @@ pub(crate) fn end_session_outside(
         _ => return false,
     };
     // The user can have gone to another conversation there meanwhile.
-    let is_same = claude_of(&running_file(config, claude.process_id))
+    let is_same = claude_of(config, &running_file(config, claude.process_id))
         .ok()
         .flatten()
         .is_some_and(|now| now.session_id == id && now.can_end && now.started == claude.started);
@@ -272,10 +297,10 @@ pub(crate) fn end_session_outside(
 
 /// Where a session can go on, or None when Claude no longer has it. More than
 /// one folder can have a record of it, such as after a copy.
-fn folders_of(config: &Path, session_id: &str) -> Option<Vec<PathBuf>> {
+fn folders_of(config: &Place, session_id: &str) -> Option<Vec<PathBuf>> {
     let mut folders: Vec<PathBuf> = records_of(config, session_id)?
         .iter()
-        .filter_map(|record| Some(PathBuf::from(read_record(record)?.cwd)))
+        .filter_map(|record| config.folder_noted_as(Path::new(&read_record(config, record)?.cwd)))
         .collect();
     folders.retain(|cwd| cwd.is_absolute() && cwd.is_dir());
     Some(folders)
@@ -285,7 +310,7 @@ fn folders_of(config: &Path, session_id: &str) -> Option<Vec<PathBuf>> {
 /// or that of the newest one. Claude asks whether to trust a folder for each
 /// way to write it, and programs write the drive in both ways.
 #[cfg(any(windows, test))]
-pub(crate) fn folder_of(config: &Path, session_id: &str, near: &Path) -> Option<PathBuf> {
+pub(crate) fn folder_of(config: &Place, session_id: &str, near: &Path) -> Option<PathBuf> {
     let folders = folders_of(config, session_id)?;
     let near = fs::canonicalize(near).ok();
     let is_near = |folder: &&PathBuf| near.is_some() && fs::canonicalize(folder).ok() == near;
@@ -302,7 +327,7 @@ pub(crate) fn folder_of(config: &Path, session_id: &str, near: &Path) -> Option<
 /// when Claude no longer has it.
 #[cfg(any(not(windows), test))]
 pub fn resume_command(
-    config: &Path,
+    config: &Place,
     session_id: &str,
     current_dir: Option<&Path>,
     skip_permissions: bool,
@@ -348,8 +373,7 @@ fn records_of(config: &Path, session_id: &str) -> Option<Vec<Record>> {
 }
 
 /// One word for sh, bash, zsh and fish alike.
-#[cfg(any(not(windows), test))]
-fn shell_quoted(text: &str) -> String {
+pub(crate) fn shell_quoted(text: &str) -> String {
     let mut quoted = String::from("'");
     for letter in text.chars() {
         // Outside the quotes a backslash means the same in all of them.
@@ -386,10 +410,10 @@ pub enum ClaudeState {
 }
 
 /// What the Claude process `process_id` has open.
-pub fn session_of_process(config: &Path, process_id: i32) -> Option<ClaudeNow> {
+pub fn session_of_process(config: &Place, process_id: i32) -> Option<ClaudeNow> {
     let path = running_file(config, process_id);
     let entry = read_running_file(&path).ok()??;
-    is_claude_process(process_id, &path).then_some(ClaudeNow {
+    is_claude(config, process_id, &path, &entry).then_some(ClaudeNow {
         id: entry.session_id,
         state: entry.state,
         since: entry.since,
@@ -403,8 +427,9 @@ struct Record {
     modified: SystemTime,
 }
 
-fn find_records(projects: &Path, project_root: &Path, now: SystemTime) -> Vec<Record> {
-    let prefix: String = folder_name(&project_root.to_string_lossy())
+/// `project_root` as Claude names it.
+fn find_records(projects: &Path, project_root: &str, now: SystemTime) -> Vec<Record> {
+    let prefix: String = folder_name(project_root)
         .chars()
         .take(MAX_FOLDER_NAME)
         .collect();
@@ -461,7 +486,8 @@ struct Found {
 }
 
 /// None for a record that is not a conversation the user had in a terminal.
-fn read_record(record: &Record) -> Option<Found> {
+fn read_record(config: &Place, record: &Record) -> Option<Found> {
+    let names_linux = !cfg!(windows) || config.is_linux_in_windows();
     let mut folders: Vec<String> = Vec::new();
     let (mut custom, mut agent, mut automatic, mut branch) = (None, None, None, None);
     for line in read_ends(&record.path).ok()?.split(|byte| *byte == b'\n') {
@@ -482,7 +508,7 @@ fn read_record(record: &Record) -> Option<Found> {
             _ => {}
         }
         // Git Bash on Windows writes `/c/shop`, which no other program knows.
-        if let Some(cwd) = text("cwd").filter(|cwd| !cfg!(windows) || !cwd.starts_with('/')) {
+        if let Some(cwd) = text("cwd").filter(|cwd| names_linux || !cwd.starts_with('/')) {
             if !folders.iter().any(|known| known == cwd) {
                 folders.push(cwd.to_owned());
             }
@@ -564,11 +590,14 @@ struct RunningClaude {
     started: Option<SystemTime>,
     in_terminal: bool,
     can_end: bool,
+    /// In a Linux inside Windows: whether a terminal of this Terminus has it.
+    is_here: Option<bool>,
 }
 
 impl RunningClaude {
     fn is_of(&self, own: i32) -> bool {
-        descends_from(self.process_id, own)
+        self.is_here
+            .unwrap_or_else(|| descends_from(self.process_id, own))
     }
 
     /// False when it is gone, or when it is somebody else's.
@@ -618,21 +647,27 @@ fn running_file(config: &Path, process_id: i32) -> PathBuf {
     config.join("sessions").join(format!("{process_id}.json"))
 }
 
-fn running_claudes(config: &Path) -> Vec<RunningClaude> {
+fn running_claudes(config: &Place) -> Vec<RunningClaude> {
     entries(&config.join("sessions"))
-        .filter_map(|file| claude_of(&file.path()).ok()?)
+        .filter_map(|file| claude_of(config, &file.path()).ok()?)
         .collect()
 }
 
 /// The Claude that wrote a file, while it runs. An error when one runs whose
 /// file cannot be read.
-fn claude_of(path: &Path) -> std::io::Result<Option<RunningClaude>> {
+fn claude_of(config: &Place, path: &Path) -> std::io::Result<Option<RunningClaude>> {
     // Other files in this folder hold keys and are never opened.
     if path.extension().and_then(|ext| ext.to_str()) != Some("json") {
         return Ok(None);
     }
     let name = path.file_stem().and_then(|stem| stem.to_str());
     let process_id = name.and_then(|name| name.parse().ok());
+    #[cfg(windows)]
+    if let (Some(system), Some(process_id)) = (&config.wsl, process_id) {
+        return claude_in_linux(system, process_id, path);
+    }
+    #[cfg(not(windows))]
+    let _ = config;
     let Some(process_id) = process_id.filter(|id| is_claude_process(*id, path)) else {
         return Ok(None);
     };
@@ -646,7 +681,90 @@ fn claude_of(path: &Path) -> std::io::Result<Option<RunningClaude>> {
         can_end: entry.in_terminal
             && (entry.is_command || !cfg!(windows))
             && entry.started.is_some_and(certain),
+        is_here: None,
     }))
+}
+
+/// Only the user ends these: nothing asks them to from outside.
+#[cfg(windows)]
+fn claude_in_linux(
+    system: &System,
+    process_id: i32,
+    path: &Path,
+) -> std::io::Result<Option<RunningClaude>> {
+    let Some(process) = system.process(process_id)? else {
+        return Ok(None);
+    };
+    if !is_name_of_claude(&process.name) {
+        return Ok(None);
+    }
+    let entry = read_running_file(path)?;
+    let entry = entry.filter(|entry| is_same_start(entry, &process));
+    Ok(entry.map(|entry| RunningClaude {
+        process_id,
+        session_id: entry.session_id,
+        started: None,
+        in_terminal: entry.in_terminal,
+        can_end: false,
+        is_here: Some(system.mark_of(process_id).is_some_and(|mark| is_own(&mark))),
+    }))
+}
+
+/// A later program can have the same number.
+#[cfg(windows)]
+fn is_same_start(entry: &RunningFile, process: &Process) -> bool {
+    entry
+        .started
+        .as_ref()
+        .map_or(true, |started| *started == process.started)
+}
+
+/// The Claude that the user has open in the terminal with this mark: the first
+/// one, which can have started others.
+#[cfg(windows)]
+pub(crate) fn claude_in_terminal(target: &Target, mark: &str) -> Option<i32> {
+    let place = Place::in_linux(target)?;
+    let system = place.wsl.as_ref()?;
+    entries(&place.join("sessions"))
+        .filter_map(|file| {
+            let path = file.path();
+            if path.extension()? != "json" {
+                return None;
+            }
+            let process_id: i32 = path.file_stem()?.to_str()?.parse().ok()?;
+            let process = system.process(process_id).ok()??;
+            if !is_name_of_claude(&process.name) || system.mark_of(process_id)? != mark {
+                return None;
+            }
+            let entry = read_running_file(&path).ok()??;
+            let is_it = entry.in_terminal && is_same_start(&entry, &process);
+            is_it.then_some((process.started.parse::<u64>().ok()?, process_id))
+        })
+        .min()
+        .map(|(_, process_id)| process_id)
+}
+
+/// Whether `process_id` is the Claude that wrote `entry` into `file`.
+fn is_claude(config: &Place, process_id: i32, file: &Path, entry: &RunningFile) -> bool {
+    #[cfg(windows)]
+    if let Some(system) = &config.wsl {
+        return system
+            .process(process_id)
+            .ok()
+            .flatten()
+            .is_some_and(|process| {
+                is_name_of_claude(&process.name) && is_same_start(entry, &process)
+            });
+    }
+    let _ = (config, entry);
+    is_claude_process(process_id, file)
+}
+
+fn is_name_of_claude(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    ["claude", "node", "bun"]
+        .iter()
+        .any(|known| name.starts_with(known))
 }
 
 /// What a running Claude writes about itself.
@@ -715,12 +833,7 @@ fn read_running_file(path: &Path) -> std::io::Result<Option<RunningFile>> {
 fn is_claude_process(process_id: i32, file: &Path) -> bool {
     let is_claude = process_id > 0
         && match process_name(process_id) {
-            Some(name) => {
-                let name = name.to_ascii_lowercase();
-                ["claude", "node", "bun"]
-                    .iter()
-                    .any(|known| name.starts_with(known))
-            }
+            Some(name) => is_name_of_claude(&name),
             // Two of them in one conversation would be worse.
             None => hides_its_name(process_id),
         };
@@ -745,7 +858,7 @@ mod tests {
 
     struct Setup {
         _dir: TempDir,
-        config: PathBuf,
+        config: Place,
         root: PathBuf,
     }
 
@@ -759,7 +872,7 @@ mod tests {
         fs::create_dir_all(base.join("config/projects")).unwrap();
         fs::create_dir_all(base.join("config/sessions")).unwrap();
         Setup {
-            config: base.join("config"),
+            config: base.join("config").into(),
             root,
             _dir: dir,
         }
@@ -951,7 +1064,7 @@ mod tests {
     fn knows_the_folder_of_a_session() {
         let setup = setup();
         setup.record(&setup.root, A, &[]);
-        let elsewhere = setup.config.clone();
+        let elsewhere = setup.config.to_path_buf();
         let folder = |id, near: &Path| folder_of(&setup.config, id, near);
         assert_eq!(folder(A, &elsewhere), Some(setup.root.clone()));
         assert_eq!(folder(B, &elsewhere), None);
@@ -1292,7 +1405,7 @@ mod tests {
         assert_eq!(config_dir(env(None)), Some(home.join(".claude")));
         assert_eq!(
             config_dir(env(Some(&setup.config))),
-            Some(setup.config.clone())
+            Some(setup.config.to_path_buf())
         );
         assert_eq!(config_dir(env(Some(Path::new("/nowhere")))), None);
     }

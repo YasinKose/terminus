@@ -138,7 +138,7 @@ describe("after a restart", () => {
     ["busy", /not ready/, true],
     ["unfinished", /Press Enter or Ctrl\+C/, true],
     ["missing", /no longer has/, false],
-    ["wrongShell", /Command Prompt and PowerShell only/, false],
+    ["wrongShell", /Command Prompt, PowerShell and WSL only/, false],
     ["noClaude", /was not found/, true],
   ])("explains %s", async (result, text, canRetry) => {
     resume.mockResolvedValue(result);

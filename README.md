@@ -101,8 +101,10 @@ Linux `.deb` installations are told about new versions but are updated by hand.
 - **Claude Code sessions continue** — bring earlier sessions of a project into
   the list, also ones that are open in another terminal, and go on with the ones
   that ran before a restart. Find a session by name, or describe it and let your
-  own Claude pick it. On Windows this works in Command Prompt and PowerShell,
-  not inside WSL.
+  own Claude pick it. On Windows this works in Command Prompt, PowerShell and
+  WSL. The default profile decides whether the Claude of Windows or of WSL is
+  meant. A session that is open in another WSL terminal has to be closed there
+  by you.
 - **Say which terminal you want** — press **⌃⌥⌘↩** (elsewhere
   Ctrl+Shift+Enter), write for example “the one with the VPN work”, and your own
   Claude finds it and Terminus goes there. When several fit, look through them

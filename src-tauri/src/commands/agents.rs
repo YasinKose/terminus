@@ -7,10 +7,9 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
 
-use super::claude::{blocking, env_to_ask, ClaudeSearch};
+use super::claude::{blocking, claude_of, ClaudeSearch, DefaultShell};
 use crate::claude::{
-    answers, config_dir, explain, is_unchanged, look, Answers, Asked, Language, Look, SearchAnswer,
-    Seen,
+    answers, explain, is_unchanged, look, Answers, Asked, Language, Look, SearchAnswer, Seen,
 };
 use crate::pty::PtySession;
 use crate::state::SharedAppState;
@@ -32,10 +31,7 @@ pub struct ClaudeLook {
 fn look_at(session: &PtySession) -> Option<ClaudeLook> {
     // First, so that anything the user does meanwhile counts as done later.
     let typed = session.typed().acts();
-    let look = look(
-        &config_dir(|key| session.env(key))?,
-        session.program_in_front()?,
-    )?;
+    let look = look(&claude_of(session)?, session.program_in_front()?)?;
     Some(ClaudeLook {
         // On Windows it is not certain yet who gets what is written.
         can_type: cfg!(unix) && look.process.is_some() && look.state.is_some(),
@@ -101,7 +97,7 @@ pub async fn claude_type(
 ) -> Result<Option<u64>, AppError> {
     let session = state.sessions().get_session(&session_id)?;
     blocking(move || {
-        let Some(config) = config_dir(|key| session.env(key)).filter(|_| cfg!(unix)) else {
+        let Some(config) = claude_of(&session).filter(|_| cfg!(unix)) else {
             return Ok(None);
         };
         let Some(data) = keys.data() else {
@@ -128,10 +124,8 @@ pub async fn claude_answers(
     call: String,
 ) -> Result<Option<Answers>, AppError> {
     let session = state.sessions().get_session(&session_id)?;
-    blocking(move || {
-        Ok(config_dir(|key| session.env(key)).and_then(|config| answers(&config, &claude, &call)))
-    })
-    .await
+    blocking(move || Ok(claude_of(&session).and_then(|config| answers(&config, &claude, &call))))
+        .await
 }
 
 /// Lets the user's own Claude explain what the one in a terminal has `asked`.
@@ -148,8 +142,8 @@ pub async fn claude_explain(
     let state = Arc::clone(state.inner());
     let run = state.claude_search().begin(number);
     blocking(move || {
-        let env = env_to_ask(&app, &state)?;
-        let answer = explain(&run, &asked, language, &env).map(|reply| SearchAnswer {
+        let asker = DefaultShell::of(&app, &state)?.asker();
+        let answer = explain(&run, &asked, language, &asker).map(|reply| SearchAnswer {
             reply,
             is_answer: true,
             ..SearchAnswer::default()

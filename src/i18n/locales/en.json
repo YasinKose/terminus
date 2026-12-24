@@ -886,7 +886,7 @@
       "missing": "Claude no longer has this session.",
       "used": "What you typed in this terminal is lost: the shell starts again with the session.",
       "startOver": "Start again and continue",
-      "wrongShell": "This works in Command Prompt and PowerShell only. Run claude --resume here yourself.",
+      "wrongShell": "This works in Command Prompt, PowerShell and WSL only. Run claude --resume here yourself.",
       "noClaude": "The claude program was not found.",
       "failed": "Could not continue the Claude session"
     },

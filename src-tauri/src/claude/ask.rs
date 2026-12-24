@@ -3,7 +3,9 @@
 
 use std::collections::{HashMap, HashSet};
 use std::io::{ErrorKind, Read, Write};
+#[cfg(all(test, unix))]
 use std::path::Path;
+use std::path::PathBuf;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -14,7 +16,13 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::program::find_claude;
+#[cfg(windows)]
+use super::shell_quoted;
 use super::{clean, clean_up_to};
+use crate::platform::env_value;
+#[cfg(windows)]
+use crate::wsl::Target;
 
 /// With little effort it is right as often as with more, and twice as fast as
 /// the smallest model.
@@ -194,6 +202,118 @@ impl Asked {
     }
 }
 
+/// Which Claude is asked, and with what: the one that a new terminal finds.
+#[derive(Default)]
+pub struct Asker {
+    env: HashMap<String, String>,
+    /// These terminals run in a Linux inside Windows, and so does their Claude.
+    #[cfg(windows)]
+    wsl: Option<Target>,
+}
+
+impl From<HashMap<String, String>> for Asker {
+    fn from(env: HashMap<String, String>) -> Self {
+        Self {
+            env,
+            #[cfg(windows)]
+            wsl: None,
+        }
+    }
+}
+
+pub(super) enum Program {
+    Here(PathBuf),
+    /// Whether there is one shows only when it is asked.
+    #[cfg(windows)]
+    InLinux(Target),
+}
+
+impl Asker {
+    /// For terminals that run `executable` with `args` and `env`.
+    #[cfg_attr(not(windows), allow(unused_variables))]
+    pub fn of(executable: Option<&str>, args: &[String], env: HashMap<String, String>) -> Self {
+        Self {
+            env,
+            #[cfg(windows)]
+            wsl: executable.and_then(|executable| Target::of(executable, args)),
+        }
+    }
+
+    pub(super) fn program(&self) -> Result<Program, SearchError> {
+        #[cfg(windows)]
+        if let Some(target) = &self.wsl {
+            return Ok(Program::InLinux(target.clone()));
+        }
+        find_claude(|key| env_value(&self.env, key).cloned())
+            .map(Program::Here)
+            .ok_or(SearchError::NoClaude)
+    }
+}
+
+/// What Claude is told by its environment.
+const ENV: [(&str, &str); 4] = [
+    ("CLAUDE_CODE_DISABLE_CLAUDE_MDS", "1"),
+    ("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1"),
+    // Versions that do not know it go on without; an option would end them.
+    ("CLAUDE_CODE_EFFORT_LEVEL", EFFORT),
+    ("CLAUDE_CODE_MAX_RETRIES", RETRIES),
+];
+/// Set when Terminus itself was started from Claude.
+const NOT_ENV: [&str; 2] = ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT"];
+/// It is ended as soon as it has answered, which must not fall into an update:
+/// on Windows that takes the program away for a moment.
+#[cfg(windows)]
+const NO_UPDATE: (&str, &str) = ("DISABLE_AUTOUPDATER", "1");
+
+impl Program {
+    fn command(&self, args: &[&str]) -> Command {
+        let mut command = match self {
+            Self::Here(claude) => {
+                let mut command = Command::new(claude);
+                command.args(args).current_dir(std::env::temp_dir());
+                command
+            }
+            #[cfg(windows)]
+            Self::InLinux(target) => {
+                let mut words = vec!["cd /tmp; exec env".to_owned()];
+                words.extend(NOT_ENV.map(|name| format!("-u {name}")));
+                let env = ENV.iter().chain([&NO_UPDATE]);
+                words.extend(env.map(|(name, value)| format!("{name}={value}")));
+                words.push("claude".into());
+                words.extend(args.iter().map(|arg| shell_quoted(arg)));
+                target.command_as_user(&words.join(" "))
+            }
+        };
+        #[cfg(unix)]
+        std::os::unix::process::CommandExt::process_group(&mut command, 0);
+        #[cfg(windows)]
+        {
+            use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
+            std::os::windows::process::CommandExt::creation_flags(&mut command, CREATE_NO_WINDOW);
+            command.env(NO_UPDATE.0, NO_UPDATE.1);
+        }
+        command
+    }
+
+    /// What `env` says when it finds no such program.
+    #[cfg_attr(not(windows), allow(unused_variables))]
+    fn is_missing(&self, status: Option<ExitStatus>) -> bool {
+        match self {
+            Self::Here(_) => false,
+            #[cfg(windows)]
+            Self::InLinux(_) => status.and_then(|status| status.code()) == Some(127),
+        }
+    }
+
+    fn name(&self) -> String {
+        match self {
+            Self::Here(claude) => claude.display().to_string(),
+            #[cfg(windows)]
+            Self::InLinux(_) => "claude (WSL)".into(),
+        }
+    }
+}
+
 pub(super) struct Question {
     /// What the list is and what to choose from it.
     pub instructions: &'static str,
@@ -252,16 +372,16 @@ pub(super) struct Reply {
 
 pub(super) fn ask(
     run: &SearchRun,
-    claude: &Path,
+    claude: &Program,
     question: Question,
-    env: &HashMap<String, String>,
+    asker: &Asker,
 ) -> Result<Reply, SearchError> {
     // Of both together.
     let deadline = Instant::now() + PATIENCE;
-    let reply = ask_with(NO_SERVERS, run, claude, &question, env, deadline)?;
+    let reply = ask_with(NO_SERVERS, run, claude, &question, asker, deadline)?;
     if reply.is_refused_by_a_company() {
         let no_servers = NO_SERVERS_OF_A_COMPANY;
-        return ask_with(no_servers, run, claude, &question, env, deadline);
+        return ask_with(no_servers, run, claude, &question, asker, deadline);
     }
     Ok(reply)
 }
@@ -269,9 +389,9 @@ pub(super) fn ask(
 fn ask_with(
     no_servers: &str,
     run: &SearchRun,
-    claude: &Path,
+    claude: &Program,
     question: &Question,
-    env: &HashMap<String, String>,
+    asker: &Asker,
     deadline: Instant,
 ) -> Result<Reply, SearchError> {
     let failed = |error: std::io::Error| SearchError::Failed(error.to_string());
@@ -281,40 +401,24 @@ fn ask_with(
         if run.is_cancelled() {
             return Err(SearchError::Cancelled);
         }
-        let mut command = Command::new(claude);
-        #[cfg(unix)]
-        std::os::unix::process::CommandExt::process_group(&mut command, 0);
+        let mut args = vec!["-p", "--model", MODEL, "--output-format", "json"];
+        args.extend(["--json-schema", question.schema]);
+        args.extend(["--system-prompt", question.instructions]);
+        // The first is only about the tools of Claude itself.
+        args.extend(["--tools", "", "--disallowedTools", "mcp__*"]);
+        args.extend([no_servers, "--disable-slash-commands"]);
+        args.extend(["--no-session-persistence", "--settings", SETTINGS]);
+        // On Linux everybody can put settings into the folder it runs in.
+        args.extend(["--setting-sources", "user"]);
+        let mut command = claude.command(&args);
         command
-            .args(["-p", "--model", MODEL])
-            .args(["--output-format", "json"])
-            .args(["--json-schema", question.schema])
-            .args(["--system-prompt", question.instructions])
-            // The first is only about the tools of Claude itself.
-            .args(["--tools", "", "--disallowedTools", "mcp__*"])
-            .args([no_servers, "--disable-slash-commands"])
-            .args(["--no-session-persistence", "--settings", SETTINGS])
-            // On Linux everybody can put settings into the folder it runs in.
-            .args(["--setting-sources", "user"])
-            .envs(env)
-            .env("CLAUDE_CODE_DISABLE_CLAUDE_MDS", "1")
-            .env("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1")
-            // Versions that do not know it go on without; an option would end them.
-            .env("CLAUDE_CODE_EFFORT_LEVEL", EFFORT)
-            .env("CLAUDE_CODE_MAX_RETRIES", RETRIES)
-            // Set when Terminus itself was started from Claude.
-            .env_remove("CLAUDECODE")
-            .env_remove("CLAUDE_CODE_ENTRYPOINT")
-            .current_dir(std::env::temp_dir())
+            .envs(&asker.env)
+            .envs(ENV)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        #[cfg(windows)]
-        {
-            use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
-            std::os::windows::process::CommandExt::creation_flags(&mut command, CREATE_NO_WINDOW);
-            // It is ended as soon as it has answered, which must not fall into
-            // an update: that takes the program away for a moment.
-            command.env("DISABLE_AUTOUPDATER", "1");
+        for name in NOT_ENV {
+            command.env_remove(name);
         }
         let mut child = command.spawn().map_err(failed)?;
         let pipes = (child.stdin.take(), child.stdout.take(), child.stderr.take());
@@ -373,9 +477,12 @@ fn ask_with(
         return Err(SearchError::Cancelled);
     }
     let status = ended?;
+    if claude.is_missing(status) {
+        return Err(SearchError::NoClaude);
+    }
     let taken = |heard: &Heard| std::mem::take(&mut *heard.bytes.lock());
     Ok(Reply {
-        program: claude.display().to_string(),
+        program: claude.name(),
         said: taken(&said),
         errors: taken(&errors),
         status,
@@ -508,7 +615,7 @@ pub(super) fn read_answer(reply: &Reply, ids: &[&str]) -> Result<SearchAnswer, S
 /// Puts a program at `base/bin` that answers in the place of Claude, and gives
 /// what a terminal that finds it there has. It notes each time in `asked`.
 #[cfg(all(test, unix))]
-pub(super) fn fake_claude(base: &Path, script: &str) -> HashMap<String, String> {
+pub(super) fn fake_claude(base: &Path, script: &str) -> Asker {
     use std::os::unix::fs::PermissionsExt;
 
     let bin = base.join("bin");
@@ -517,13 +624,17 @@ pub(super) fn fake_claude(base: &Path, script: &str) -> HashMap<String, String> 
     let script = format!("#!/bin/sh\ncd \"${{0%/*}}\"\necho >> asked\n{script}\n");
     std::fs::write(&claude, script).unwrap();
     std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
-    HashMap::from([("PATH".into(), format!("{}:/usr/bin:/bin", bin.display()))])
+    HashMap::from([("PATH".into(), format!("{}:/usr/bin:/bin", bin.display()))]).into()
 }
 
 #[cfg(all(test, windows))]
 mod tests {
     use super::*;
     use crate::claude::stand_in;
+
+    fn here() -> Program {
+        Program::Here(stand_in::program().to_path_buf())
+    }
 
     #[test]
     fn gives_claude_every_line_as_it_is() {
@@ -535,7 +646,7 @@ mod tests {
         };
         let runs = SearchRuns::default();
         let run = runs.begin(1);
-        let reply = ask(&run, stand_in::program(), question, &HashMap::new()).unwrap();
+        let reply = ask(&run, &here(), question, &Asker::default()).unwrap();
         let said = String::from_utf8(reply.said).unwrap();
         assert!(said.contains(
             "--tools\u{1f}\u{1f}--disallowedTools\u{1f}mcp__*\u{1f}--strict-mcp-config\u{1f}"
@@ -554,7 +665,7 @@ mod tests {
             text: "company".into(),
         };
         let run = SearchRuns::default().begin(1);
-        let reply = ask(&run, stand_in::program(), question, &HashMap::new()).unwrap();
+        let reply = ask(&run, &here(), question, &Asker::default()).unwrap();
         let said = String::from_utf8(reply.said).unwrap();
         assert!(said
             .contains("--tools\u{1f}\u{1f}--disallowedTools\u{1f}mcp__*\u{1f}--safe-mode\u{1f}"));
@@ -569,7 +680,7 @@ mod tests {
             text: "fail".into(),
         };
         let run = SearchRuns::default().begin(1);
-        let reply = ask(&run, stand_in::program(), question, &HashMap::new()).unwrap();
+        let reply = ask(&run, &here(), question, &Asker::default()).unwrap();
         assert_eq!(
             structured::<Value>(&reply),
             Err(SearchError::Failed("Error: no shell".into()))

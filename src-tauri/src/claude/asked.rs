@@ -14,8 +14,8 @@ use serde_json::Value;
 
 use super::digest::{is_notice, lines_in, milliseconds};
 use super::{
-    is_claude_process, is_text_direction, process_started_at, read_running_file, records_of,
-    running_file, ClaudeState, RunningFile,
+    is_claude, is_text_direction, process_started_at, read_running_file, records_of, running_file,
+    ClaudeState, Place, RunningFile,
 };
 
 /// What is open or was said last is at the end of a record.
@@ -104,16 +104,19 @@ pub struct Seen {
 }
 
 /// What the Claude process `process_id` has open, and what it asks there.
-pub fn look(config: &Path, process_id: i32) -> Option<Look> {
+pub fn look(config: &Place, process_id: i32) -> Option<Look> {
     let path = running_file(config, process_id);
     let entry = read_running_file(&path).ok()??;
-    if !is_claude_process(process_id, &path) {
+    if !is_claude(config, process_id, &path, &entry) {
         return None;
     }
-    let asks = asked_by(config, &entry, started_at(process_id));
+    // Its number means another program outside of its own Linux.
+    let is_here = !config.is_linux_in_windows();
+    let began = is_here.then(|| started_at(process_id)).flatten();
+    let asks = asked_by(config, &entry, began);
     Some(Look {
         claude: entry.session_id,
-        process: name_of(process_id),
+        process: is_here.then(|| name_of(process_id)).flatten(),
         state: entry.state,
         since: entry.since,
         asks,

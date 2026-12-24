@@ -218,10 +218,12 @@ struct NewShell {
 
 impl NewShell {
     fn start(
-        profile: ResolvedProfile,
+        #[cfg_attr(not(windows), allow(unused_mut))] mut profile: ResolvedProfile,
         first: Option<&FirstCommand>,
         (cols, rows): (u16, u16),
     ) -> Result<Self, AppError> {
+        #[cfg(windows)]
+        crate::wsl::mark(&mut profile);
         let (cols, rows) = (cols.max(1), rows.max(1));
         let pair = {
             let _alone = OPENING.lock();

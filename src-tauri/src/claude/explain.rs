@@ -1,14 +1,10 @@
 //! Explains to the user what a session asks them. Their own Claude Code is
 //! asked once, without tools, and keeps no record of it.
 
-use std::collections::HashMap;
-
 use serde::Deserialize;
 
-use super::ask::{ask, structured, Question, SearchError, SearchRun};
+use super::ask::{ask, structured, Asker, Question, SearchError, SearchRun};
 use super::asked::{readable, Asked};
-use super::program::find_claude;
-use crate::platform::env_value;
 
 const SCHEMA: &str =
     r#"{"type":"object","properties":{"reply":{"type":"string"}},"required":["reply"]}"#;
@@ -48,12 +44,12 @@ pub fn explain(
     run: &SearchRun,
     asked: &Asked,
     language: Language,
-    env: &HashMap<String, String>,
+    asker: &Asker,
 ) -> Result<Option<String>, SearchError> {
     let Some(text) = text_of(asked) else {
         return Ok(None);
     };
-    let claude = find_claude(|key| env_value(env, key).cloned()).ok_or(SearchError::NoClaude)?;
+    let claude = asker.program()?;
     let language = match language {
         Language::Tr => "Turkish",
         Language::En => "English",
@@ -63,7 +59,7 @@ pub fn explain(
         schema: SCHEMA,
         text: format!("Language: {language}\n\n{text}"),
     };
-    let answer = ask(run, &claude, question, env)?;
+    let answer = ask(run, &claude, question, asker)?;
     Ok(readable(&structured::<Explained>(&answer)?.reply))
 }
 

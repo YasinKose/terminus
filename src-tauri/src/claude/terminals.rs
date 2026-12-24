@@ -2,18 +2,15 @@
 //! or whom the user wants to tell what. The user's own Claude Code is asked once, without tools, and keeps no
 //! record of the question.
 
-use std::collections::HashMap;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Deserialize;
 
-use super::ask::{ask, read_answer, Question, SearchAnswer, SearchError, SearchRun, Tell};
+use super::ask::{ask, read_answer, Asker, Question, SearchAnswer, SearchError, SearchRun, Tell};
 use super::digest::{excerpt_up_to, fold, names, Digest, Said};
-use super::program::find_claude;
 use super::search::{ago, plain, read_digests, words_of, Conversations, Hints, MAX_REQUEST_CHARS};
 use super::{clean, clean_up_to, records_of};
-use crate::platform::env_value;
 
 /// More than anybody has; the list must not grow without end.
 const MAX_TERMINALS: usize = 200;
@@ -174,7 +171,7 @@ pub fn find_terminals(
     before: &[Remark],
     words: &[String],
     terminals: &[OpenTerminal],
-    env: &HashMap<String, String>,
+    asker: &Asker,
 ) -> Result<SearchAnswer, SearchError> {
     let written = request.trim();
     let request: String = written.chars().take(MAX_REQUEST_CHARS).collect();
@@ -182,7 +179,7 @@ pub fn find_terminals(
     if request.is_empty() || terminals.is_empty() {
         return Ok(SearchAnswer::default());
     }
-    let claude = find_claude(|key| env_value(env, key).cloned()).ok_or(SearchError::NoClaude)?;
+    let claude = asker.program()?;
     let mut used = Vec::new();
     let mut records = Vec::new();
     for terminal in terminals {
@@ -250,7 +247,7 @@ pub fn find_terminals(
             plain(&list),
         ),
     };
-    let answer = ask(run, &claude, question, env)?;
+    let answer = ask(run, &claude, question, asker)?;
     let ids: Vec<_> = terminals.iter().map(|terminal| &*terminal.id).collect();
     let mut answer = read_answer(&answer, &ids)?;
     answer.tell = answer
@@ -440,7 +437,7 @@ mod tests {
     struct Setup {
         _dir: TempDir,
         base: PathBuf,
-        env: HashMap<String, String>,
+        env: Asker,
     }
 
     fn setup(script: &str) -> Setup {

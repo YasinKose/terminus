@@ -1,5 +1,23 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- On Windows, Claude Code sessions that are open in another terminal can be
+  brought in as well. Terminus asks first and then has Claude quit there, as
+  Ctrl+C would; the shell of that terminal stays open. What you typed there and
+  did not send is lost. A session stays where it is when other programs run in
+  the same terminal, when an editor has it, or when Claude does not quit;
+  Terminus says so then.
+- Asking Claude no longer fails for those who have “Verbose output” turned on in
+  Claude Code. Claude did answer, but Terminus could not read it.
+- When Claude gives no answer, Terminus shows more often why: what Claude Code
+  says about a missing connection, that a Claude Code is too old and where it
+  is, or how it ended.
+- The list of sessions to bring in looks again when you come back to Terminus,
+  on macOS and Linux as well: you can have closed one of them meanwhile.
+
 ## 0.5.0 — 2026-12-24
 
 ### Added

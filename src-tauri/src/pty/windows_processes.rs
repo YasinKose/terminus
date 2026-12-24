@@ -83,20 +83,23 @@ pub(crate) fn process_started_at(process_id: i32) -> Option<SystemTime> {
         )
     } != 0;
     let ticks = (u64::from(started.dwHighDateTime) << 32) | u64::from(started.dwLowDateTime);
-    let since_1601 = Duration::from_micros(ticks / 10);
-    is_known
-        .then(|| since_1601.checked_sub(TO_1970))
-        .flatten()
-        .map(|since| UNIX_EPOCH + since)
+    is_known.then(|| time_of(ticks)).flatten()
+}
+
+/// Windows counts in steps of 100 nanoseconds.
+pub(crate) fn time_of(ticks: u64) -> Option<SystemTime> {
+    let since = Duration::from_micros(ticks / 10).checked_sub(TO_1970)?;
+    UNIX_EPOCH.checked_add(since)
 }
 
 pub(crate) fn parent_process(process_id: i32) -> Option<i32> {
     recent_processes()?.parent_of(process_id, process_started_at)
 }
 
+static LAST: Mutex<Option<Arc<ProcessTable>>> = Mutex::new(None);
+
 /// At most [`TABLE_AGE`] old, for all terminals together.
 pub(crate) fn recent_processes() -> Option<Arc<ProcessTable>> {
-    static LAST: Mutex<Option<Arc<ProcessTable>>> = Mutex::new(None);
     // Held while it is taken: the others want the same one.
     let mut last = LAST.lock();
     if let Some(table) = last
@@ -108,6 +111,11 @@ pub(crate) fn recent_processes() -> Option<Arc<ProcessTable>> {
     let table = Arc::new(all_processes()?);
     *last = Some(Arc::clone(&table));
     Some(table)
+}
+
+/// For those that must know the newest ones, too.
+pub(crate) fn forget_processes() {
+    *LAST.lock() = None;
 }
 
 /// All that run now, or None when Windows does not tell.
@@ -152,7 +160,7 @@ pub(crate) fn all_processes() -> Option<ProcessTable> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pty::descends_from;
+    use crate::pty::{began_at, descends_from};
 
     /// A shell that starts a program once it is told to.
     fn family() -> std::process::Child {
@@ -173,6 +181,24 @@ mod tests {
         let started = process_started_at(own).unwrap();
         let age = SystemTime::now().duration_since(started).unwrap();
         assert!(age < Duration::from_secs(3600), "{age:?}");
+    }
+
+    #[test]
+    fn reads_the_time_that_claude_notes() {
+        // Claude Code 2.1.358 noted these two about itself.
+        let started = time_of(134_425_653_237_505_528).unwrap();
+        let ready = UNIX_EPOCH + Duration::from_millis(1_798_091_724_714);
+        let between = ready.duration_since(started).unwrap();
+        assert!(between < Duration::from_secs(2), "{between:?}");
+        assert_eq!(time_of(0), None);
+
+        let own = std::process::id() as i32;
+        let since = |time: SystemTime| time.duration_since(UNIX_EPOCH).unwrap() + TO_1970;
+        let ticks = since(process_started_at(own).unwrap()).as_micros() * 10;
+        assert!(began_at(own, &ticks.to_string()));
+        assert!(!began_at(own, &(ticks + 100_000).to_string()));
+        // Older versions counted from the year 1, in local time.
+        assert!(!began_at(own, "639023349237505528"));
     }
 
     fn start_below(shell: &mut std::process::Child) -> i32 {

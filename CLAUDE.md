@@ -38,8 +38,9 @@ archived `legacy/` trees are intentionally excluded from version control.
   first, only after the user confirms it. Terminus does not coordinate agents.
   On Windows nothing tells whether a shell waits for a command, so there the
   shell of the terminal is started anew with the session: without a question only
-  when nothing was typed in it, and never while something runs there. A session
-  that is open elsewhere is closed there by the user. Not inside WSL.
+  when nothing was typed in it, and never while something runs there. To end a
+  session elsewhere, a second short run of Terminus sends Ctrl+C to the console of
+  that Claude, only when nothing else runs in it. Not inside WSL.
 - **Ask Claude** in that import dialog: one `claude -p` call without tools, only
   when the user presses the button or Enter.
 - **Find a terminal with Claude**: the same kind of call for a request typed in

@@ -18,6 +18,8 @@ pub mod tasks;
 pub mod tmux;
 
 pub use app_error::{AppError, ErrorPayload};
+#[cfg(windows)]
+pub use claude::quit_helper;
 
 use serde::Serialize;
 use state::{managed_state, SharedAppState};

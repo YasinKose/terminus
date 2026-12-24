@@ -265,8 +265,10 @@ describe("sessions that are open in another terminal", () => {
     expect(titles()).toEqual(["Refund flow", "Fonts", "Closed one"]);
   });
 
-  it("are looked for again on Windows once the user closed them", async () => {
-    const refund = { running: true, closeThere: true };
+  it.each([
+    ["once the user closed them", { running: true, movable: true }, /Open in another terminal/],
+    ["on Windows, too", { running: true, closeThere: true }, /close it there first/],
+  ])("are looked for again %s", async (_, refund, state) => {
     const list = (patch: Partial<ClaudeSession>) =>
       listSessions.mockResolvedValue({
         available: true,
@@ -275,11 +277,12 @@ describe("sessions that are open in another terminal", () => {
     list(refund);
     render(<ImportClaudeDialog />);
     await act(() => openClaudeImport("shop"));
-    expect(box(/Refund flow.*close it there first/)).toBeDisabled();
+    expect(box(/Refund flow/)).toHaveAccessibleName(state);
     await userEvent.click(box(/Closed one/));
     list({});
     fireEvent.focus(window);
-    await waitFor(() => expect(box(/Refund flow/)).toBeEnabled());
+    await waitFor(() => expect(box(/Refund flow/)).not.toHaveAccessibleName(state));
+    expect(box(/Refund flow/)).toBeEnabled();
     expect(box(/Closed one/)).not.toBeChecked();
     listSessions.mockClear();
     fireEvent.focus(window);
@@ -457,6 +460,12 @@ describe("looking for a session", () => {
     searchSessions.mockResolvedValueOnce({ state: "noClaude" });
     await ask();
     await screen.findByText(/command was not found/);
+    searchSessions.mockResolvedValueOnce({
+      state: "outdated",
+      program: "C:\\old\\claude.exe",
+    });
+    await ask();
+    await screen.findByText(/too old: C:\\old\\claude\.exe/);
     expect(names()).toHaveLength(4);
     searchSessions.mockResolvedValueOnce({
       state: "found",

@@ -24,3 +24,5 @@ pub use profile::{
 };
 pub use prompt::TypedInput;
 pub use session::{CommandRun, EventSink, PromptState, PtySession, SessionInfo, SessionLifecycle};
+#[cfg(windows)]
+pub(crate) use windows_processes::forget_processes;

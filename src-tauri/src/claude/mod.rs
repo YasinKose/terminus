@@ -11,6 +11,8 @@ mod explain;
 mod mentions;
 mod places;
 mod program;
+#[cfg(windows)]
+mod quit;
 mod quotes;
 mod recap;
 mod search;
@@ -28,6 +30,8 @@ pub use mentions::{find_mentions, Mentions};
 pub use places::{last_work_places, work_places, WorkPlaces};
 #[cfg(windows)]
 pub(crate) use program::find_claude;
+#[cfg(windows)]
+pub use quit::quit_helper;
 pub use quotes::{find_quotes, LatestSearch, Quotes};
 pub use recap::{recap, Recap};
 pub use search::search;
@@ -40,7 +44,7 @@ use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{ErrorKind, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 use serde_json::Value;
@@ -73,8 +77,8 @@ pub struct ClaudeSession {
     pub running: bool,
     /// It can be ended where it is open now, to go on with it here.
     pub movable: bool,
-    /// It could go on here if the user ended it where it is open now: Windows
-    /// has no way to ask a program in another terminal to quit.
+    /// It could go on here if the user ended it where it is open now: on
+    /// Windows it is not certain which program that is.
     pub close_there: bool,
 }
 
@@ -176,7 +180,8 @@ fn listed(
             let session = ClaudeSession {
                 running: !open.is_empty(),
                 movable: matches!(open[..], [claude] if claude.can_end),
-                close_there: cfg!(windows) && matches!(open[..], [claude] if claude.in_terminal),
+                close_there: cfg!(windows)
+                    && matches!(open[..], [claude] if claude.in_terminal && !claude.can_end),
                 id: record.id,
                 title: found.title,
                 cwd: found.cwd,
@@ -233,7 +238,12 @@ pub fn end_session(config: &Path, session_id: &str, patience: Duration) -> bool 
     end_session_outside(config, session_id, patience, own_process())
 }
 
-fn end_session_outside(config: &Path, session_id: &str, patience: Duration, own: i32) -> bool {
+pub(crate) fn end_session_outside(
+    config: &Path,
+    session_id: &str,
+    patience: Duration,
+    own: i32,
+) -> bool {
     let Some(id) = canonical_id(session_id) else {
         return false;
     };
@@ -241,6 +251,9 @@ fn end_session_outside(config: &Path, session_id: &str, patience: Duration, own:
         .into_iter()
         .filter(|claude| claude.session_id == id)
         .collect();
+    // It can be one that was just started in Terminus.
+    #[cfg(windows)]
+    crate::pty::forget_processes();
     let claude = match &open[..] {
         [] => return true,
         [claude] if claude.can_end && !claude.is_of(own) => claude,
@@ -251,20 +264,8 @@ fn end_session_outside(config: &Path, session_id: &str, patience: Duration, own:
         .ok()
         .flatten()
         .is_some_and(|now| now.session_id == id && now.can_end && now.started == claude.started);
-    if !is_same || !claude.ask_to_quit() {
-        return false;
-    }
-    let deadline = Instant::now() + patience;
-    loop {
-        if claude.is_gone() {
-            // Somebody can have opened it again.
-            return !is_running(config, &id);
-        }
-        if Instant::now() >= deadline {
-            return false;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
+    // Somebody can have opened it again.
+    is_same && claude.quits_within(patience) && !is_running(config, &id)
 }
 
 /// Where a session can go on, or None when Claude no longer has it. More than
@@ -558,7 +559,6 @@ struct RunningClaude {
     process_id: i32,
     session_id: String,
     /// When it began. Only with this the number still means the same program.
-    #[cfg_attr(not(unix), allow(dead_code))]
     started: Option<SystemTime>,
     in_terminal: bool,
     can_end: bool,
@@ -579,11 +579,6 @@ impl RunningClaude {
             && unsafe { libc::kill(self.process_id, libc::SIGTERM) } == 0
     }
 
-    #[cfg(not(unix))]
-    fn ask_to_quit(&self) -> bool {
-        false
-    }
-
     /// Not only out of sight: a program that cannot be looked at still runs.
     #[cfg(unix)]
     fn is_gone(&self) -> bool {
@@ -594,9 +589,26 @@ impl RunningClaude {
         !exists || (started.is_some() && started != self.started)
     }
 
-    #[cfg(not(unix))]
-    fn is_gone(&self) -> bool {
-        false
+    /// Asks it to, and looks whether it does.
+    #[cfg(unix)]
+    fn quits_within(&self, patience: Duration) -> bool {
+        if !self.ask_to_quit() {
+            return false;
+        }
+        let started = std::time::Instant::now();
+        while !self.is_gone() {
+            if started.elapsed() >= patience {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        true
+    }
+
+    #[cfg(windows)]
+    fn quits_within(&self, patience: Duration) -> bool {
+        self.started
+            .is_some_and(|started| quit::ask(self.process_id, started, patience))
     }
 }
 
@@ -628,7 +640,10 @@ fn claude_of(path: &Path) -> std::io::Result<Option<RunningClaude>> {
         session_id: entry.session_id,
         started: process_started_at(process_id),
         in_terminal: entry.in_terminal,
-        can_end: cfg!(unix) && entry.in_terminal && entry.started.is_some_and(certain),
+        // Windows asks all in its console, and that of an app is not known.
+        can_end: entry.in_terminal
+            && (entry.is_command || !cfg!(windows))
+            && entry.started.is_some_and(certain),
     }))
 }
 
@@ -637,6 +652,8 @@ struct RunningFile {
     session_id: String,
     /// A user has it open. Claude itself looks after the ones in the background.
     in_terminal: bool,
+    /// The user typed `claude`. Editors and the desktop app start it, too.
+    is_command: bool,
     /// When its process began.
     started: Option<String>,
     state: Option<ClaudeState>,
@@ -677,6 +694,7 @@ fn read_running_file(path: &Path) -> std::io::Result<Option<RunningFile>> {
     Ok(Some(RunningFile {
         session_id,
         in_terminal: text("kind") == Some("interactive"),
+        is_command: text("entrypoint") == Some("cli"),
         started: text("procStart").map(str::to_owned),
         state: match text("status") {
             Some("busy") => Some(ClaudeState::Working),
@@ -1003,7 +1021,7 @@ mod tests {
             }
         }
         let child = command.spawn().unwrap();
-        let started = Instant::now();
+        let started = std::time::Instant::now();
         while process_name(child.id() as i32).as_deref() != Some("claude") {
             assert!(started.elapsed() < Duration::from_secs(20));
             std::thread::sleep(Duration::from_millis(5));

@@ -108,7 +108,8 @@ fn parent_process(_process_id: i32) -> Option<i32> {
 }
 
 /// Whether a process began at `start`, to the second. It is written in UTC as
-/// `ps -o lstart` prints it, or on Linux as in the stat file of the process.
+/// `ps -o lstart` prints it, on Linux as in the stat file of the process, or on
+/// Windows as it counts time.
 pub(crate) fn began_at(process_id: i32, start: &str) -> bool {
     #[cfg(target_os = "linux")]
     if let Ok(ticks) = start.parse::<u64>() {
@@ -117,6 +118,13 @@ pub(crate) fn began_at(process_id: i32, start: &str) -> bool {
     let Some(started) = process_started_at(process_id) else {
         return false;
     };
+    #[cfg(windows)]
+    if let Ok(ticks) = start.parse::<u64>() {
+        // The last digits do not fit into a number of JavaScript.
+        let lost = std::time::Duration::from_micros(10);
+        return super::windows_processes::time_of(ticks)
+            .is_some_and(|noted| noted < started + lost && started < noted + lost);
+    }
     let seconds = started
         .duration_since(SystemTime::UNIX_EPOCH)
         .map_or(0, |since| since.as_secs());

@@ -45,9 +45,10 @@ export function SessionChoice({
     (picked.get(session.id) ?? (!searching && recent.includes(session.id)));
   const toBring = sessions.filter(isChosen);
 
-  const waitsForUser = sessions.some(({ closeThere }) => closeThere);
+  // The user can close them there meanwhile.
+  const someAreOpen = sessions.some(({ running }) => running);
   useEffect(() => {
-    if (!waitsForUser) return;
+    if (!someAreOpen) return;
     const refresh = () => {
       refreshClaudeImport().catch((error) =>
         console.warn("could not look for Claude sessions again", error),
@@ -55,7 +56,7 @@ export function SessionChoice({
     };
     window.addEventListener("focus", refresh);
     return () => window.removeEventListener("focus", refresh);
-  }, [waitsForUser]);
+  }, [someAreOpen]);
 
   if (sessions.length === 0) {
     return (

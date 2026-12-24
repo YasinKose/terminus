@@ -26,8 +26,8 @@ use crate::AppError;
 
 /// The setting that adds `--dangerously-skip-permissions`.
 const SKIP_PERMISSIONS: &str = "claude.skipPermissions";
-/// What Claude needs to save its work and quit.
-const END_PATIENCE: Duration = Duration::from_secs(5);
+/// What Claude needs to save its work and quit. On Windows a helper starts first.
+const END_PATIENCE: Duration = Duration::from_secs(if cfg!(windows) { 10 } else { 5 });
 
 /// The Claude Code sessions of a project, by id, name, folder and branch only.
 #[tauri::command]
@@ -544,10 +544,12 @@ mod tests {
         use tempfile::{tempdir, TempDir};
 
         use super::*;
+        use crate::claude::end_session_outside;
         use crate::claude::stand_in;
         use crate::platform::without_verbatim_prefix;
         use crate::pty::{
-            process_name, OpenSessionRequest, PtyEvent, ResolvedProfile, SessionManager,
+            process_name, process_started_at, OpenSessionRequest, PtyEvent, ResolvedProfile,
+            SessionManager,
         };
 
         const A: &str = "0b9d6a52-6c1e-4a53-9d0a-0f0c6f4f1a01";
@@ -776,6 +778,125 @@ mod tests {
             elsewhere.kill().unwrap();
             elsewhere.wait().unwrap();
             assert_eq!(setup.resume(&session, false), ClaudeResume::Started);
+            setup.sessions.close(&session.session_id).unwrap();
+        }
+
+        impl Setup {
+            /// What a Claude writes about itself, which has session A.
+            fn note(&self, claude: i32, entrypoint: &str) {
+                let started = process_started_at(claude).unwrap();
+                let since = started.duration_since(std::time::UNIX_EPOCH).unwrap();
+                let ticks = (since.as_micros() + 11_644_473_600_000_000) * 10;
+                let entry = json!({
+                    "sessionId": A,
+                    "kind": "interactive",
+                    "entrypoint": entrypoint,
+                    "procStart": ticks.to_string(),
+                });
+                let file = format!("config/sessions/{claude}.json");
+                fs::write(self.base.join(file), entry.to_string()).unwrap();
+            }
+
+            /// Runs Claude in a terminal as the user would.
+            fn run_claude(&self, session: &PtySession, command: &str) -> i32 {
+                let line = format!("{command}\r");
+                self.sessions.write(&session.session_id, &line).unwrap();
+                self.noted();
+                let claude = wait_for("claude", || session.program_in_front());
+                self.note(claude, "cli");
+                claude
+            }
+
+            /// As if this program were not the one that has the terminal.
+            fn end_from_outside(&self, patience: Duration) -> bool {
+                end_session_outside(&self.base.join("config"), A, patience, 0)
+            }
+
+            /// The shell takes another command. What is typed while it gets
+            /// ready can be lost.
+            fn answers(&self, session: &PtySession, name: &str) {
+                let file = self.base.join(name);
+                let line = format!("echo x > \"{}\"\r", file.display());
+                let mut typed = None::<Instant>;
+                wait_for(name, || {
+                    if typed.map_or(true, |at| at.elapsed() > Duration::from_secs(3)) {
+                        typed = Some(Instant::now());
+                        self.sessions.write(&session.session_id, &line).unwrap();
+                    }
+                    file.exists().then_some(())
+                });
+            }
+        }
+
+        #[test]
+        fn ends_a_claude_in_another_terminal_and_leaves_its_shell() {
+            for shell in ["cmd.exe", "powershell.exe"] {
+                let setup = setup();
+                setup.folder("shop");
+                let (session, other) = (setup.open(shell, &[]), setup.open(shell, &[]));
+                let claude = setup.run_claude(&session, "claude");
+                assert!(!end_session(&setup.base.join("config"), A, END_PATIENCE));
+                assert!(setup.end_from_outside(END_PATIENCE), "{shell}");
+                assert_eq!(process_name(claude), None);
+                setup.answers(&session, &format!("{shell} of claude"));
+                setup.answers(&other, &format!("other {shell}"));
+                // It can go on here now.
+                fs::remove_file(setup.notes()).unwrap();
+                assert_eq!(setup.resume(&other, true), ClaudeResume::Started);
+                assert_eq!(setup.noted()[1..3], ["--resume", A]);
+                for session in [session, other] {
+                    setup.sessions.close(&session.session_id).unwrap();
+                }
+            }
+        }
+
+        #[test]
+        fn ends_a_claude_that_a_script_started() {
+            let setup = setup();
+            let script = "@echo off\r\n\"%~dp0claude.exe\" %*\r\n";
+            fs::write(setup.base.join("a bin/from-npm.cmd"), script).unwrap();
+            let session = setup.open("cmd.exe", &[]);
+            setup.run_claude(&session, "from-npm");
+            assert!(setup.end_from_outside(END_PATIENCE));
+            assert!(session.is_running());
+            setup.sessions.close(&session.session_id).unwrap();
+        }
+
+        #[test]
+        fn never_forces_a_claude_to_end() {
+            let setup = setup();
+            let session = setup.open("cmd.exe", &[]);
+            let claude = setup.run_claude(&session, "claude --stays");
+            assert!(!setup.end_from_outside(Duration::from_secs(3)));
+            assert_eq!(fs::read_to_string(setup.notes()).unwrap(), "asked");
+            assert!(process_name(claude).is_some());
+            setup.sessions.close(&session.session_id).unwrap();
+        }
+
+        #[test]
+        fn leaves_a_claude_alone_when_another_program_would_end_with_it() {
+            let setup = setup();
+            let session = setup.open("cmd.exe", &[]);
+            let id = &session.session_id;
+            let server = "start \"\" /b ping -n 60 127.0.0.1 >nul\r";
+            setup.sessions.write(id, server).unwrap();
+            wait_for("ping", || (!session.runs_nothing()).then_some(()));
+            let claude = setup.run_claude(&session, "claude");
+            let started = Instant::now();
+            assert!(!setup.end_from_outside(END_PATIENCE));
+            assert!(started.elapsed() < END_PATIENCE, "it does not wait for it");
+            assert!(process_name(claude).is_some());
+            setup.sessions.close(id).unwrap();
+        }
+
+        #[test]
+        fn leaves_the_claude_of_an_editor_alone() {
+            let setup = setup();
+            let session = setup.open("cmd.exe", &[]);
+            let claude = setup.run_claude(&session, "claude");
+            setup.note(claude, "claude-vscode");
+            assert!(!setup.end_from_outside(END_PATIENCE));
+            assert!(process_name(claude).is_some());
             setup.sessions.close(&session.session_id).unwrap();
         }
 

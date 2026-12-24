@@ -15,6 +15,9 @@ pub use platform::{listen, show};
 /// Already cleaned text about one terminal.
 pub struct Notification {
     pub session_id: String,
+    /// The words of a program, not news of what it does.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub is_message: bool,
     pub title: String,
     pub body: String,
 }

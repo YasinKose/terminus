@@ -22,6 +22,7 @@ import {
   setNotificationsApi,
   signalAttention,
   signalBell,
+  signalCall,
   SNOOZE_MS,
   snoozeTerminal,
   useAttentionStore,
@@ -181,6 +182,58 @@ describe("when to notify", () => {
     signalBell("b");
     expect(notify).not.toHaveBeenCalled();
     expect(waiting()).toEqual({ b: "notice" });
+  });
+});
+
+describe("a call of Claude", () => {
+  const text = "Build failed: 2 auth tests";
+
+  it("comes with its own words and says from where", () => {
+    signalCall("b", { text, at: Date.now() });
+    expect(notify.mock.calls).toEqual([
+      [{ sessionId: "b", reason: "message", title: "Shop · Main · Server", body: text }],
+    ]);
+    expect(waiting()).toEqual({ b: "notice" });
+  });
+
+  it("comes as well when it follows another", () => {
+    signalCall("b", { text, at: Date.now() });
+    signalCall("b", { text: "Fixed", at: Date.now() + 1 });
+    expect(notify).toHaveBeenCalledTimes(2);
+  });
+
+  it("follows when the user wants notifications", () => {
+    signalCall("a", { text, at: Date.now() });
+    useSettingsStore.setState({ notificationMode: "off" });
+    signalCall("b", { text, at: Date.now() });
+    expect(notify).not.toHaveBeenCalled();
+    expect(waiting()).toEqual({ b: "notice" });
+  });
+
+  it("does not come twice when Claude also writes it to the terminal", () => {
+    const at = Date.now();
+    signalAttention("b", "notice");
+    vi.advanceTimersByTime(5000);
+    signalCall("b", { text, at });
+    expect(notify).toHaveBeenCalledTimes(1);
+    signalCall("b", { text, at: Date.now() });
+    expect(notify).toHaveBeenCalledTimes(2);
+  });
+
+  it("comes while a question there is put off, which stays so", () => {
+    report("b", "state=blocked");
+    snoozeTerminal("b");
+    notify.mockClear();
+    signalCall("b", { text, at: Date.now() });
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(waiting()).toEqual({});
+    expect(useAttentionStore.getState().snoozed.b?.reason).toBe("blocked");
+  });
+
+  it("is over once the terminal is closed", () => {
+    signalCall("gone", { text, at: Date.now() });
+    expect(notify).not.toHaveBeenCalled();
+    expect(waiting()).toEqual({});
   });
 });
 

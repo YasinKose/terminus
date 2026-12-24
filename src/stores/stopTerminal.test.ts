@@ -101,7 +101,7 @@ beforeEach(() => {
   useUiStore.setState({ closingWorkspaces: [], quitting: false });
   setClaudeApi(fakeClaudeApi({ sessionOf }));
   setSessionMemoryApi({ saveSetting });
-  sessionOf.mockResolvedValue({ id: B, state: null, since: null });
+  sessionOf.mockResolvedValue({ id: B, state: null, since: null, calls: [] });
   closePty.mockImplementation(async () => void order.push("ended"));
   saveSetting.mockImplementation(async () => void order.push("saved"));
   put();

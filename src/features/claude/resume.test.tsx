@@ -8,6 +8,7 @@ import {
 } from "@/features/sessions/sessionMemory";
 import {
   resetAttentionForTests,
+  setNotificationsApi,
   useAttentionStore,
 } from "@/features/notifications/attention";
 import { createTerminalLeaf } from "@/features/panes/model";
@@ -20,6 +21,7 @@ import {
 } from "@/features/terminal/terminalStore";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import type { ClaudeApi, ClaudeNow, ClaudeResume } from "@/lib/tauri/claude";
+import type { TerminalNotification } from "@/lib/tauri/notifications";
 import { fakeClaudeApi } from "@/test/claudeApi";
 import { ClaudeSessionHost, TRACK_INTERVAL_MS } from "./ClaudeSessionHost";
 import {
@@ -45,6 +47,7 @@ const now = (id: string, more: Partial<ClaudeNow> = {}): ClaudeNow => ({
   id,
   state: null,
   since: null,
+  calls: [],
   ...more,
 });
 let launches = 1;
@@ -441,6 +444,52 @@ describe("while Claude runs", () => {
     sessionOf.mockResolvedValue(now(B, { state: "idle", since: 200 }));
     await settle(TRACK_INTERVAL_MS);
     expect(waiting()).toBe("finished");
+  });
+
+  it("passes on once what Claude calls the user for", async () => {
+    const notify = vi.fn(async (_: TerminalNotification) => undefined);
+    setNotificationsApi({ notify });
+    openTerminals("t1");
+    const call = (text: string, ago = 0) => ({ text, at: Date.now() - ago });
+    const old = call("Yesterday", 60_000);
+    sessionOf.mockResolvedValue(now(A, { calls: [old] }));
+    show({});
+    act(() => {
+      terminal().markRunning("t1");
+      terminal().setForegroundProcessTitle("t1", "Claude Code");
+    });
+    await settle();
+    expect(notify).not.toHaveBeenCalled();
+
+    const calls = [old, call("Tests are done", -4000), call("Deployed", -4500)];
+    sessionOf.mockResolvedValue(now(A, { calls }));
+    await settle(TRACK_INTERVAL_MS);
+    const said = () =>
+      notify.mock.calls.map(([{ reason, body }]) => `${reason}: ${body}`);
+    expect(said()).toEqual(["message: Tests are done", "message: Deployed"]);
+
+    // Back and forth between two conversations with /resume.
+    sessionOf.mockResolvedValue(now(B, { calls: [call("Long ago", 60_000)] }));
+    await settle(TRACK_INTERVAL_MS);
+    sessionOf.mockResolvedValue(now(A, { calls }));
+    await settle(TRACK_INTERVAL_MS);
+    expect(notify).toHaveBeenCalledTimes(2);
+  });
+
+  it("passes on a call right after Claude was started", async () => {
+    const notify = vi.fn(async () => undefined);
+    setNotificationsApi({ notify });
+    openTerminals("t1");
+    sessionOf.mockResolvedValue(
+      now(A, { calls: [{ text: "Here I am", at: Date.now() - 4000 }] }),
+    );
+    show({});
+    act(() => {
+      terminal().markRunning("t1");
+      terminal().setForegroundProcessTitle("t1", "Claude Code");
+    });
+    await settle();
+    expect(notify).toHaveBeenCalledOnce();
   });
 
   it("no longer tells what it did once nothing is known of it", async () => {

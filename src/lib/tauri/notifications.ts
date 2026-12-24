@@ -3,7 +3,8 @@ import type { AttentionReason } from "@/features/notifications/programStatus";
 
 export type TerminalNotification = {
   sessionId: string;
-  reason: AttentionReason;
+  /** A message has the words of a program. */
+  reason: AttentionReason | "message";
   title: string;
   body: string;
 };

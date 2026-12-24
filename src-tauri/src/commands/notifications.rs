@@ -20,7 +20,8 @@ const MAIN_WINDOW: &str = "main";
 
 const MAX_SESSION_ID_CHARS: usize = 128;
 const MAX_TITLE_CHARS: usize = 80;
-const MAX_BODY_CHARS: usize = 160;
+/// What Claude calls the user for has up to 200.
+const MAX_BODY_CHARS: usize = 200;
 /// A program can change state as fast as it writes.
 const REPEAT_AFTER: Duration = Duration::from_secs(3);
 const BURST: usize = 8;
@@ -33,6 +34,8 @@ pub enum NotificationReason {
     Finished,
     Failed,
     Notice,
+    /// The words of Claude. The page passes each on once.
+    Message,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -67,7 +70,8 @@ impl Limiter {
             self.recent.pop_front();
         }
         let key = (session_id.to_string(), reason);
-        if self.last.contains_key(&key) || self.recent.len() >= BURST {
+        let repeats = reason != NotificationReason::Message && self.last.contains_key(&key);
+        if repeats || self.recent.len() >= BURST {
             return false;
         }
         self.last.insert(key, now);
@@ -125,6 +129,7 @@ pub fn notify_terminal(
         &app,
         Notification {
             session_id: input.session_id,
+            is_message: input.reason == NotificationReason::Message,
             title,
             body: clean(&input.body, MAX_BODY_CHARS),
         },
@@ -169,6 +174,9 @@ mod tests {
         assert!(limiter.allow("a", NotificationReason::Blocked, start));
         assert!(limiter.allow("b", NotificationReason::Finished, start));
         assert!(limiter.allow("a", NotificationReason::Finished, start + REPEAT_AFTER));
+        // Two of them say different things.
+        assert!(limiter.allow("a", NotificationReason::Message, start));
+        assert!(limiter.allow("a", NotificationReason::Message, start));
     }
 
     #[test]

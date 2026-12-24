@@ -1,11 +1,12 @@
 //! Reads which Claude Code sessions exist, so that they can be continued in a
 //! terminal. Only the id, name, folder and branch are taken from the records,
 //! and nothing is written. What was said is read only by [`search`],
-//! [`find_terminals`], [`find_quotes`], [`find_mentions`], [`recap`], [`look`]
-//! and [`answers`]; [`explain`] tells what [`look`] has found.
+//! [`find_terminals`], [`find_quotes`], [`find_mentions`], [`recap`], [`look`],
+//! [`answers`] and [`last_calls`]; [`explain`] tells what [`look`] has found.
 
 mod ask;
 mod asked;
+mod calls;
 mod digest;
 mod explain;
 mod mentions;
@@ -25,6 +26,7 @@ mod terminals;
 
 pub use ask::{SearchAnswer, SearchError, SearchMatch, SearchRuns, Tell};
 pub use asked::{answers, is_unchanged, look, Answers, Asked, Look, Seen};
+pub use calls::{last_calls, Call};
 pub use explain::{explain, Language};
 pub use mentions::{find_mentions, Mentions};
 pub use places::{last_work_places, work_places, WorkPlaces};

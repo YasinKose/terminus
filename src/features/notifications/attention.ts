@@ -4,6 +4,7 @@ import i18n from "@/i18n";
 import {
   tauriNotificationsApi,
   type NotificationsApi,
+  type TerminalNotification,
 } from "@/lib/tauri/notifications";
 import { reportError } from "@/lib/errors";
 import { useProjectStore } from "@/features/projects/projectStore";
@@ -69,6 +70,10 @@ const programs = new Map<string, ProgramStatus>();
 /** A program can write reports far faster than anyone reads notifications. */
 const REPEAT_AFTER_MS = 3000;
 const lastSent = new Map<string, number>();
+/** When a program in each terminal last called the user there. */
+const lastNotices = new Map<string, number>();
+/** Claude notes a call in its record at the same moment. */
+const SAME_CALL_MS = 2000;
 
 export function setNotificationsApi(next: NotificationsApi): void {
   api = next;
@@ -258,13 +263,17 @@ function notify(
   if (now - (lastSent.get(key) ?? -Infinity) < REPEAT_AFTER_MS) return;
   if (!isOpen(sessionId)) return;
   lastSent.set(key, now);
+  send({
+    sessionId,
+    reason,
+    title: i18n.t(`notifications.reasons.${reason}`),
+    body: describeTerminal(sessionId),
+  });
+}
+
+function send(notification: TerminalNotification): void {
   api
-    .notify({
-      sessionId,
-      reason,
-      title: i18n.t(`notifications.reasons.${reason}`),
-      body: describeTerminal(sessionId),
-    })
+    .notify(notification)
     .catch((error) => reportError(i18n.t("errors.notify"), error));
 }
 
@@ -273,6 +282,7 @@ export function signalAttention(
   sessionId: string,
   reason: AttentionReason,
 ): void {
+  if (reason === "notice") lastNotices.set(sessionId, Date.now());
   const putOff = useAttentionStore.getState().snoozed[sessionId]?.reason;
   if (putOff && putOff !== "notice") {
     // Agents repeat like this what they have reported already.
@@ -283,6 +293,28 @@ export function signalAttention(
   const watched = getWatchedPane() === sessionId;
   if (!watched) markWaiting(sessionId, reason);
   notify(sessionId, reason, watched);
+}
+
+/**
+ * Claude called the user, who was not at its terminal. It writes that only to
+ * terminals that it knows, unless its settings say otherwise.
+ */
+export function signalCall(
+  sessionId: string,
+  { text, at }: { text: string; at: number },
+): void {
+  if (!isOpen(sessionId)) return;
+  const written = lastNotices.get(sessionId) ?? -Infinity;
+  if (Math.abs(at - written) < SAME_CALL_MS) return;
+  const { snoozed } = useAttentionStore.getState();
+  if (snoozed[sessionId]?.reason === "notice") endSnooze(sessionId);
+  const watched = getWatchedPane() === sessionId;
+  // A question that was put off stays so; this has nothing to do with it.
+  const isPutOff = sessionId in useAttentionStore.getState().snoozed;
+  if (!watched && !isPutOff) markWaiting(sessionId, "notice");
+  if (!wantsNotification("notice", watched)) return;
+  const title = describeTerminal(sessionId);
+  send({ sessionId, reason: "message", title, body: text });
 }
 
 /** Shells also ring the bell for failed completions, so it only marks the pane. */
@@ -371,6 +403,7 @@ export function noteVisit(sessionId: string, from: number): void {
 export function forgetTerminal(sessionId: string): void {
   programs.delete(sessionId);
   lastVisits.delete(sessionId);
+  lastNotices.delete(sessionId);
   endSnooze(sessionId);
   setActivity(sessionId, null);
   for (const key of [...lastSent.keys()]) {
@@ -382,6 +415,7 @@ export function forgetTerminal(sessionId: string): void {
 export function resetAttentionForTests(): void {
   programs.clear();
   lastVisits.clear();
+  lastNotices.clear();
   lastSent.clear();
   for (const timer of snoozeTimers.values()) clearInterval(timer);
   snoozeTimers.clear();

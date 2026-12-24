@@ -24,6 +24,14 @@ export type ClaudeNow = {
   state: ObservedState | null;
   /** Milliseconds since 1970. */
   since: number | null;
+  /** What it called the user for last. */
+  calls: ClaudeCall[];
+};
+
+export type ClaudeCall = {
+  text: string;
+  /** Milliseconds since 1970. */
+  at: number;
 };
 
 export type ClaudeSessions = {

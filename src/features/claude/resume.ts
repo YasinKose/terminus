@@ -1,5 +1,8 @@
 import { create } from "zustand";
-import { observeProgram } from "@/features/notifications/attention";
+import {
+  observeProgram,
+  signalCall,
+} from "@/features/notifications/attention";
 import {
   isClaudeSessionId,
   useSessionMemory,
@@ -14,6 +17,7 @@ import {
 import {
   tauriClaudeApi,
   type ClaudeApi,
+  type ClaudeNow,
   type ClaudeResume,
 } from "@/lib/tauri/claude";
 
@@ -164,6 +168,10 @@ const latestLook = new Map<string, number>();
 /** Looks in a row that found nothing, though a Claude runs there. */
 const misses = new Map<string, number>();
 const MAX_MISSES = 2;
+/** When each conversation last called the user, as far as they were told. */
+const lastCalls = new Map<string, number>();
+/** A Claude that was started just now can have called before the first look. */
+const FIRST_LOOK_MS = 15_000;
 /** Last looks on their way; another one would take their place. */
 let lastLooks = 0;
 
@@ -181,6 +189,14 @@ export async function currentClaude(
     return (await api.sessionOf(sessionId).catch(() => null))?.id ?? null;
   }
   return useSessionMemory.getState().entries[sessionId]?.claude;
+}
+
+/** Without those that the user was told, or from before anybody looked. */
+function newCalls({ id, calls }: ClaudeNow): ClaudeNow["calls"] {
+  const last = lastCalls.get(id) ?? Date.now() - FIRST_LOOK_MS;
+  const unseen = calls.filter(({ at }) => at > last);
+  lastCalls.set(id, unseen.at(-1)?.at ?? last);
+  return unseen;
 }
 
 /** `isUnseen` is for a terminal that was not on screen since the page began. */
@@ -227,6 +243,7 @@ async function track(sessionId: string, isUnseen = false): Promise<void> {
   // Nothing ended there when the user goes on with another conversation.
   if (!isSame) observeProgram(sessionId, null);
   observeProgram(sessionId, claude.state, claude.since);
+  for (const call of newCalls(claude)) signalCall(sessionId, call);
   const title = agentTopic(CLAUDE, session?.oscTitle ?? null) ?? undefined;
   memory.remember(sessionId, {
     claude: claude.id,
@@ -286,6 +303,7 @@ export function resetClaudeResumeForTests(): void {
   api = tauriClaudeApi;
   latestLook.clear();
   misses.clear();
+  lastCalls.clear();
   unconfirmed.clear();
   timeouts.forEach((timeout) => clearTimeout(timeout));
   timeouts.clear();

@@ -1,5 +1,7 @@
 //! macOS: the UserNotifications framework.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use block2::{DynBlock, RcBlock};
 use objc2::rc::Retained;
 use objc2::runtime::{Bool, ProtocolObject};
@@ -13,6 +15,27 @@ use objc2_user_notifications::{
 use tauri::AppHandle;
 
 use super::Notification;
+
+/// Between the terminal and the number of a message. No terminal has it in its name.
+const NUMBER: char = '#';
+static MESSAGES: AtomicU64 = AtomicU64::new(0);
+
+/// Newer news of a terminal replaces what is on screen, but nothing replaces a
+/// message.
+fn identifier(notification: &Notification) -> String {
+    let session_id = &notification.session_id;
+    if !notification.is_message {
+        return session_id.clone();
+    }
+    let number = MESSAGES.fetch_add(1, Ordering::Relaxed);
+    format!("{session_id}{NUMBER}{number}")
+}
+
+fn session_in(identifier: &str) -> &str {
+    identifier
+        .split_once(NUMBER)
+        .map_or(identifier, |(session_id, _)| session_id)
+}
 
 struct Ivars {
     on_click: Box<dyn Fn(&str) + Send + Sync>,
@@ -53,8 +76,8 @@ define_class!(
             completion: &DynBlock<dyn Fn()>,
         ) {
             // Dismissals are not reported without a category that asks for them.
-            let session_id = response.notification().request().identifier();
-            (self.ivars().on_click)(&session_id.to_string());
+            let identifier = response.notification().request().identifier();
+            (self.ivars().on_click)(session_in(&identifier.to_string()));
             completion.call(());
         }
     }
@@ -99,9 +122,8 @@ pub fn show(_app: &AppHandle, notification: Notification) -> Result<(), String> 
         let content = UNMutableNotificationContent::new();
         content.setTitle(&NSString::from_str(&notification.title));
         content.setBody(&NSString::from_str(&notification.body));
-        // One identifier per terminal: newer news replaces what is on screen.
         let request = UNNotificationRequest::requestWithIdentifier_content_trigger(
-            &NSString::from_str(&notification.session_id),
+            &NSString::from_str(&identifier(&notification)),
             &content,
             None,
         );
@@ -111,4 +133,24 @@ pub fn show(_app: &AppHandle, notification: Notification) -> Result<(), String> 
     UNUserNotificationCenter::currentNotificationCenter()
         .requestAuthorizationWithOptions_completionHandler(UNAuthorizationOptions::Alert, &deliver);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_news_replaces_earlier_news_of_the_same_terminal() {
+        let ids = [false, false, true, true].map(|is_message| {
+            identifier(&Notification {
+                session_id: "a".into(),
+                is_message,
+                title: String::new(),
+                body: String::new(),
+            })
+        });
+        assert_eq!(ids[0], ids[1]);
+        assert!(ids[1] != ids[2] && ids[2] != ids[3] && ids[1] != ids[3]);
+        assert_eq!(ids.each_ref().map(|id| session_in(id)), ["a"; 4]);
+    }
 }

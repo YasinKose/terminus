@@ -9,9 +9,10 @@ use tauri::{AppHandle, State};
 #[cfg(not(windows))]
 use crate::claude::resume_command;
 use crate::claude::{
-    config_dir, end_session, find_mentions, find_quotes, find_terminals, is_running, list_sessions,
-    recap, search, session_of_process, ClaudeNow, ClaudeSessions, Mentions, OpenTerminal,
-    ProjectFolders, Quotes, Recap, Remark, SearchAnswer, SearchError, SearchMatch, Tell,
+    config_dir, end_session, find_mentions, find_quotes, find_terminals, is_running, last_calls,
+    list_sessions, recap, search, session_of_process, Call, ClaudeNow, ClaudeSessions, Mentions,
+    OpenTerminal, ProjectFolders, Quotes, Recap, Remark, SearchAnswer, SearchError, SearchMatch,
+    Tell,
 };
 #[cfg(windows)]
 use crate::claude::{find_claude, first_command, folder_of, shell_of};
@@ -488,15 +489,27 @@ pub async fn claude_recap(
     .await
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClaudeHere {
+    #[serde(flatten)]
+    now: ClaudeNow,
+    /// What it called the user for last.
+    calls: Vec<Call>,
+}
+
 /// The Claude session that a terminal has open now, and what it does.
 #[tauri::command(async)]
 pub fn claude_session_of(
     state: State<'_, SharedAppState>,
     session_id: String,
-) -> Result<Option<ClaudeNow>, AppError> {
+) -> Result<Option<ClaudeHere>, AppError> {
     let session = state.sessions().get_session(&session_id)?;
     Ok(session.program_in_front().and_then(|process_id| {
-        session_of_process(&config_dir(|key| session.env(key))?, process_id)
+        let config = config_dir(|key| session.env(key))?;
+        let now = session_of_process(&config, process_id)?;
+        let calls = last_calls(&config, &now.id);
+        Some(ClaudeHere { now, calls })
     }))
 }
 

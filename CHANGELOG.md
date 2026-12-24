@@ -1,16 +1,16 @@
 # Changelog
 
-## [Unreleased]
+## 0.5.0 — 2026-12-24
 
 ### Added
 
 - Stop a terminal instead of closing it, to free its memory: what runs there
   ends, but the terminal keeps its place, also after Terminus was closed. A
   button in it starts it again in the same folder, and Claude Code goes on with
-  its conversation. What was on the screen is not kept. On Windows it is the last
-  folder that the shell has told Terminus. Stop is in the question
-  that the X of a terminal asks, in the menu of the right mouse button, and in
-  the command palette; not for terminals that are attached to tmux.
+  its conversation. What was on the screen is not kept. On Windows, the folder is
+  the last one that the shell has told Terminus. Stop is in the question that the
+  X of a terminal asks, in the menu of the right mouse button, and in the command
+  palette; not for terminals that are attached to tmux.
 - Claude Code on Windows: bring earlier sessions into the list, go on with those
   that ran before a restart, ask Claude in the import dialog, find a terminal
   with Claude (Ctrl+Shift+Enter), search the conversations, and see in the list

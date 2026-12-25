@@ -18,6 +18,7 @@ import {
   useProjectStore,
 } from "@/features/projects/projectStore";
 import { useProfileStore } from "@/features/profiles/profileStore";
+import { useSessionMemory } from "@/features/sessions/sessionMemory";
 import { useSettingsStore } from "@/features/settings/settingsStore";
 import { useUiStore } from "@/features/ui/uiStore";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
@@ -295,13 +296,18 @@ describe("chrome toolbar discoverability", () => {
   });
 
   describe("with several profiles", () => {
-    const profile = (id: string, name: string, isDefault: boolean) => ({
+    const profile = (
+      id: string,
+      name: string,
+      isDefault: boolean,
+      cwdOverride: string | null = null,
+    ) => ({
       id,
       name,
       executable: null,
       argsJson: "[]",
       envJson: "{}",
-      cwdOverride: null,
+      cwdOverride,
       isDefault,
     });
     const newLeaf = () => {
@@ -334,7 +340,23 @@ describe("chrome toolbar discoverability", () => {
       return within(container);
     }
 
-    afterEach(() => useProfileStore.getState().hydrate([]));
+    beforeEach(() => {
+      vi.stubGlobal(
+        "ResizeObserver",
+        class {
+          observe() {}
+          unobserve() {}
+          disconnect() {}
+        },
+      );
+    });
+
+    afterEach(() => {
+      cleanup();
+      useProfileStore.getState().hydrate([]);
+      useSessionMemory.setState({ entries: {} });
+      vi.unstubAllGlobals();
+    });
 
     it("opens the chosen one from the arrow and leaves the keyboard to it", async () => {
       const user = userEvent.setup();
@@ -354,6 +376,71 @@ describe("chrome toolbar discoverability", () => {
       await waitFor(() => expect(newLeaf()?.profileId).toBe("bash"));
       expect(arrow).not.toHaveFocus();
     });
+
+    it.each([
+      // Empty: the profile decides.
+      { own: "/repos", expected: "" },
+      { own: null, expected: "/a/src" },
+    ])(
+      "starts it in the folder of the profile ($own), else in that of the terminal beside it",
+      async ({ own, expected }) => {
+        const user = userEvent.setup();
+        const shell = await openShell();
+        act(() => {
+          useProfileStore.getState().hydrate([
+            profile("bash", "Git Bash", false, own),
+            profile("wsl", "Ubuntu", true),
+          ]);
+          useSessionMemory.setState({ entries: { t1: { cwd: "/a/src" } } });
+        });
+        await user.click(
+          shell.getByRole("button", {
+            name: "New terminal with another profile",
+          }),
+        );
+        await user.click(screen.getByRole("menuitem", { name: "Git Bash" }));
+        await waitFor(() => expect(newLeaf()?.initialCwd).toBe(expected));
+      },
+    );
+
+    it.each([
+      ["arrow", "Enter"],
+      ["arrow", " "],
+      ["overflow menu", "Enter"],
+      ["overflow menu", " "],
+    ])(
+      "keeps a key that is still held down from the new terminal, from the %s with '%s'",
+      async (place, key) => {
+        const user = userEvent.setup();
+        const shell = await openShell();
+        const trigger =
+          place === "arrow"
+            ? shell.getByRole("button", {
+                name: "New terminal with another profile",
+              })
+            : shell.getByTestId("titlebar-overflow-menu");
+        const held = {
+          key,
+          code: key === " " ? "Space" : key,
+          repeat: true,
+        };
+        trigger.focus();
+        await user.keyboard(`{${key}>}`);
+        const first = (await screen.findAllByRole("menuitem"))[0]!;
+        // It must not choose the first entry of the menu that it opened.
+        expect(fireEvent.keyDown(first, held)).toBe(false);
+        expect(first).toBeInTheDocument();
+        await user.keyboard(`{/${key}}`);
+
+        const bash = screen.getByRole("menuitem", { name: /Git Bash$/ });
+        bash.focus();
+        await user.keyboard(`{${key}>}`);
+        await waitFor(() => expect(newLeaf()?.profileId).toBe("bash"));
+        expect(fireEvent.keyDown(document.body, held)).toBe(false);
+        await user.keyboard(`{/${key}}`);
+        expect(trigger).not.toHaveFocus();
+      },
+    );
 
     it("still opens the default one with the button itself", async () => {
       const user = userEvent.setup();

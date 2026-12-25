@@ -35,3 +35,11 @@ export function dropHeldKey(
   }
   for (const name of namesOf(key)) done.add(name);
 }
+
+/** For a menu: the key that opens it, or chooses in it, does so once. */
+export function dropMenuKey({
+  key,
+  code,
+}: Pick<KeyboardEvent, "key" | "code">): void {
+  if (key === "Enter" || key === " ") dropHeldKey({ key, code });
+}

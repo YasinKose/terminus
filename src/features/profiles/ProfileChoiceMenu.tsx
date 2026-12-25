@@ -8,7 +8,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { dropHeldKey } from "@/lib/utils/dropHeldKey";
+import { dropMenuKey } from "@/lib/utils/dropHeldKey";
 import { cn } from "@/lib/utils/cn";
 import { newTerminalChoices, type TerminalChoice } from "./profileModel";
 import { useProfileStore } from "./profileStore";
@@ -51,10 +51,7 @@ export function ProfileChoiceMenu({
           label={t("commands.newTerminalOther")}
           className={cn("w-5", className)}
           disabled={disabled}
-          onKeyDown={({ key, code }) => {
-            // Held down it would choose the first entry of the open menu.
-            if (key === "Enter" || key === " ") dropHeldKey({ key, code });
-          }}
+          onKeyDown={dropMenuKey}
         >
           <CaretDownIcon className="size-2.5" aria-hidden />
         </ToolbarIconButton>
@@ -63,6 +60,7 @@ export function ProfileChoiceMenu({
         align="start"
         sideOffset={4}
         className="max-w-72 min-w-44"
+        onKeyDown={dropMenuKey}
         onCloseAutoFocus={(event) => {
           // The keyboard goes to the new terminal then, not back to the arrow.
           if (hasChosen.current) event.preventDefault();

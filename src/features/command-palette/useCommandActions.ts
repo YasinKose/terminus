@@ -7,6 +7,7 @@ import type { Edge } from "@/features/panes/model";
 import { parseRoot } from "@/features/panes/parseRoot";
 import { collectVisibleIds, findNeighborPane } from "@/features/panes/tree";
 import { useNewTerminalChoices } from "@/features/profiles/ProfileChoiceMenu";
+import { useProfileStore } from "@/features/profiles/profileStore";
 import { useProjectStore } from "@/features/projects/projectStore";
 import { useSettingsStore } from "@/features/settings/settingsStore";
 import {
@@ -93,7 +94,14 @@ export function useCommandActions(options: {
   const addToActive = useCallback(
     async (direction: "row" | "column", profileId: string | null = null) => {
       if (!activeWorkspaceId) return;
-      await addTerminal(activeWorkspaceId, { direction, leaf: { profileId } });
+      const ownFolder = useProfileStore
+        .getState()
+        .profiles.find(({ id }) => id === profileId)?.cwdOverride;
+      await addTerminal(activeWorkspaceId, {
+        direction,
+        // Who chooses a profile with a folder of its own means that folder.
+        leaf: { profileId, ...(ownFolder?.trim() ? { initialCwd: "" } : {}) },
+      });
     },
     [activeWorkspaceId],
   );

@@ -14,8 +14,9 @@
 - On Windows, the play button of a snippet runs it in WSL terminals as it does on
   macOS and Linux. It was only written there.
 - With more than one shell profile, the arrow beside **New terminal** opens a
-  terminal with the one you choose. The button itself and its shortcut still
-  open the default one. The command palette lists the profiles as well.
+  terminal with the one you choose, in the folder of that profile if it has one.
+  The button itself and its shortcut still open the default one. The command
+  palette lists the profiles as well.
 
 ### Changed
 

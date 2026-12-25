@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import {
   CaretRightIcon,
   CheckSquareIcon,
@@ -38,6 +39,7 @@ import {
   isAppleDesktop,
 } from "@/platform/detection";
 import { cn } from "@/lib/utils/cn";
+import { dropMenuKey } from "@/lib/utils/dropHeldKey";
 import { useTranslation } from "react-i18next";
 
 export type TitlebarProps = {
@@ -77,6 +79,11 @@ export function Titlebar({
   const setSettingsOpen = useSettingsStore((s) => s.setSettingsOpen);
   const shortcuts = useSettingsStore((s) => s.shortcuts);
   const terminalChoices = useNewTerminalChoices();
+  const opensTerminal = useRef(false);
+  const openWith = (open: () => void) => {
+    opensTerminal.current = true;
+    open();
+  };
   const updateVersion = useUpdateStore((s) => s.update?.version);
   const setUpdateDialogOpen = useUpdateStore((s) => s.setDialogOpen);
 
@@ -303,7 +310,11 @@ export function Titlebar({
           </ToolbarIconButton>
         </div>
 
-        <DropdownMenu>
+        <DropdownMenu
+          onOpenChange={(open) => {
+            if (open) opensTerminal.current = false;
+          }}
+        >
           <DropdownMenuTrigger asChild>
             <Button
               type="button"
@@ -312,6 +323,7 @@ export function Titlebar({
               className="min-[800px]:hidden"
               aria-label={t("titlebar.moreActions")}
               data-testid="titlebar-overflow-menu"
+              onKeyDown={dropMenuKey}
             >
               <DotsThreeIcon aria-hidden className="size-4" />
             </Button>
@@ -320,11 +332,16 @@ export function Titlebar({
             align="end"
             sideOffset={5}
             className="max-w-80 min-w-52"
+            onKeyDown={dropMenuKey}
+            onCloseAutoFocus={(event) => {
+              // The keyboard goes to the new terminal then, not to the button.
+              if (opensTerminal.current) event.preventDefault();
+            }}
           >
             {onNewTerminal ? (
               <DropdownMenuItem
                 disabled={workspaceActionsDisabled}
-                onSelect={() => onNewTerminal()}
+                onSelect={() => openWith(onNewTerminal)}
               >
                 <TerminalIcon aria-hidden />
                 {t("commands.newTerminal")}
@@ -336,7 +353,7 @@ export function Titlebar({
                     key={profileId ?? ""}
                     inset
                     disabled={workspaceActionsDisabled}
-                    onSelect={() => onNewTerminal(profileId)}
+                    onSelect={() => openWith(() => onNewTerminal(profileId))}
                   >
                     <span className="min-w-0 truncate">
                       {t("commands.newTerminalWith", { name })}
@@ -347,7 +364,7 @@ export function Titlebar({
             {onSplitHorizontal ? (
               <DropdownMenuItem
                 disabled={workspaceActionsDisabled}
-                onSelect={onSplitHorizontal}
+                onSelect={() => openWith(onSplitHorizontal)}
               >
                 <SquareSplitHorizontalIcon aria-hidden />
                 {t("commands.splitHorizontal")}
@@ -356,7 +373,7 @@ export function Titlebar({
             {onSplitVertical ? (
               <DropdownMenuItem
                 disabled={workspaceActionsDisabled}
-                onSelect={onSplitVertical}
+                onSelect={() => openWith(onSplitVertical)}
               >
                 <SquareSplitVerticalIcon aria-hidden />
                 {t("commands.splitVertical")}

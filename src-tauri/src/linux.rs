@@ -486,6 +486,9 @@ mod tests {
                     command.env(name, home.path());
                 }
                 command.env("TERM", "xterm-256color");
+                // The zsh of Ubuntu asks something first where others can write
+                // in its folders, as on the machines of GitHub.
+                command.env("skip_global_compinit", "1");
                 let (name, value) = mark.split_once('=').unwrap();
                 command.env(name, value);
                 command.cwd(home.path());

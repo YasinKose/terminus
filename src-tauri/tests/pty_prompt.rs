@@ -43,6 +43,9 @@ impl Terminal {
             ("XDG_CONFIG_HOME", &home_text),
             ("XDG_DATA_HOME", &home_text),
             ("XDG_CACHE_HOME", &home_text),
+            // The zsh of Ubuntu asks something first where others can write in
+            // its folders, as on the machines of GitHub.
+            ("skip_global_compinit", "1"),
         ];
         let manager = Arc::new(SessionManager::new());
         let output = Arc::new(Mutex::new(String::new()));

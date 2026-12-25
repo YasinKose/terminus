@@ -5,8 +5,11 @@ mod commands;
 mod files;
 mod fonts;
 pub mod git;
+#[cfg(any(windows, all(test, target_os = "linux")))]
+mod linux;
 mod notifier;
 pub mod persistence;
+mod pipes;
 pub mod platform;
 mod project_files;
 pub mod pty;

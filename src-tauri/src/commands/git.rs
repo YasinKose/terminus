@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use parking_lot::Mutex;
 use tauri::{AppHandle, State};
@@ -16,7 +17,7 @@ use crate::pty::PtySession;
 use crate::state::SharedAppState;
 use crate::AppError;
 
-use super::claude::{claude_of, DefaultShell};
+use super::claude::{blocking, claude_of, is_asleep, ClaudePlaces};
 use super::pty::validate_cwd_path;
 
 #[derive(Debug, Clone, serde::Deserialize)]
@@ -134,13 +135,15 @@ impl GitRoots {
 /// `claude` is the session that it had last, which can have ended.
 fn places_of(session: &PtySession, claude: Option<&str>) -> WorkPlaces {
     let shell = session.last_dir();
-    let config = claude_of(session);
-    let running = session
-        .program_in_front()
-        .and_then(|process_id| session_of_process(config.as_ref()?, process_id));
+    let in_front = session.program_in_front();
+    // Nobody asked for a system to start only for this.
+    let is_needed = in_front.is_some() || (claude.is_some() && !is_asleep(session));
+    let config = is_needed.then(|| claude_of(session).ok().flatten());
+    let config = config.flatten();
+    let running = in_front.and_then(|id| session_of_process(config.as_ref()?, id));
     let mut places = match (config, running, claude) {
         (Some(config), Some(now), _) => work_places(&config, &now.id),
-        (Some(config), None, Some(id)) => last_work_places(&config, id, &shell),
+        (Some(config), None, Some(id)) => last_work_places(&[config], id, &shell),
         _ => WorkPlaces::default(),
     };
     places.folder.get_or_insert(shell);
@@ -148,24 +151,31 @@ fn places_of(session: &PtySession, claude: Option<&str>) -> WorkPlaces {
 }
 
 /// The same for a terminal that was stopped in `folder`.
-fn places_left(config: Option<&Place>, folder: &Path, claude: Option<&str>) -> WorkPlaces {
-    let mut places = match (config, claude) {
-        (Some(config), Some(id)) => last_work_places(config, id, folder),
-        _ => WorkPlaces::default(),
-    };
+fn places_left(configs: &[Place], folder: &Path, claude: Option<&str>) -> WorkPlaces {
+    let places = claude.map(|id| last_work_places(configs, id, folder));
+    let mut places = places.unwrap_or_default();
     places.folder.get_or_insert_with(|| folder.to_path_buf());
     places
 }
 
 /// Which working tree the panel is about: the one in which the work of a
 /// terminal is, or the one that the user has pinned.
-#[tauri::command(async)]
-pub fn git_locate(
+#[tauri::command]
+pub async fn git_locate(
     app: AppHandle,
     state: State<'_, SharedAppState>,
     input: GitLocateInput,
 ) -> Result<GitPlace, AppError> {
-    let project = state.with_repository(&app, |repo| {
+    let state = Arc::clone(state.inner());
+    blocking(move || find_place(&app, &state, input)).await
+}
+
+fn find_place(
+    app: &AppHandle,
+    state: &SharedAppState,
+    input: GitLocateInput,
+) -> Result<GitPlace, AppError> {
+    let project = state.with_repository(app, |repo| {
         repo.get_project(&input.project_id)?
             .ok_or_else(|| AppError::Message(format!("project not found: {}", input.project_id)))
     })?;
@@ -182,8 +192,12 @@ pub fn git_locate(
     let places = match (session, folder) {
         (Some(session), _) => places_of(&session, claude),
         (None, Some(folder)) => {
-            let config = DefaultShell::of(&app, &state)?.claude();
-            places_left(config.as_ref(), Path::new(&folder), claude)
+            // Nobody asked for a system to start only for this.
+            let known = claude.map(|_| ClaudePlaces::of(app, state, false));
+            let known = known
+                .transpose()?
+                .map_or_else(Vec::new, |known| known.places);
+            places_left(&known, Path::new(&folder), claude)
         }
         (None, None) => WorkPlaces::default(),
     };
@@ -327,11 +341,11 @@ mod tests {
     #[test]
     fn a_stopped_terminal_is_where_it_was() {
         let folder = Path::new("/shop-fix");
-        let places = places_left(None, folder, Some("x"));
+        let places = places_left(&[], folder, Some("x"));
         assert_eq!(places.folder.as_deref(), Some(folder));
         assert!(places.touched.is_empty());
         let config = tempfile::tempdir().unwrap();
-        let places = places_left(Some(&config.path().to_path_buf().into()), folder, None);
+        let places = places_left(&[config.path().to_path_buf().into()], folder, None);
         assert_eq!(places.folder.as_deref(), Some(folder));
     }
 

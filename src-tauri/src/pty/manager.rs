@@ -194,6 +194,12 @@ impl SessionManager {
             .collect()
     }
 
+    pub fn running(&self) -> Vec<Arc<PtySession>> {
+        let sessions = self.sessions.lock();
+        let running = sessions.values().filter(|session| session.is_running());
+        running.cloned().collect()
+    }
+
     /// Stays the same terminal even when it is restarted meanwhile.
     pub fn get_session(&self, session_id: &str) -> Result<Arc<PtySession>, AppError> {
         self.sessions

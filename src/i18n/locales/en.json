@@ -668,6 +668,7 @@
     "copy": "Could not copy the text",
     "paste": "Could not read the clipboard",
     "openFolder": "Could not open the folder",
+    "wslNoAnswer": "The Linux in Windows (WSL) does not answer. Try again in a moment.",
     "unexpected": "Unexpected application error",
     "interceptWindowClose": "Could not intercept window close",
     "closeChanged": "Something was opened in it meanwhile. Close it again to end that too.",
@@ -888,6 +889,7 @@
       "startOver": "Start again and continue",
       "wrongShell": "This works in Command Prompt, PowerShell and WSL only. Run claude --resume here yourself.",
       "noClaude": "The claude program was not found.",
+      "noAnswer": "The Linux in Windows (WSL) does not answer now. Try again in a moment.",
       "failed": "Could not continue the Claude session"
     },
     "import": {

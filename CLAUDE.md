@@ -36,11 +36,12 @@ archived `legacy/` trees are intentionally excluded from version control.
 - Continuing the user's own Claude Code sessions (`claude --resume` typed at an
   idle prompt). A session that is open in another terminal is ended there
   first, only after the user confirms it. Terminus does not coordinate agents.
-  On Windows nothing tells whether a shell waits for a command, so there the
-  shell of the terminal is started anew with the session: without a question only
-  when nothing was typed in it, and never while something runs there. To end a
-  session elsewhere, a second short run of Terminus sends Ctrl+C to the console of
-  that Claude, only when nothing else runs in it. Not inside WSL.
+  A shell inside WSL is asked there whether it waits for a command. Nothing tells
+  that about cmd and PowerShell, so there the shell of the terminal is started
+  anew with the session: without a question only when nothing was typed in it,
+  and never while something runs there. To end a session elsewhere, a second
+  short run of Terminus sends Ctrl+C to the console of that Claude, only when
+  nothing else runs in it. Not inside WSL.
   Whether Claude is meant that runs inside WSL is decided by the profile: the
   default one for the list and for questions, that of the terminal otherwise.
 - **Ask Claude** in that import dialog: one `claude -p` call without tools, only

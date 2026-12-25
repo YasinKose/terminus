@@ -36,7 +36,7 @@ import {
   resetClaudeImportForTests,
   useClaudeImport,
 } from "./claudeImport";
-import { ImportClaudeButton } from "./ImportClaudeButton";
+import { ImportClaudeButton, LOOK_AGAIN_MS } from "./ImportClaudeButton";
 import { ImportClaudeDialog } from "./ImportClaudeDialog";
 import { resetClaudeResumeForTests, setClaudeApi } from "./resume";
 
@@ -622,6 +622,23 @@ describe("when it is offered", () => {
     expect(
       await screen.findByRole("button", { name: "Bring in Claude sessions" }),
     ).toBeVisible();
+  });
+
+  it("looks again later when nobody can tell now", async () => {
+    vi.useFakeTimers();
+    try {
+      listSessions.mockRejectedValueOnce({ code: "WSL_NO_ANSWER" });
+      listSessions.mockResolvedValue({ available: true, sessions: [] });
+      render(<ImportClaudeButton projectId="shop" />);
+      await act(() => vi.advanceTimersByTimeAsync(LOOK_AGAIN_MS - 1));
+      expect(screen.queryByRole("button")).toBeNull();
+      await act(() => vi.advanceTimersByTimeAsync(1));
+      expect(screen.getByRole("button")).toBeVisible();
+      await act(() => vi.advanceTimersByTimeAsync(LOOK_AGAIN_MS * 2));
+      expect(listSessions).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   const profile = (id: string, isDefault: boolean) => ({

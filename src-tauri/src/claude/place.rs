@@ -1,6 +1,8 @@
 //! Where a Claude Code keeps its records: on this computer, or on Windows also
 //! in a Linux inside it. There it names folders and processes as Linux does.
 
+#[cfg(windows)]
+use std::io::ErrorKind;
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
 #[cfg(windows)]
@@ -9,6 +11,7 @@ use std::sync::Arc;
 use super::config_dir;
 #[cfg(windows)]
 use crate::wsl::{System, Target};
+use crate::AppError;
 
 /// Stands for the folder with the records, too.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,28 +41,55 @@ impl From<PathBuf> for Place {
 
 impl Place {
     /// That of the Claude in a terminal that runs `executable` with `args` and
-    /// `env`, if it was ever used there.
+    /// `env`, if it was ever used there. An error when nobody can tell now.
     #[cfg_attr(not(windows), allow(unused_variables))]
     pub fn of(
         executable: Option<&str>,
         args: &[String],
         env: impl Fn(&str) -> Option<String>,
-    ) -> Option<Self> {
+    ) -> Result<Option<Self>, AppError> {
         #[cfg(windows)]
-        if let Some(target) = executable.and_then(|executable| Target::of(executable, args)) {
-            return Self::in_linux(&target);
+        if let Some(target) = executable.and_then(|executable| Target::of(executable, args, &env)) {
+            return Self::in_system(target.system()?);
         }
+        Ok(Self::here(env))
+    }
+
+    /// Whether [`Self::of`] would start a system that does not run.
+    #[cfg_attr(not(windows), allow(unused_variables))]
+    pub fn is_asleep(
+        executable: Option<&str>,
+        args: &[String],
+        env: impl Fn(&str) -> Option<String>,
+    ) -> bool {
+        #[cfg(windows)]
+        return executable
+            .and_then(|executable| Target::of(executable, args, &env))
+            .is_some_and(|target| !target.is_awake());
+        #[cfg(not(windows))]
+        false
+    }
+
+    /// That of the Claude which runs on this computer itself with `env`.
+    pub fn here(env: impl Fn(&str) -> Option<String>) -> Option<Self> {
         config_dir(env).map(Self::from)
     }
 
+    /// That of the Claude in a Linux inside Windows.
     #[cfg(windows)]
-    pub(crate) fn in_linux(target: &Target) -> Option<Self> {
-        let system = target.system()?;
-        let config = system.claude_config()?;
-        config.join("projects").is_dir().then_some(Self {
-            config,
-            wsl: Some(system),
-        })
+    pub(crate) fn in_system(system: Arc<System>) -> Result<Option<Self>, AppError> {
+        let Some(config) = system.claude_config() else {
+            return Ok(None);
+        };
+        match std::fs::metadata(config.join("projects")) {
+            Ok(projects) => Ok(projects.is_dir().then_some(Self {
+                config,
+                wsl: Some(system),
+            })),
+            // The start-up files of the user can name another folder.
+            Err(error) if error.kind() == ErrorKind::NotFound && system.shell.is_some() => Ok(None),
+            Err(_) => Err(AppError::WslNoAnswer),
+        }
     }
 
     /// The home of the user there, when it is not that of this computer.
@@ -75,20 +105,6 @@ impl Place {
         return self.wsl.is_some();
         #[cfg(not(windows))]
         false
-    }
-
-    /// As [`crate::wsl::first_command`]. `folder` is one of this computer. None
-    /// when Linux has no such folder.
-    #[cfg(windows)]
-    pub(crate) fn first_command(
-        &self,
-        session_id: &str,
-        folder: PathBuf,
-        skip_permissions: bool,
-    ) -> Option<crate::pty::FirstCommand> {
-        let there = self.wsl.as_ref()?.to_linux(&folder)?;
-        let first = crate::wsl::first_command(session_id, &there, folder, skip_permissions);
-        Some(first)
     }
 
     /// How this computer names a folder that Claude has noted.

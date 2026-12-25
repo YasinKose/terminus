@@ -36,7 +36,9 @@ jobs:
             libssl-dev \
             libayatana-appindicator3-dev \
             librsvg2-dev \
-            patchelf
+            patchelf \
+            zsh \
+            fish
 
       - uses: pnpm/action-setup@v4
         with:
@@ -72,3 +74,49 @@ jobs:
 
       - name: Compile Tauri desktop app
         run: pnpm tauri build --no-bundle --ci
+
+  wsl:
+    name: Linux inside Windows
+    runs-on: windows-latest
+    timeout-minutes: 35
+    env:
+      WSL_UTF8: "1"
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install Ubuntu
+        run: |
+          curl.exe -sSfLo rootfs.tar.gz https://cloud-images.ubuntu.com/wsl/releases/24.04/current/ubuntu-noble-wsl-amd64-wsl.rootfs.tar.gz
+          if ($LASTEXITCODE) { exit 1 }
+          wsl --import Ubuntu C:\wsl-ubuntu rootfs.tar.gz --version 2
+          if ($LASTEXITCODE) { exit 1 }
+          wsl -u root --exec sh -c "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq zsh fish >/dev/null && useradd -m -s /bin/bash ada && touch /home/ada/.zshrc && printf '\n[user]\ndefault=ada\n' >>/etc/wsl.conf"
+          if ($LASTEXITCODE) { exit 1 }
+          wsl --terminate Ubuntu
+
+      - name: Build the tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml --lib --no-run
+
+      - name: Test with each shell
+        run: |
+          $failed = @()
+          foreach ($shell in "bash", "zsh", "fish", "bash that starts zsh") {
+            "== $shell"
+            $path = "/usr/bin/" + $shell.Split(" ")[0]
+            wsl -u root --exec /usr/sbin/usermod -s $path ada
+            if ($LASTEXITCODE) { exit 1 }
+            if ($shell -like "* starts *") { wsl --exec sh -c "echo exec zsh >>/home/ada/.bashrc" }
+            wsl --exec sh -c 'getent passwd ada; tail -n 1 /home/ada/.bashrc'
+            # Terminus can be the first to start it.
+            wsl --shutdown
+            cargo test --manifest-path src-tauri/Cargo.toml --lib wsl -- --ignored --test-threads=1
+            if ($LASTEXITCODE) { $failed += $shell }
+          }
+          if ($failed) { "Failed with: $($failed -join ', ')"; exit 1 }

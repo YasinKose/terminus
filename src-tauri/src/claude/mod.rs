@@ -54,10 +54,12 @@ use serde::Serialize;
 use serde_json::Value;
 use uuid::Uuid;
 
+#[cfg(windows)]
+use crate::linux::Process;
 use crate::platform::{same_name, HOME};
 use crate::pty::{began_at, descends_from, hides_its_name, process_name, process_started_at};
 #[cfg(windows)]
-use crate::wsl::{is_own, Process, System, Target};
+use crate::wsl::{is_own, System};
 
 /// Records can be hundreds of megabytes; what is needed is at both ends.
 const PART_BYTES: u64 = 64 * 1024;
@@ -325,7 +327,6 @@ pub(crate) fn folder_of(config: &Place, session_id: &str, near: &Path) -> Option
 
 /// What to type into a shell in `current_dir` to go on with a session, or None
 /// when Claude no longer has it.
-#[cfg(any(not(windows), test))]
 pub fn resume_command(
     config: &Place,
     session_id: &str,
@@ -345,11 +346,21 @@ pub fn resume_command(
         resume.push_str(" --dangerously-skip-permissions");
     }
     // Claude finds a session only from the folder it was started in.
-    Some(if here.is_some() {
-        resume
-    } else {
-        format!("cd {} && {resume}", shell_quoted(&cwd.to_string_lossy()))
-    })
+    if here.is_some() {
+        return Some(resume);
+    }
+    let there = config.to_claude(cwd)?;
+    Some(format!("cd {} && {resume}", shell_quoted(&there)))
+}
+
+/// The records of a session, in the first of these places that has any.
+fn records_in(places: &[Place], session_id: &str) -> Vec<Record> {
+    let mut found = places
+        .iter()
+        .filter_map(|place| records_of(place, session_id));
+    found
+        .find(|records| !records.is_empty())
+        .unwrap_or_default()
 }
 
 /// More than one folder can have a record of a session; the newest comes first.
@@ -717,31 +728,6 @@ fn is_same_start(entry: &RunningFile, process: &Process) -> bool {
         .started
         .as_ref()
         .map_or(true, |started| *started == process.started)
-}
-
-/// The Claude that the user has open in the terminal with this mark: the first
-/// one, which can have started others.
-#[cfg(windows)]
-pub(crate) fn claude_in_terminal(target: &Target, mark: &str) -> Option<i32> {
-    let place = Place::in_linux(target)?;
-    let system = place.wsl.as_ref()?;
-    entries(&place.join("sessions"))
-        .filter_map(|file| {
-            let path = file.path();
-            if path.extension()? != "json" {
-                return None;
-            }
-            let process_id: i32 = path.file_stem()?.to_str()?.parse().ok()?;
-            let process = system.process(process_id).ok()??;
-            if !is_name_of_claude(&process.name) || system.mark_of(process_id)? != mark {
-                return None;
-            }
-            let entry = read_running_file(&path).ok()??;
-            let is_it = entry.in_terminal && is_same_start(&entry, &process);
-            is_it.then_some((process.started.parse::<u64>().ok()?, process_id))
-        })
-        .min()
-        .map(|(_, process_id)| process_id)
 }
 
 /// Whether `process_id` is the Claude that wrote `entry` into `file`.

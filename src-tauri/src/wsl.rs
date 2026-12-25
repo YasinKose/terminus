@@ -3,20 +3,25 @@
 //! asked with a short command.
 
 use std::collections::HashMap;
-use std::io::{ErrorKind, Read};
+use std::io::ErrorKind;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
 use uuid::Uuid;
+use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_SZ};
 use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
-use crate::claude::shell_quoted;
+use crate::linux::{
+    ask_for_facts, run_as_user, Facts, Process, Prompt, Shell, FIND_PROMPT, FIND_SHELL,
+};
+use crate::pipes::said_by;
 use crate::platform::{env_value, set_env_value, without_verbatim_prefix};
-use crate::pty::{FirstCommand, ResolvedProfile};
+use crate::pty::ResolvedProfile;
+use crate::AppError;
 
 /// Tells which terminal a process belongs to. Every shell gets another one.
 const MARK: &str = "TERMINUS_SHELL";
@@ -25,59 +30,56 @@ const PASSED_ON: &str = "WSLENV";
 /// The system may have to start first, and then the shell of the user.
 const START_PATIENCE: Duration = Duration::from_secs(20);
 const PATIENCE: Duration = Duration::from_secs(5);
-/// How long what a system told about itself counts, and that it told nothing.
-const KNOWN_FOR: Duration = Duration::from_secs(5 * 60);
-const UNKNOWN_FOR: Duration = Duration::from_secs(10);
+/// When to ask again, if the start-up files of the user were not asked, and if
+/// there was no answer at all.
+const ASK_ALL_AGAIN: Duration = Duration::from_secs(5 * 60);
+const ASK_AGAIN: Duration = Duration::from_secs(10);
 
-/// Puts the shell of the user into `s`, and where Claude Code installs itself
-/// into the PATH, as only some installers do.
-const USER_SHELL: &str = r#"s=$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f7)
-[ -x "$s" ] || s=${SHELL:-/bin/sh}
-PATH=$PATH:$HOME/.local/bin:$HOME/.claude/local
-export PATH
-"#;
-
-/// Which system a profile opens, and as whom.
+/// Which system a profile opens, as whom, and with which variables.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct Target {
     program: String,
     args: Vec<String>,
+    env: Vec<(String, String)>,
+}
+
+/// What is known about a system.
+struct Known {
+    system: Option<Arc<System>>,
+    /// None when that is all there is to know.
+    ask_at: Option<Instant>,
 }
 
 impl Target {
     /// None for other programs, and with arguments that may do something else.
-    pub(crate) fn of(executable: &str, args: &[String]) -> Option<Self> {
-        let name = executable.rsplit(['\\', '/']).next()?.to_ascii_lowercase();
-        if name.strip_suffix(".exe").unwrap_or(&name) != "wsl" {
-            return None;
-        }
-        let mut known = Vec::new();
-        let mut args = args.iter();
-        while let Some(arg) = args.next() {
-            match &**arg {
-                "-d" | "--distribution" | "-u" | "--user" => {
-                    known.extend([arg.clone(), args.next()?.clone()]);
-                }
-                // Only where the shell begins.
-                "~" => {}
-                "--cd" => {
-                    args.next()?;
-                }
-                _ => return None,
-            }
-        }
+    pub(crate) fn of(
+        executable: &str,
+        args: &[String],
+        env: impl Fn(&str) -> Option<String>,
+    ) -> Option<Self> {
+        let known = system_args(executable, args)?;
+        let args = with_system(&known, default_system);
         Some(Self {
             program: executable.to_owned(),
-            args: known,
+            args: args.unwrap_or(known),
+            env: passed_on(env),
         })
     }
 
     /// Runs `script` with sh, without a window.
-    pub(crate) fn command(&self, script: &str) -> Command {
-        let mut command = Command::new(&self.program);
+    fn command(&self, script: &str, args: &[&str]) -> Command {
+        let mut command = self.wsl();
         command
             .args(&self.args)
             .args(["--exec", "/bin/sh", "-c", script, "sh"])
+            .args(args)
+            .envs(self.env.iter().map(|(name, value)| (name, value)));
+        command
+    }
+
+    fn wsl(&self) -> Command {
+        let mut command = Command::new(&self.program);
+        command
             // Its own messages are in UTF-16 otherwise.
             .env("WSL_UTF8", "1")
             .current_dir(std::env::temp_dir())
@@ -85,131 +87,186 @@ impl Target {
         command
     }
 
-    /// Runs `line` in the shell of the user, so that it finds what a terminal
-    /// finds. Only what `line` itself says is heard: start-up files can write
-    /// anything, or read what is meant for it.
-    pub(crate) fn command_as_user(&self, line: &str) -> Command {
-        let line = shell_quoted(&format!("{line} <&3 >&4 2>&5"));
-        self.command(&format!(
-            "{USER_SHELL}exec 3<&0 4>&1 5>&2 </dev/null >/dev/null 2>&1\nexec \"$s\" -lic {line}"
-        ))
+    /// Runs `line` as [`run_as_user`]. `shell` is that of [`Self::system`].
+    pub(crate) fn command_as_user(&self, shell: Option<&str>, line: &str) -> Command {
+        self.command(&run_as_user(shell, line), &[])
     }
 
-    /// Whether the shell of the terminal with this mark has started, and nothing
-    /// runs in it. False when that cannot be told.
-    pub(crate) fn runs_nothing(&self, mark: &str) -> bool {
-        // What a shell starts has its mark, too, and so have the helpers that
-        // some prompts leave behind. The shell itself is the first one of its
-        // terminal, and was not started by any of the others, as in tmux.
-        //
-        // Between two programs of its start-up files it looks idle for a moment.
-        const SCRIPT: &str = r#"idle() {
-  shell=
-  for file in $(grep -lsF "$1" /proc/[0-9]*/environ); do
-    process=${file%/environ}; id=${process#/proc/}
-    read -r line 2>/dev/null <"$process/stat" || continue
-    stat=${line##*) }
-    set -- "$1" $stat
-    [ "$5" = "$id" ] && [ "$6" != 0 ] || continue
-    grep -qsF "$1" "/proc/$3/environ" && continue
-    [ "$7" = "$id" ] && [ -z "$shell" ] || return 1
-    shell=$process
-  done
-  [ -n "$shell" ] || return 1
-  case $(cat "$shell/comm") in sh|dash|ash|ksh|bash|zsh|fish|nu) ;; *) return 1 ;; esac
-  children=$(cat "$shell"/task/*/children) && [ -z "$children" ]
-}
-for look in 1 2 3; do
-  idle "$1" || exit 1
-  sleep 0.15
-done
-echo nothing"#;
-        let mut command = self.command(SCRIPT);
-        command.arg(format!("{MARK}={mark}"));
-        said_by(command, PATIENCE).is_some_and(|said| said.trim() == "nothing")
+    /// The shell of the terminal with this mark. None before it has started.
+    pub(crate) fn find_shell(&self, mark: &str) -> Option<Shell> {
+        let mark = format!("{MARK}={mark}");
+        let command = self.command(FIND_SHELL, &[&mark]);
+        Shell::read(&said_by(command, PATIENCE, |_| false))
     }
 
-    /// What is known about the system. Starts it, if it does not run.
-    pub(crate) fn system(&self) -> Option<Arc<System>> {
-        type Known = Option<(Instant, Option<Arc<System>>)>;
+    /// Whether `shell` waits for a command, within so many tenths of a second.
+    pub(crate) fn find_prompt(&self, shell: &Shell, looks: u32) -> Option<Prompt> {
+        let (id, looks) = (shell.process_id.to_string(), looks.to_string());
+        let command = self.command(FIND_PROMPT, &[&id, &shell.started, &looks]);
+        Prompt::read(&said_by(command, PATIENCE, |_| false))
+    }
+
+    /// Whether the system runs already. To read its files would start it.
+    pub(crate) fn is_awake(&self) -> bool {
+        let named = self.args.iter().position(|arg| is_system_option(arg));
+        let Some(name) = named.and_then(|at| self.args.get(at + 1)) else {
+            return false;
+        };
+        let mut command = self.wsl();
+        command.args(["--list", "--running", "--quiet"]);
+        // Older versions keep to UTF-16.
+        let said = said_by(command, PATIENCE, |_| false).replace('\0', "");
+        said.lines()
+            .any(|line| line.trim().eq_ignore_ascii_case(name))
+    }
+
+    /// What is known about the system. Starts it, if it does not run. An error
+    /// when it does not answer, which says nothing about what is there.
+    pub(crate) fn system(&self) -> Result<Arc<System>, AppError> {
         static SYSTEMS: OnceLock<Mutex<HashMap<Target, Arc<Mutex<Known>>>>> = OnceLock::new();
         let place = {
             let mut systems = SYSTEMS.get_or_init(Mutex::default).lock();
-            Arc::clone(systems.entry(self.clone()).or_default())
+            Arc::clone(systems.entry(self.clone()).or_insert_with(|| {
+                Arc::new(Mutex::new(Known {
+                    system: None,
+                    ask_at: Some(Instant::now()),
+                }))
+            }))
         };
         // Held while it is asked: the others want the same answer.
         let mut known = place.lock();
-        if let Some((at, system)) = known.as_ref() {
-            let counts = if system.is_some() {
-                KNOWN_FOR
-            } else {
-                UNKNOWN_FOR
-            };
-            if at.elapsed() < counts {
-                return system.clone();
-            }
-        }
-        let system = self.ask_system().map(Arc::new);
-        *known = Some((Instant::now(), system.clone()));
-        system
+        known.look(|| self.ask_system());
+        known.system.clone().ok_or(AppError::WslNoAnswer)
     }
 
     fn ask_system(&self) -> Option<System> {
-        // In the shell of the user, whose files can name another folder. Before
-        // that without it, should it not get that far.
-        const TELL: &str = r#"printf 'system\n%s\n%s\n%s\n%s\n' "$WSL_DISTRO_NAME" "$HOME" "$CLAUDE_CONFIG_DIR" "$(wslpath -u 'C:\' 2>/dev/null)""#;
-        let as_user = shell_quoted(&format!("exec /bin/sh -c {} >&4", shell_quoted(TELL)));
-        let mut command = self.command(&format!(
-            "{USER_SHELL}{TELL}\nexec 4>&1 >/dev/null 2>&1\n\"$s\" -lic {as_user}"
-        ));
-        command.stdin(Stdio::null());
-        let said = said_by(command, START_PATIENCE)?;
-        let lines: Vec<_> = said.lines().collect();
-        let at = lines.iter().rposition(|line| *line == "system")?;
-        let [name, home, config, drive] = *lines.get(at + 1..at + 5)? else {
-            return None;
-        };
-        if name.is_empty() || name.contains(['\\', '/']) || !home.starts_with('/') {
-            return None;
-        }
+        let command = self.command(&ask_for_facts(), &[]);
+        let facts = Facts::read(&said_by(command, START_PATIENCE, Facts::are_all))?;
         // Older versions of Windows only know the second one.
         let root = [r"\\wsl.localhost", r"\\wsl$"]
-            .map(|host| PathBuf::from(format!(r"{host}\{name}\")))
+            .map(|host| PathBuf::from(format!(r"{host}\{}\", facts.name)))
             .into_iter()
             .find(|root| root.is_dir())?;
-        let drives = drive.strip_suffix("c/").or(drive.strip_suffix('c'));
+        let drives = facts
+            .drive
+            .strip_suffix("c/")
+            .or(facts.drive.strip_suffix('c'));
         Some(System {
             root,
-            name: name.to_owned(),
             drives: drives.unwrap_or("/mnt/").to_owned(),
-            home: home.to_owned(),
-            config: Some(config.to_owned()).filter(|config| !config.trim().is_empty()),
+            name: facts.name,
+            home: facts.home,
+            config: facts.config,
+            shell: facts.shell,
         })
     }
 }
 
-/// None when it fails or takes too long.
-fn said_by(mut command: Command, patience: Duration) -> Option<String> {
-    let mut child = command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    let mut pipe = child.stdout.take()?;
-    let (sender, said) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let mut text = String::new();
-        let read = pipe.read_to_string(&mut text);
-        let _ = sender.send(read.ok().map(|_| text));
-    });
-    let said = said.recv_timeout(patience).ok().flatten();
-    if said.is_none() {
-        // It can have ended by itself.
-        let _ = child.kill();
+impl Known {
+    /// Asks when it is time to. What was known before counts until there is a
+    /// new answer.
+    fn look(&mut self, ask: impl FnOnce() -> Option<System>) {
+        if self.ask_at.map_or(true, |at| Instant::now() < at) {
+            return;
+        }
+        let answer = ask();
+        let again = match &answer {
+            Some(system) if system.shell.is_some() => None,
+            Some(_) => Some(ASK_ALL_AGAIN),
+            None => Some(ASK_AGAIN),
+        };
+        self.ask_at = again.map(|after| Instant::now() + after);
+        if let Some(system) = answer {
+            self.system = Some(Arc::new(system));
+        }
     }
-    let _ = child.wait();
-    said
+}
+
+fn is_system_option(arg: &str) -> bool {
+    matches!(arg, "-d" | "--distribution")
+}
+
+/// Those of the arguments that say which system it is, and as whom.
+fn system_args(executable: &str, args: &[String]) -> Option<Vec<String>> {
+    let name = executable.rsplit(['\\', '/']).next()?.to_ascii_lowercase();
+    if name.strip_suffix(".exe").unwrap_or(&name) != "wsl" {
+        return None;
+    }
+    let mut known = Vec::new();
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        match &**arg {
+            "-d" | "--distribution" | "-u" | "--user" => {
+                known.extend([arg.clone(), args.next()?.clone()]);
+            }
+            // Only where the shell begins.
+            "~" => {}
+            "--cd" => {
+                args.next()?;
+            }
+            _ => return None,
+        }
+    }
+    Some(known)
+}
+
+/// The arguments with the name of the default system, which can become another
+/// one while a terminal runs. None when they name one, or it is not known.
+///
+/// It comes after the others: `~` has to be the first one.
+fn with_system(args: &[String], default: impl FnOnce() -> Option<String>) -> Option<Vec<String>> {
+    if args.iter().any(|arg| is_system_option(arg)) {
+        return None;
+    }
+    let mut args = args.to_vec();
+    args.extend(["-d".to_owned(), default()?]);
+    Some(args)
+}
+
+/// The system that `wsl.exe` opens by itself.
+fn default_system() -> Option<String> {
+    const SYSTEMS: &str = r"Software\Microsoft\Windows\CurrentVersion\Lxss";
+    let id = registry_text(SYSTEMS, "DefaultDistribution")?;
+    registry_text(&format!(r"{SYSTEMS}\{id}"), "DistributionName")
+}
+
+fn registry_text(key: &str, name: &str) -> Option<String> {
+    let wide = |text: &str| -> Vec<u16> { text.encode_utf16().chain([0]).collect() };
+    let mut text = [0_u16; 512];
+    let mut bytes = std::mem::size_of_val(&text) as u32;
+    // SAFETY: both names end with a zero, and `bytes` is the size of `text`,
+    // which gets a text that ends with a zero, or nothing.
+    let result = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            wide(key).as_ptr(),
+            wide(name).as_ptr(),
+            RRF_RT_REG_SZ,
+            std::ptr::null_mut(),
+            text.as_mut_ptr().cast(),
+            &mut bytes,
+        )
+    };
+    let length = text.iter().position(|unit| *unit == 0)?;
+    let text = String::from_utf16(&text[..length]).ok()?;
+    (result == 0 && !text.is_empty()).then_some(text)
+}
+
+/// The variables of a profile that go along into Linux, with the one that names
+/// them. Without the mark, which is another one for each terminal.
+fn passed_on(env: impl Fn(&str) -> Option<String>) -> Vec<(String, String)> {
+    let names = env(PASSED_ON).unwrap_or_default();
+    let name_of = |entry: &str| entry.split('/').next().unwrap_or_default().to_owned();
+    let entries: Vec<_> = names
+        .split(':')
+        .filter(|entry| !entry.is_empty() && name_of(entry) != MARK)
+        .collect();
+    let values = entries.iter().filter_map(|entry| {
+        let name = name_of(entry);
+        env(&name).map(|value| (name, value))
+    });
+    let names = (PASSED_ON.to_owned(), entries.join(":"));
+    values.chain([names]).collect()
 }
 
 /// A system, as it is seen from Windows.
@@ -222,13 +279,8 @@ pub(crate) struct System {
     drives: String,
     home: String,
     config: Option<String>,
-}
-
-pub(crate) struct Process {
-    pub name: String,
-    parent: i32,
-    /// When it began, as Claude Code notes it.
-    pub started: String,
+    /// See [`Facts`].
+    pub shell: Option<String>,
 }
 
 impl System {
@@ -246,7 +298,10 @@ impl System {
 
     /// How Windows names a folder of Linux.
     pub(crate) fn to_windows(&self, path: &str) -> Option<PathBuf> {
-        if !path.starts_with('/') || path.contains(['\\', ':']) || path.contains(char::is_control) {
+        let has_other = path.contains(['\\', ':']) || path.contains(char::is_control);
+        // Windows would go up from the name, and out of what it stands for.
+        let goes_up = path.split('/').any(|part| part == "..");
+        if !path.starts_with('/') || has_other || goes_up {
             return None;
         }
         if let Some(rest) = path.strip_prefix(&*self.drives) {
@@ -301,52 +356,38 @@ impl System {
     /// None when it has ended.
     pub(crate) fn process(&self, process_id: i32) -> std::io::Result<Option<Process>> {
         match std::fs::read_to_string(self.process_file(process_id, "stat")) {
-            Ok(stat) => Ok(parse_stat(&stat)),
+            Ok(stat) => Ok(Process::read(&stat)),
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
             Err(error) => Err(error),
         }
     }
 
-    /// The mark of the terminal that a process runs in. Not what runs in tmux:
-    /// that has the mark of the terminal where tmux was started once.
+    /// The mark of the terminal that a process runs in. None for one in another
+    /// terminal that was opened from there, as in tmux or an editor: the program
+    /// that holds those has left the terminal.
     pub(crate) fn mark_of(&self, process_id: i32) -> Option<String> {
         const MAX_PARENTS: usize = 32;
-        let environ = std::fs::read(self.process_file(process_id, "environ")).ok()?;
-        let mark = environ.split(|byte| *byte == 0).find_map(|variable| {
-            let variable = std::str::from_utf8(variable).ok()?;
-            variable.strip_prefix(MARK)?.strip_prefix('=')
-        })?;
+        let mark = self.mark_with(process_id)?;
         let mut process = self.process(process_id).ok()??;
         for _ in 0..MAX_PARENTS {
-            if process.parent <= 1 {
-                return Some(mark.to_owned());
+            // That of another user cannot be read, and is not one of these.
+            if process.parent <= 1 || self.mark_with(process.parent).as_ref() != Some(&mark) {
+                return process.has_terminal.then_some(mark);
             }
             process = self.process(process.parent).ok()??;
-            if ["tmux", "screen", "zellij"]
-                .iter()
-                .any(|known| process.name.to_ascii_lowercase().starts_with(known))
-            {
-                return None;
-            }
         }
         None
     }
-}
 
-/// `921 (claude) S 874 …`; the name can have anything in it.
-fn parse_stat(stat: &str) -> Option<Process> {
-    let (start, rest) = stat.rsplit_once(')')?;
-    let (_, name) = start.split_once('(')?;
-    let fields: Vec<_> = rest.split_whitespace().collect();
-    // Ended, and only its parent has not looked yet.
-    if matches!(*fields.first()?, "Z" | "X") {
-        return None;
+    /// The mark that a process was started with.
+    fn mark_with(&self, process_id: i32) -> Option<String> {
+        let environ = std::fs::read(self.process_file(process_id, "environ")).ok()?;
+        environ.split(|byte| *byte == 0).find_map(|variable| {
+            let variable = std::str::from_utf8(variable).ok()?;
+            let mark = variable.strip_prefix(MARK)?.strip_prefix('=')?;
+            Some(mark.to_owned())
+        })
     }
-    Some(Process {
-        name: name.to_owned(),
-        parent: fields.get(1)?.parse().ok()?,
-        started: (*fields.get(19)?).to_owned(),
-    })
 }
 
 /// The start of all marks that this Terminus gives.
@@ -359,10 +400,14 @@ pub(crate) fn is_own(mark: &str) -> bool {
     mark.starts_with(own_marks())
 }
 
-/// Gives the shell of a terminal a mark of its own, if it runs in Linux.
+/// Gives the shell of a terminal a mark of its own, if it runs in Linux, and
+/// the name of its system.
 pub(crate) fn mark(profile: &mut ResolvedProfile) {
-    if Target::of(&profile.executable, &profile.args).is_none() {
+    if system_args(&profile.executable, &profile.args).is_none() {
         return;
+    }
+    if let Some(args) = with_system(&profile.args, default_system) {
+        profile.args = args;
     }
     let env = &mut profile.env;
     let mark = format!("{}.{}", own_marks(), Uuid::new_v4());
@@ -379,44 +424,73 @@ pub(crate) fn mark(profile: &mut ResolvedProfile) {
     }
 }
 
-/// The system that a terminal runs in, and its mark there.
-pub(crate) fn shell_in(profile: &ResolvedProfile) -> Option<(Target, String)> {
-    let target = Target::of(&profile.executable, &profile.args)?;
-    Some((target, env_value(&profile.env, MARK)?.clone()))
+/// The shell of a terminal in Linux.
+pub(crate) struct Here {
+    target: Target,
+    mark: String,
+    /// It stays the same for as long as the terminal runs.
+    shell: OnceLock<Shell>,
 }
 
-/// Goes to `folder`, as Linux names it, and then on with a session there. After
-/// that the shell of the user waits for commands, as in a new terminal.
-pub(crate) fn first_command(
-    session_id: &str,
-    folder: &str,
-    cwd: PathBuf,
-    skip_permissions: bool,
-) -> FirstCommand {
-    let mut resume = format!(
-        "cd {} && claude --resume {session_id}",
-        shell_quoted(folder)
-    );
-    if skip_permissions {
-        resume.push_str(" --dangerously-skip-permissions");
+impl Here {
+    /// None for a terminal that runs in Windows itself.
+    pub(crate) fn of(profile: &ResolvedProfile) -> Option<Self> {
+        let env = |key: &str| {
+            let own = env_value(&profile.env, key).cloned();
+            own.or_else(|| std::env::var(key).ok())
+        };
+        Some(Self {
+            target: Target::of(&profile.executable, &profile.args, env)?,
+            mark: env_value(&profile.env, MARK)?.clone(),
+            shell: OnceLock::new(),
+        })
     }
-    // Start-up files can have changed the folder, so it goes there after them.
-    let script = format!(
-        "{USER_SHELL}\"$s\" -lic {}\nexec \"$s\" -l",
-        shell_quoted(&resume)
-    );
-    FirstCommand {
-        args: ["--exec", "/bin/sh", "-c", &script]
-            .map(str::to_owned)
-            .to_vec(),
-        env: Vec::new(),
-        cwd,
+
+    /// None before it has started.
+    fn shell(&self) -> Option<&Shell> {
+        if self.shell.get().is_none() {
+            let _ = self.shell.set(self.target.find_shell(&self.mark)?);
+        }
+        self.shell.get()
+    }
+
+    pub(crate) fn has_started(&self) -> bool {
+        self.shell().is_some()
+    }
+
+    /// The process that has the terminal, and its name. The name is None for the
+    /// shell itself. None when nobody can tell.
+    pub(crate) fn in_front(&self) -> Option<(i32, Option<String>)> {
+        let shell = self.shell()?;
+        let system = self.target.system().ok()?;
+        let now = system.process(shell.process_id).ok()??;
+        if now.started != shell.started || now.front <= 0 {
+            return None;
+        }
+        if now.front == shell.process_id {
+            return Some((now.front, None));
+        }
+        // The first program of several can have ended before the others.
+        let first = system.process(now.front).ok()?;
+        let name = first.map(|first| first.name).unwrap_or_default();
+        Some((now.front, Some(name)))
+    }
+
+    /// Whether the shell waits for a command, within so many tenths of a second,
+    /// and in which folder.
+    pub(crate) fn prompt(&self, looks: u32) -> Option<(Prompt, Option<PathBuf>)> {
+        let prompt = self.target.find_prompt(self.shell()?, looks)?;
+        let folder = self.target.system().ok()?.to_windows(&prompt.folder);
+        Some((prompt, folder))
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
+    use crate::claude::Place;
 
     fn system() -> System {
         System {
@@ -425,31 +499,106 @@ mod tests {
             drives: "/mnt/".into(),
             home: "/home/ada".into(),
             config: None,
+            shell: None,
         }
     }
 
-    fn target(executable: &str, args: &[&str]) -> Option<Target> {
-        let args: Vec<_> = args.iter().map(|arg| (*arg).to_owned()).collect();
-        Target::of(executable, &args)
+    #[test]
+    fn a_missing_folder_counts_only_when_the_start_up_files_were_asked() {
+        let folder = tempfile::tempdir().unwrap();
+        let known = |shell: Option<&str>| {
+            Arc::new(System {
+                root: folder.path().to_path_buf(),
+                shell: shell.map(str::to_owned),
+                ..system()
+            })
+        };
+        // They can name another folder.
+        assert!(Place::in_system(known(None)).is_err());
+        assert!(Place::in_system(known(Some("/bin/sh"))).unwrap().is_none());
+        fs::create_dir_all(folder.path().join("home/ada/.claude/projects")).unwrap();
+        for shell in [None, Some("/bin/sh")] {
+            assert!(Place::in_system(known(shell)).unwrap().is_some());
+        }
+    }
+
+    fn words(args: &[&str]) -> Vec<String> {
+        args.iter().map(|arg| (*arg).to_owned()).collect()
     }
 
     #[test]
     fn knows_the_profiles_that_open_linux() {
-        let args = |executable, args: &[&str]| target(executable, args).map(|target| target.args);
+        let known = |executable, args: &[&str]| system_args(executable, &words(args));
         let wsl = r"C:\Windows\System32\wsl.exe";
+        let ubuntu = words(&["-d", "Ubuntu"]);
+        assert_eq!(known(wsl, &["-d", "Ubuntu"]), Some(ubuntu));
+        assert_eq!(known("WSL", &[]), Some(vec![]));
         assert_eq!(
-            args(wsl, &["-d", "Ubuntu"]),
-            Some(vec!["-d".into(), "Ubuntu".into()])
-        );
-        assert_eq!(args("WSL", &[]), Some(vec![]));
-        assert_eq!(
-            args("wsl.exe", &["~", "--user", "ada", "--cd", "/tmp"]),
-            Some(vec!["--user".into(), "ada".into()])
+            known("wsl.exe", &["~", "--user", "ada", "--cd", "/tmp"]),
+            Some(words(&["--user", "ada"]))
         );
         for other in [&["-d"][..], &["-e", "htop"], &["--shutdown"], &["ls"]] {
-            assert_eq!(args(wsl, other), None, "{other:?}");
+            assert_eq!(known(wsl, other), None, "{other:?}");
         }
-        assert_eq!(args("cmd.exe", &[]), None);
+        assert_eq!(known("cmd.exe", &[]), None);
+    }
+
+    #[test]
+    fn keeps_to_the_system_that_was_the_default_one() {
+        let default = || Some("Ubuntu".to_owned());
+        assert_eq!(
+            with_system(&words(&["~", "-u", "ada"]), default),
+            Some(words(&["~", "-u", "ada", "-d", "Ubuntu"]))
+        );
+        for named in [&["-d", "Debian"], &["--distribution", "Debian"]] {
+            assert_eq!(with_system(&words(named), default), None);
+        }
+        assert_eq!(with_system(&[], || None), None);
+    }
+
+    #[test]
+    fn a_system_that_falls_silent_keeps_what_it_has_said() {
+        let now = Instant::now();
+        let mut known = Known {
+            system: None,
+            ask_at: Some(now),
+        };
+        known.look(|| None);
+        assert!(known.system.is_none());
+        known.look(|| panic!("it was asked just now"));
+        known.ask_at = Some(now);
+        known.look(|| Some(system()));
+        assert!(known.ask_at.is_some_and(|at| at > now), "not all is known");
+        known.ask_at = Some(now);
+        known.look(|| None);
+        assert_eq!(known.system.as_deref(), Some(&system()));
+        known.ask_at = Some(now);
+        let all = System {
+            shell: Some("/bin/zsh".into()),
+            ..system()
+        };
+        known.look(|| Some(all.clone()));
+        assert_eq!(known.system.as_deref(), Some(&all));
+        known.look(|| panic!("there is nothing more to know"));
+    }
+
+    #[test]
+    fn asks_with_the_variables_that_a_terminal_passes_on() {
+        let env = HashMap::from([
+            ("WSLENV", "CLAUDE_CONFIG_DIR/p:TERMINUS_SHELL/u:MISSING"),
+            ("CLAUDE_CONFIG_DIR", r"C:\claude"),
+            ("TERMINUS_SHELL", "x"),
+            ("OTHER", "y"),
+        ]);
+        let passed_on = passed_on(|key| env.get(key).map(|value| (*value).to_owned()));
+        let expected = [
+            ("CLAUDE_CONFIG_DIR", r"C:\claude"),
+            ("WSLENV", "CLAUDE_CONFIG_DIR/p:MISSING"),
+        ];
+        assert_eq!(
+            passed_on,
+            expected.map(|(name, value)| (name.to_owned(), value.to_owned()))
+        );
     }
 
     #[test]
@@ -475,7 +624,10 @@ mod tests {
             assert_eq!(system.to_windows(linux), Some(here), "{linux}");
         }
         assert_eq!(system.to_windows("shop"), None);
-        assert_eq!(system.to_windows(r"/a\..\b"), None);
+        for elsewhere in [r"/a\..\b", "/mnt/c/shop/../../x", "/.."] {
+            assert_eq!(system.to_windows(elsewhere), None, "{elsewhere}");
+        }
+        assert!(system.to_windows("/srv/a..b/...").is_some());
         assert_eq!(
             system.claude_config(),
             Some(PathBuf::from(r"\\wsl.localhost\Ubuntu\home\ada\.claude"))
@@ -483,13 +635,18 @@ mod tests {
     }
 
     #[test]
-    fn reads_what_linux_tells_about_a_process() {
-        let rest = "0 ".repeat(17);
-        let process = parse_stat(&format!("7 (a) (b) S 5 {rest}49211 9")).unwrap();
-        assert_eq!((&*process.name, process.parent), ("a) (b", 5));
-        assert_eq!(process.started, "49211");
-        assert!(parse_stat(&format!("7 (claude) Z 5 {rest}49211 9")).is_none());
-        assert!(parse_stat("").is_none());
+    #[ignore = "needs WSL"]
+    fn asks_the_system_that_wsl_opens_by_itself() {
+        let target = Target::of("wsl.exe", &[], |_| None).unwrap();
+        assert_eq!(target.args[0], "-d");
+        let system = target.system().unwrap();
+        assert_eq!(system.name, target.args[1]);
+        assert!(target.is_awake());
+        assert!(system.shell.is_some() && system.home().is_some());
+        let nowhere = Target::of("wsl.exe", &words(&["-d", "no-such-system"]), |_| None);
+        let nowhere = nowhere.unwrap();
+        assert!(!nowhere.is_awake());
+        assert!(matches!(nowhere.system(), Err(AppError::WslNoAnswer)));
     }
 
     #[test]
@@ -501,12 +658,12 @@ mod tests {
             cwd: PathBuf::from(r"C:\"),
         };
         mark(&mut profile);
-        assert!(shell_in(&profile).is_none());
+        assert!(Here::of(&profile).is_none());
         profile.executable = "wsl.exe".into();
         mark(&mut profile);
-        let (_, first) = shell_in(&profile).unwrap();
+        let first = Here::of(&profile).unwrap().mark;
         mark(&mut profile);
-        let (_, second) = shell_in(&profile).unwrap();
+        let second = Here::of(&profile).unwrap().mark;
         assert_ne!(first, second);
         assert!(is_own(&first) && is_own(&second) && !is_own("x"));
         assert_eq!(profile.env["WSLENV"], "GOPATH/l:TERMINUS_SHELL/u");

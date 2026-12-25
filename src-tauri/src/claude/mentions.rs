@@ -8,6 +8,7 @@ use serde::Serialize;
 
 use super::digest::{each_message, excerpt, find_name, fold, is_notice, names, Said};
 use super::quotes::{around, in_sessions, Quote};
+use super::Place;
 
 /// What one conversation says about it.
 #[derive(Debug, Default, Clone, Serialize, PartialEq, Eq)]
@@ -60,7 +61,7 @@ fn mentions(path: &Path, key: &str, goes_on: impl Fn() -> bool) -> Option<Mentio
 
 /// For each of the sessions `ids` that names `key`.
 pub fn find_mentions(
-    config: &Path,
+    places: &[Place],
     ids: &HashSet<String>,
     key: &str,
     goes_on: impl Fn() -> bool + Sync,
@@ -69,7 +70,7 @@ pub fn find_mentions(
     if key.is_empty() {
         return HashMap::new();
     }
-    in_sessions(config, ids, &goes_on, |path| mentions(path, &key, &goes_on))
+    in_sessions(places, ids, &goes_on, |path| mentions(path, &key, &goes_on))
 }
 
 #[cfg(test)]
@@ -94,7 +95,8 @@ mod tests {
         let other = line("user", 1, "nothing about it");
         std::fs::write(folder.join(format!("{OTHER}.jsonl")), other).unwrap();
         let ids = HashSet::from([ID.to_owned(), OTHER.to_owned(), "../x".to_owned()]);
-        find_mentions(config.path(), &ids, key, || true)
+        let places = [config.path().to_path_buf().into()];
+        find_mentions(&places, &ids, key, || true)
     }
 
     #[test]

@@ -2,7 +2,6 @@
 //! or whom the user wants to tell what. The user's own Claude Code is asked once, without tools, and keeps no
 //! record of the question.
 
-use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Deserialize;
@@ -10,7 +9,7 @@ use serde::Deserialize;
 use super::ask::{ask, read_answer, Asker, Question, SearchAnswer, SearchError, SearchRun, Tell};
 use super::digest::{excerpt_up_to, fold, names, Digest, Said};
 use super::search::{ago, plain, read_digests, words_of, Conversations, Hints, MAX_REQUEST_CHARS};
-use super::{clean, clean_up_to, records_of};
+use super::{clean, clean_up_to, records_in, Place};
 
 /// More than anybody has; the list must not grow without end.
 const MAX_TERMINALS: usize = 200;
@@ -162,11 +161,11 @@ impl TerminalState {
 
 /// Asks which of `terminals` the user means, or what they want to know about
 /// them; `env` is what a new one gets, and `words` are those that their `hits`
-/// are about. `before` is what was asked just before, oldest first. Without a
-/// `config` nobody has used Claude Code here yet, so there are no conversations.
+/// are about. `before` is what was asked just before, oldest first. Without
+/// `places` nobody has used Claude Code yet, so there are no conversations.
 pub fn find_terminals(
     run: &SearchRun,
-    config: Option<&Path>,
+    places: &[Place],
     request: &str,
     before: &[Remark],
     words: &[String],
@@ -186,8 +185,7 @@ pub fn find_terminals(
         let newest = terminal
             .claude_id
             .as_deref()
-            .and_then(|id| records_of(config?, id))
-            .and_then(|records| records.into_iter().next());
+            .and_then(|id| records_in(places, id).into_iter().next());
         used.push(newest.as_ref().map(|record| record.modified));
         records.push(newest.map(|record| record.path));
     }
@@ -467,7 +465,7 @@ mod tests {
             let run = SearchRun::default();
             find_terminals(
                 &run,
-                Some(&self.base),
+                &[self.base.clone().into()],
                 request,
                 &[],
                 &words,
@@ -587,7 +585,7 @@ mod tests {
         let run = SearchRun::default();
         let found = find_terminals(
             &run,
-            Some(&setup.base),
+            &[setup.base.clone().into()],
             "what is left?",
             &before,
             &[],
@@ -781,7 +779,7 @@ mod tests {
         let terminals = [terminal("a", json!({}))];
         let found = find_terminals(
             &run,
-            Some(&setup.base),
+            &[setup.base.clone().into()],
             "vpn",
             &[],
             &[],

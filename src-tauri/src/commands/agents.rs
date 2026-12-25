@@ -31,7 +31,7 @@ pub struct ClaudeLook {
 fn look_at(session: &PtySession) -> Option<ClaudeLook> {
     // First, so that anything the user does meanwhile counts as done later.
     let typed = session.typed().acts();
-    let look = look(&claude_of(session)?, session.program_in_front()?)?;
+    let look = look(&claude_of(session).ok()??, session.program_in_front()?)?;
     Some(ClaudeLook {
         // On Windows it is not certain yet who gets what is written.
         can_type: cfg!(unix) && look.process.is_some() && look.state.is_some(),
@@ -97,7 +97,7 @@ pub async fn claude_type(
 ) -> Result<Option<u64>, AppError> {
     let session = state.sessions().get_session(&session_id)?;
     blocking(move || {
-        let Some(config) = claude_of(&session).filter(|_| cfg!(unix)) else {
+        let Some(config) = claude_of(&session)?.filter(|_| cfg!(unix)) else {
             return Ok(None);
         };
         let Some(data) = keys.data() else {
@@ -124,7 +124,7 @@ pub async fn claude_answers(
     call: String,
 ) -> Result<Option<Answers>, AppError> {
     let session = state.sessions().get_session(&session_id)?;
-    blocking(move || Ok(claude_of(&session).and_then(|config| answers(&config, &claude, &call))))
+    blocking(move || Ok(claude_of(&session)?.and_then(|config| answers(&config, &claude, &call))))
         .await
 }
 

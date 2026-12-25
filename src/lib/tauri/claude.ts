@@ -43,11 +43,12 @@ export type ClaudeSessions = {
 /**
  * `running`: open in some terminal; `busy`: the shell is not at its prompt;
  * `unfinished`: the user has typed something there; `missing`: Claude no longer
- * has it. Nothing was typed in these cases.
+ * has it; `noAnswer`: it runs in a Linux inside Windows, which does not answer
+ * now. Nothing was typed in these cases.
  *
- * On Windows the shell begins anew with the session. `used`: the user has typed
- * something there, which it would forget; `wrongShell`: not known how this shell
- * does it; `noClaude`: there is no `claude` program.
+ * A shell of Windows itself begins anew with the session. `used`: the user has
+ * typed something there, which it would forget; `wrongShell`: not known how this
+ * shell does it; `noClaude`: there is no `claude` program.
  */
 export type ClaudeResume =
   | "started"
@@ -57,7 +58,8 @@ export type ClaudeResume =
   | "missing"
   | "used"
   | "wrongShell"
-  | "noClaude";
+  | "noClaude"
+  | "noAnswer";
 
 /** Why a session or terminal fits the request, in Claude's words. */
 export type ClaudeMatch = { id: string; why: string | null };

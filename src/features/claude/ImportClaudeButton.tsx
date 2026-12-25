@@ -9,6 +9,9 @@ import {
   useClaudeImport,
 } from "./claudeImport";
 
+/** When to look again after a look that has failed. */
+export const LOOK_AGAIN_MS = 30_000;
+
 /** Only where Claude Code was used; to everyone else it would mean nothing. */
 export function ImportClaudeButton({ projectId }: { projectId: string }) {
   const { t } = useTranslation();
@@ -16,9 +19,19 @@ export function ImportClaudeButton({ projectId }: { projectId: string }) {
   const profile = useProfileStore((s) => s.getDefault());
 
   useEffect(() => {
-    checkClaude(projectId).catch((error) => {
-      console.warn("could not look for Claude sessions", error);
-    });
+    let isGone = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const look = () => {
+      checkClaude(projectId).catch((error) => {
+        console.warn("could not look for Claude sessions", error);
+        if (!isGone) timer = setTimeout(look, LOOK_AGAIN_MS);
+      });
+    };
+    look();
+    return () => {
+      isGone = true;
+      clearTimeout(timer);
+    };
   }, [profile, projectId]);
 
   if (!available) return null;

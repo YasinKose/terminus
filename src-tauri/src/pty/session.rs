@@ -2,7 +2,7 @@ use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -13,6 +13,7 @@ use serde::Serialize;
 
 use super::events::PtyEvent;
 use super::output::{decode_utf8, FlowGate};
+#[cfg(unix)]
 use super::process_title::process_name;
 use super::process_title::recognized_process_title;
 use super::profile::ResolvedProfile;
@@ -42,9 +43,16 @@ const WRITE_PATIENCE: Duration = Duration::from_secs(2);
 const PROMPT_POLL_INTERVAL: Duration = Duration::from_millis(20);
 /// A prompt is complete once nothing was written for this long.
 const PROMPT_SETTLE: Duration = Duration::from_millis(100);
-const PROMPT_WAIT: Duration = Duration::from_secs(2);
+/// On Windows a Linux inside it is asked, which can have to start before that.
+const PROMPT_WAIT: Duration = Duration::from_secs(if cfg!(windows) { 5 } else { 2 });
 /// Start-up files can take long, and nobody waits for the command.
-const UNASKED_PROMPT_WAIT: Duration = Duration::from_secs(15);
+const UNASKED_PROMPT_WAIT: Duration = Duration::from_secs(if cfg!(windows) { 20 } else { 15 });
+/// Tenths of a second that Linux waits for the prompt before it answers.
+#[cfg(windows)]
+const LOOKS_IN_LINUX: u32 = 10;
+/// Before the shell there is looked for again.
+#[cfg(windows)]
+const START_POLL_INTERVAL: Duration = Duration::from_millis(300);
 
 /// Tells the page. It must not wait for the manager, which can hold its locks
 /// while it tells something itself.
@@ -96,13 +104,20 @@ struct Front {
     is_shell: bool,
 }
 
+/// A shell that waits for a command.
+struct Prompt {
+    shell: String,
+    /// The key that makes it drop what stands there, unless it was turned off.
+    interrupt: Option<u8>,
+}
+
 /// How long after the last output a program can still begin or end.
 #[cfg(windows)]
 const LAST_CHANGE: Duration = Duration::from_millis(500);
-/// There Claude is only known once it has written about itself.
+/// It means reading files of the other system, and the first look has to find
+/// the shell there.
 #[cfg(windows)]
-const LAST_CHANGE_IN_LINUX: Duration = Duration::from_secs(5);
-/// It means reading files of the other system.
+const LAST_CHANGE_IN_LINUX: Duration = Duration::from_secs(3);
 #[cfg(windows)]
 const LINUX_POLL_INTERVAL: Duration = Duration::from_secs(1);
 
@@ -114,27 +129,33 @@ struct Looked {
     due: Option<Instant>,
     /// Not before, in a Linux inside Windows.
     next: Option<Instant>,
+    /// Looks in a row that have failed there.
+    misses: u32,
 }
 
-/// As [`PtySession::front`]. Only Claude Code tells there that it runs.
+/// As [`PtySession::front`]. A look that fails says nothing, and is repeated.
 #[cfg(windows)]
-fn look_in_linux(looked: &mut Looked, target: &crate::wsl::Target, mark: &str) -> Option<Front> {
+fn look_in_linux(looked: &mut Looked, linux: &crate::wsl::Here) -> Option<Front> {
     let due = looked.due?;
     let now = Instant::now();
     if looked.next.is_some_and(|next| now < next) {
         return None;
     }
-    let is_there = crate::claude::claude_in_terminal(target, mark).is_some();
-    looked.next = Some(Instant::now() + LINUX_POLL_INTERVAL);
+    let in_front = linux.in_front();
+    looked.misses = in_front.as_ref().map_or(looked.misses + 1, |_| 0);
+    // Up to 16 times as long, when there is nothing to be found.
+    let pause = LINUX_POLL_INTERVAL * (1 << looked.misses.saturating_sub(3).min(4));
+    looked.next = Some(Instant::now() + pause);
+    let (_, name) = in_front?;
     if now >= due {
         looked.due = None;
     }
     Some(Front {
-        title: is_there
-            .then(|| recognized_process_title("claude"))
-            .flatten()
+        title: name
+            .as_deref()
+            .and_then(recognized_process_title)
             .map(str::to_owned),
-        is_shell: !is_there,
+        is_shell: name.is_none(),
     })
 }
 
@@ -163,6 +184,8 @@ pub struct PtySession {
     input: Mutex<TypedInput>,
     /// How the user wants the shell to be.
     profile: ResolvedProfile,
+    #[cfg(windows)]
+    linux: Option<crate::wsl::Here>,
     flow: FlowGate,
     child_killer: Mutex<Option<Box<dyn ChildKiller + Send + Sync>>>,
     child_process_id: Option<u32>,
@@ -209,6 +232,8 @@ impl PtySession {
             writer: Mutex::new(Some(write_tx)),
             write_failed: AtomicBool::new(false),
             input: Mutex::new(TypedInput::default()),
+            #[cfg(windows)]
+            linux: crate::wsl::Here::of(&profile),
             profile,
             flow: FlowGate::default(),
             child_killer: Mutex::new(Some(child_killer)),
@@ -382,7 +407,7 @@ impl PtySession {
             if input.unfinished || (unasked && input.count > 0) {
                 return PromptState::Unfinished;
             }
-            if self.at_prompt() {
+            if self.comes_to_prompt() {
                 return PromptState::Ready(input);
             }
             if Instant::now() >= deadline || !self.is_running() {
@@ -408,15 +433,35 @@ impl PtySession {
         if !wanted() {
             return Ok(CommandRun::Unwanted);
         }
-        {
-            let mut input = self.input.lock().expect("input");
-            if *input == typed && self.at_prompt() {
-                self.write_data(&format!("{command}\r"))?;
-                input.count += 1;
-                return Ok(CommandRun::Started);
-            }
-        }
-        Ok(self.why_not(typed))
+        Ok(if self.type_command(typed, command)? {
+            CommandRun::Started
+        } else {
+            self.why_not(typed)
+        })
+    }
+
+    /// False when nothing was typed, as [`Self::hold_prompt`] says.
+    fn type_command(&self, typed: TypedInput, command: &str) -> Result<bool, AppError> {
+        let Some(mut input) = self.hold_prompt(typed) else {
+            return Ok(false);
+        };
+        self.write_data(&format!("{command}\r"))?;
+        input.count += 1;
+        Ok(true)
+    }
+
+    /// While this is held, nothing that the user types comes between the shell
+    /// that waits for a command and what is written then. None when it does not
+    /// wait for one, or when they have typed since `typed`.
+    fn hold_prompt(&self, typed: TypedInput) -> Option<MutexGuard<'_, TypedInput>> {
+        // What Windows tells takes too long to hold up what somebody types.
+        #[cfg(windows)]
+        let is_free = self.takes_commands();
+        let input = self.input.lock().expect("input");
+        #[cfg(not(windows))]
+        let is_free = self.takes_commands();
+        let is_same = *input == typed && !self.is_replaced.load(Ordering::SeqCst);
+        (is_free && is_same).then_some(input)
     }
 
     /// Runs what the user chose just now, while they look at this terminal. False
@@ -431,14 +476,8 @@ impl PtySession {
         command: &str,
         fits: impl FnOnce(&TypedInput) -> bool,
     ) -> Result<bool, AppError> {
-        // Nothing the user types comes between the look and the command.
-        let mut input = self.input.lock().expect("input");
-        if self.is_replaced.load(Ordering::SeqCst) || !fits(&input) || !self.takes_commands() {
-            return Ok(false);
-        }
-        self.write_data(&format!("{command}\r"))?;
-        input.count += 1;
-        Ok(true)
+        let typed = self.typed();
+        Ok(fits(&typed) && self.type_command(typed, command)?)
     }
 
     fn why_not(&self, typed: TypedInput) -> CommandRun {
@@ -452,21 +491,24 @@ impl PtySession {
     /// Makes the shell drop what it has read so far. False when it does not
     /// answer with a new prompt.
     fn interrupt_prompt(&self, typed: TypedInput) -> Result<bool, AppError> {
-        let Some(key) = self.interrupt_key() else {
+        let Some(Prompt {
+            shell,
+            interrupt: Some(key),
+        }) = self.prompt()
+        else {
             return Ok(false);
         };
         let output = || self.seq.load(Ordering::SeqCst);
         let before = output();
         {
-            let input = self.input.lock().expect("input");
-            if *input != typed || !self.at_prompt() {
+            let Some(_input) = self.hold_prompt(typed) else {
                 return Ok(false);
-            }
+            };
             self.write_data(&char::from(key).to_string())?;
         }
         let deadline = Instant::now() + PROMPT_WAIT;
         // fish shows nothing when there was nothing to drop.
-        let silent = self.shell_name().as_deref() == Some("fish");
+        let silent = shell == "fish";
         let silent_until = Instant::now() + PROMPT_SETTLE * 3;
         while output() == before {
             let now = Instant::now();
@@ -779,19 +821,23 @@ impl PtySession {
     /// None while nothing can have changed, or when Windows does not tell.
     #[cfg(windows)]
     fn front(&self, looked: &mut Looked) -> Option<Front> {
-        let in_linux = crate::wsl::shell_in(&self.profile);
         let seq = self.seq.load(Ordering::SeqCst);
         if looked.seq != Some(seq) {
             looked.seq = Some(seq);
-            let last_change = if in_linux.is_some() {
+            let last_change = if self.linux.is_some() {
                 LAST_CHANGE_IN_LINUX
             } else {
                 LAST_CHANGE
             };
-            looked.due = Some(Instant::now() + last_change);
+            let now = Instant::now();
+            looked.due = Some(now + last_change);
+            // There can be something to be found now.
+            looked.misses = 0;
+            let soon = now + LINUX_POLL_INTERVAL;
+            looked.next = looked.next.map(|next| next.min(soon));
         }
-        if let Some((target, mark)) = in_linux {
-            return look_in_linux(looked, &target, &mark);
+        if let Some(linux) = &self.linux {
+            return look_in_linux(looked, linux);
         }
         // A program that begins or ends writes something, or its shell does.
         let due = looked.due?;
@@ -821,8 +867,10 @@ impl PtySession {
         }
         #[cfg(windows)]
         {
-            if let Some((target, mark)) = crate::wsl::shell_in(&self.profile) {
-                return crate::claude::claude_in_terminal(&target, &mark);
+            if let Some(linux) = &self.linux {
+                // To look there after its end could start the system again.
+                let in_front = self.is_running().then(|| linux.in_front()).flatten();
+                return in_front.map(|(process_id, _)| process_id);
             }
             let (agent, _) =
                 recent_processes()?.agent_in(self.shell_process()?, process_started_at)?;
@@ -830,11 +878,12 @@ impl PtySession {
         }
     }
 
-    /// Nothing runs in the shell. False when Windows does not tell.
+    /// Nothing runs in the shell. False when Windows does not tell, as about one
+    /// in Linux.
     #[cfg(windows)]
     pub(crate) fn runs_nothing(&self) -> bool {
-        if let Some((target, mark)) = crate::wsl::shell_in(&self.profile) {
-            return target.runs_nothing(&mark);
+        if self.linux.is_some() {
+            return false;
         }
         self.shell_process().is_some_and(|shell| {
             all_processes()
@@ -893,6 +942,15 @@ impl PtySession {
         *self.told_dir.lock().expect("told dir") = Some(folder);
     }
 
+    /// Where a shell is that waits for a command. One in a Linux inside Windows
+    /// has told it then.
+    pub fn dir_at_prompt(&self) -> Option<PathBuf> {
+        #[cfg(windows)]
+        return self.told_dir.lock().expect("told dir").clone();
+        #[cfg(not(windows))]
+        self.current_dir()
+    }
+
     /// Where the shell is, as far as anybody knows. Windows does not tell that,
     /// nor does a shell that has ended.
     pub fn last_dir(&self) -> PathBuf {
@@ -916,43 +974,72 @@ impl PtySession {
         matches!(*self.lifecycle.read(), SessionLifecycle::Running)
     }
 
-    fn shell_name(&self) -> Option<String> {
-        process_name(self.shell_process()?)
+    /// In a Linux inside Windows, where a shell tells more than others there.
+    #[cfg(windows)]
+    pub(crate) fn is_in_linux(&self) -> bool {
+        self.linux.is_some()
     }
 
-    /// Whether the shell itself waits for a command, with nothing in front.
+    /// The shell itself, when it waits for a command with nothing in front.
+    #[cfg(unix)]
+    fn prompt(&self) -> Option<Prompt> {
+        let shell = self.shell_process()?;
+        if self.foreground_process_group() != Some(shell) {
+            return None;
+        }
+        let modes = self.terminal_modes().filter(edits_a_line)?;
+        let key = modes.c_cc[libc::VINTR];
+        Some(Prompt {
+            shell: process_name(shell).filter(|name| is_known_shell(name))?,
+            interrupt: (key != libc::_POSIX_VDISABLE && key.is_ascii()).then_some(key),
+        })
+    }
+
+    /// Only a shell in Linux tells that.
+    #[cfg(windows)]
+    fn prompt(&self) -> Option<Prompt> {
+        self.prompt_in_linux(1)
+    }
+
+    /// Notes where the shell is, too.
+    #[cfg(windows)]
+    fn prompt_in_linux(&self, looks: u32) -> Option<Prompt> {
+        const CTRL_C: u8 = 3;
+        let (prompt, folder) = self.linux.as_ref()?.prompt(looks)?;
+        *self.told_dir.lock().expect("told dir") = folder;
+        Some(Prompt {
+            shell: prompt.shell,
+            interrupt: prompt.is_interrupted_by_ctrl_c.then_some(CTRL_C),
+        })
+    }
+
     fn at_prompt(&self) -> bool {
-        #[cfg(unix)]
-        {
-            let shell = self.shell_process();
-            shell.is_some()
-                && self.foreground_process_group() == shell
-                && self
-                    .terminal_modes()
-                    .is_some_and(|modes| edits_a_line(&modes))
-                && self.shell_name().is_some_and(|name| is_known_shell(&name))
-        }
-        #[cfg(not(unix))]
-        {
-            false
-        }
+        self.prompt().is_some()
     }
 
     /// Whether a command would reach the shell now, as far as anybody can tell.
     fn takes_commands(&self) -> bool {
         #[cfg(windows)]
-        {
+        if self.linux.is_none() {
             // Nothing tells there whether the shell itself asks for something.
             // What it gets before its first prompt waits for that.
-            // To ask Linux takes too long while somebody types.
-            self.seq.load(Ordering::SeqCst) > 0
-                && crate::wsl::shell_in(&self.profile).is_none()
-                && self.runs_nothing()
+            return self.seq.load(Ordering::SeqCst) > 0 && self.runs_nothing();
         }
-        #[cfg(not(windows))]
-        {
-            self.at_prompt()
+        self.at_prompt()
+    }
+
+    /// The same, for those who ask again and again. Where that takes long, it
+    /// waits there for a moment.
+    fn comes_to_prompt(&self) -> bool {
+        #[cfg(windows)]
+        if let Some(linux) = &self.linux {
+            if linux.has_started() {
+                return self.prompt_in_linux(LOOKS_IN_LINUX).is_some();
+            }
+            thread::sleep(START_POLL_INTERVAL);
+            return false;
         }
+        self.takes_commands()
     }
 
     /// Waits for the first prompt of a new shell and runs a command there. False
@@ -960,25 +1047,12 @@ impl PtySession {
     pub fn run_first(&self, command: &str) -> Result<bool, AppError> {
         let deadline = Instant::now() + UNASKED_PROMPT_WAIT;
         while self.typed().count == 0 && self.is_running() && Instant::now() < deadline {
-            if self.run_if(command, |input| input.count == 0)? {
+            if self.comes_to_prompt() && self.run_if(command, |input| input.count == 0)? {
                 return Ok(true);
             }
             thread::sleep(PROMPT_POLL_INTERVAL);
         }
         Ok(false)
-    }
-
-    /// The key that interrupts, unless it was turned off.
-    fn interrupt_key(&self) -> Option<u8> {
-        #[cfg(unix)]
-        {
-            let key = self.terminal_modes()?.c_cc[libc::VINTR];
-            (key != libc::_POSIX_VDISABLE && key.is_ascii()).then_some(key)
-        }
-        #[cfg(not(unix))]
-        {
-            None
-        }
     }
 
     #[cfg(unix)]

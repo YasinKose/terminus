@@ -72,15 +72,17 @@ pub fn work_places(config: &Place, id: &str) -> WorkPlaces {
 }
 
 /// The same for a session that has ended, as long as its shell is still in the
-/// folder where the session was started.
-pub fn last_work_places(config: &Place, id: &str, shell: &Path) -> WorkPlaces {
-    let records = records_of(config, id).unwrap_or_default();
-    let started_in = folder_name(&config.to_claude(shell).unwrap_or_default());
-    records
-        .iter()
-        .find(|record| same_name(&record.folder, &started_in))
-        .map(|record| places_in(config, record))
-        .unwrap_or_default()
+/// folder where the session was started. Any of the `configs` can have its
+/// record.
+pub fn last_work_places(configs: &[Place], id: &str, shell: &Path) -> WorkPlaces {
+    let places = configs.iter().find_map(|config| {
+        let started_in = folder_name(&config.to_claude(shell)?);
+        let records = records_of(config, id)?;
+        let mut records = records.iter();
+        let record = records.find(|record| same_name(&record.folder, &started_in))?;
+        Some(places_in(config, record))
+    });
+    places.unwrap_or_default()
 }
 
 fn places_in(config: &Place, record: &Record) -> WorkPlaces {
@@ -273,9 +275,10 @@ mod tests {
     #[test]
     fn the_work_counts_after_the_session_until_its_shell_goes_away() {
         let config = record(&tool("Edit", "trees/fix/a.rs"));
-        let after = last_work_places(&place(&config), ID, &at("shop"));
+        let nothing = tempfile::tempdir().unwrap();
+        let after = last_work_places(&[place(&nothing), place(&config)], ID, &at("shop"));
         assert_eq!(after.touched[0], at("trees/fix"));
-        let gone = last_work_places(&place(&config), ID, &at("trees/new"));
+        let gone = last_work_places(&[place(&config)], ID, &at("trees/new"));
         assert_eq!(gone, WorkPlaces::default());
     }
 

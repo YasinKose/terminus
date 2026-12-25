@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use super::digest::{excerpt, excerpt_up_to, is_notice, lines_in, message_in, milliseconds, Said};
 use super::quotes::Quote;
-use super::records_of;
+use super::{records_in, Place};
 
 /// Records can be hundreds of megabytes; the newest things are at the end.
 const TAIL_BYTES: u64 = 16 * 1024 * 1024;
@@ -44,10 +44,9 @@ struct Summary<'a> {
     is_sidechain: bool,
 }
 
-/// None when there is no record of the session `id`.
-pub fn recap(config: &Path, id: &str) -> std::io::Result<Option<Recap>> {
-    let records = records_of(config, id).unwrap_or_default();
-    records
+/// None when none of the `places` has a record of the session `id`.
+pub fn recap(places: &[Place], id: &str) -> std::io::Result<Option<Recap>> {
+    records_in(places, id)
         .first()
         .map(|record| read(&record.path, TAIL_BYTES))
         .transpose()
@@ -139,7 +138,7 @@ mod tests {
         std::fs::create_dir_all(&folder).unwrap();
         let lines: Vec<_> = lines.iter().map(Value::to_string).collect();
         std::fs::write(folder.join(format!("{ID}.jsonl")), lines.join("\n")).unwrap();
-        recap(config.path(), ID).unwrap()
+        recap(&[config.path().to_path_buf().into()], ID).unwrap()
     }
 
     #[test]
@@ -195,7 +194,7 @@ mod tests {
     #[test]
     fn says_nothing_about_a_session_without_a_record() {
         for id in [ID, "../x"] {
-            let found = recap(Path::new("/nowhere/at.all"), id);
+            let found = recap(&[Path::new("/nowhere/at.all").to_path_buf().into()], id);
             assert_eq!(found.unwrap(), None);
         }
         assert_eq!(recap_of(&[]), Some(Recap::default()));

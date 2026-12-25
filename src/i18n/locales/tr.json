@@ -668,6 +668,7 @@
     "copy": "Metin kopyalanamadı",
     "paste": "Pano okunamadı",
     "openFolder": "Klasör açılamadı",
+    "wslNoAnswer": "Windows içindeki Linux (WSL) yanıt vermiyor. Biraz sonra yeniden deneyin.",
     "unexpected": "Beklenmeyen uygulama hatası",
     "interceptWindowClose": "Pencere kapatma işlemi yakalanamadı",
     "closeChanged": "Bu sırada içinde yeni bir terminal açıldı. Onu da kapatmak için yeniden kapatın.",
@@ -886,6 +887,7 @@
       "startOver": "Yeniden başlat ve devam et",
       "wrongShell": "Bu yalnızca Komut İstemi, PowerShell ve WSL ile çalışır. Burada claude --resume komutunu kendiniz çalıştırın.",
       "noClaude": "claude programı bulunamadı.",
+      "noAnswer": "Windows içindeki Linux (WSL) şu an yanıt vermiyor. Biraz sonra yeniden deneyin.",
       "failed": "Claude oturumuna devam edilemedi"
     },
     "import": {

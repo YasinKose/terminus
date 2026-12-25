@@ -39,7 +39,12 @@ export const SAVING_MS = 5000;
 const SAVING_LOOK_MS = 250;
 
 /** The terminal can take the session later, or once the user says so. */
-const NOT_READY: readonly ClaudeResume[] = ["busy", "unfinished", "used"];
+const NOT_READY: readonly ClaudeResume[] = [
+  "busy",
+  "unfinished",
+  "used",
+  "noAnswer",
+];
 
 type ResumeState = {
   /** The last try in a terminal; "started" until Claude shows up. */
@@ -146,6 +151,9 @@ export function forgetResume(sessionId: string): void {
 
 /** Back at the prompt: the user is done with it, if it has come up at all. */
 export function claudeEnded(sessionId: string): void {
+  // An answer on its way is about this one, not about the next.
+  latestLook.delete(sessionId);
+  misses.delete(sessionId);
   if (unconfirmed.has(sessionId)) forgetResume(sessionId);
   else dismissResume(sessionId);
 }
@@ -163,8 +171,11 @@ export function dismissResume(sessionId: string): void {
 const CLAUDE = "Claude Code";
 /** Quitting does not wait longer for the last answers. */
 export const LAST_LOOK_MS = 1000;
+/** How long the usual look waits for the one before. */
+export const SLOW_LOOK_MS = 30_000;
 let looks = 0;
-const latestLook = new Map<string, number>();
+/** The look whose answer counts, while there is none yet. */
+const latestLook = new Map<string, { look: number; since: number }>();
 /** Looks in a row that found nothing, though a Claude runs there. */
 const misses = new Map<string, number>();
 const MAX_MISSES = 2;
@@ -203,12 +214,12 @@ function newCalls({ id, calls }: ClaudeNow): ClaudeNow["calls"] {
 async function track(sessionId: string, isUnseen = false): Promise<void> {
   looks += 1;
   const look = looks;
-  latestLook.set(sessionId, look);
+  latestLook.set(sessionId, { look, since: Date.now() });
   const live = liveSessionOf(sessionId);
   const shell = live?.shell();
   // Without an answer the terminal was closed; its memory goes with it.
   const claude = await api.sessionOf(sessionId).catch(() => null);
-  if (latestLook.get(sessionId) !== look) return;
+  if (latestLook.get(sessionId)?.look !== look) return;
   latestLook.delete(sessionId);
   // It was about the shell that was there before. One that is not on screen
   // stays the same when the user opens its workspace now.
@@ -253,13 +264,16 @@ async function track(sessionId: string, isUnseen = false): Promise<void> {
 
 /** Learns which session each running Claude has open. */
 export async function trackClaude(): Promise<void> {
-  if (lastLooks === 0) await lookAtAll();
+  // Without waiting, no answer would ever count where they take long.
+  const isWaiting = (id: string) =>
+    Date.now() - (latestLook.get(id)?.since ?? -Infinity) < SLOW_LOOK_MS;
+  if (lastLooks === 0) await lookAt((id) => !isWaiting(id));
 }
 
-async function lookAtAll(): Promise<void> {
+async function lookAt(isMeant: (id: string) => boolean): Promise<void> {
   await Promise.all(
     Object.entries(useTerminalStore.getState().sessions)
-      .filter(([, session]) => runsClaude(session))
+      .filter(([id, session]) => runsClaude(session) && isMeant(id))
       .map(([id]) => track(id)),
   );
 }
@@ -287,6 +301,7 @@ async function lookLast(
 
 /** Keeps what is known about the terminals, just before the app ends them. */
 export function freezeSessions(): Promise<void> {
+  const lookAtAll = () => lookAt(() => true);
   return lookLast(lookAtAll, () => useSessionMemory.getState().freeze());
 }
 

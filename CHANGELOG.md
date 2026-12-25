@@ -7,8 +7,19 @@
 - Claude Code inside WSL. When the default profile opens WSL, Terminus brings in
   the sessions from there, goes on with them in such a terminal, asks the Claude
   that is installed there, and sees what it does. Projects can be folders of
-  Windows or of Linux. A session that is open in another terminal has to be
-  closed there by you. Other agents in WSL are not recognized yet.
+  Windows or of Linux. The shell of the terminal stays as it is, also when
+  Claude ends. A session that is open in another terminal has to be closed there
+  by you. Codex and OpenCode are recognized there by the name of their program,
+  as on macOS and Linux.
+- On Windows, the play button of a snippet runs it in WSL terminals as it does on
+  macOS and Linux. It was only written there.
+
+### Changed
+
+- A WSL profile that names no distribution keeps to the one that was the default
+  when the terminal was opened.
+- Searches in earlier sessions look at the records of every terminal that is
+  open, not only at those of the default profile.
 
 ## 0.6.0 — 2026-12-24
 

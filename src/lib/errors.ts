@@ -13,6 +13,7 @@ export function errorCode(error: unknown): string | null {
 }
 
 export function errorMessage(error: unknown): string {
+  if (errorCode(error) === "WSL_NO_ANSWER") return i18n.t("errors.wslNoAnswer");
   const raw =
     error instanceof Error
       ? error.message

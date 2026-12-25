@@ -2,7 +2,7 @@
 //! record of it, and the answer is a choice from a numbered list.
 
 use std::collections::{HashMap, HashSet};
-use std::io::{ErrorKind, Read, Write};
+use std::io::Write;
 #[cfg(all(test, unix))]
 use std::path::Path;
 use std::path::PathBuf;
@@ -20,6 +20,7 @@ use super::program::find_claude;
 #[cfg(windows)]
 use super::shell_quoted;
 use super::{clean, clean_up_to};
+use crate::pipes::Heard;
 use crate::platform::env_value;
 #[cfg(windows)]
 use crate::wsl::Target;
@@ -225,7 +226,11 @@ pub(super) enum Program {
     Here(PathBuf),
     /// Whether there is one shows only when it is asked.
     #[cfg(windows)]
-    InLinux(Target),
+    InLinux {
+        target: Target,
+        /// The shell that finds it, as far as that is known.
+        shell: Option<String>,
+    },
 }
 
 impl Asker {
@@ -233,16 +238,24 @@ impl Asker {
     #[cfg_attr(not(windows), allow(unused_variables))]
     pub fn of(executable: Option<&str>, args: &[String], env: HashMap<String, String>) -> Self {
         Self {
-            env,
             #[cfg(windows)]
-            wsl: executable.and_then(|executable| Target::of(executable, args)),
+            wsl: executable.and_then(|executable| {
+                let set = |key: &str| env_value(&env, key).cloned();
+                let env = |key: &str| set(key).or_else(|| std::env::var(key).ok());
+                Target::of(executable, args, env)
+            }),
+            env,
         }
     }
 
     pub(super) fn program(&self) -> Result<Program, SearchError> {
         #[cfg(windows)]
         if let Some(target) = &self.wsl {
-            return Ok(Program::InLinux(target.clone()));
+            let system = target.system().ok();
+            return Ok(Program::InLinux {
+                target: target.clone(),
+                shell: system.and_then(|system| system.shell.clone()),
+            });
         }
         find_claude(|key| env_value(&self.env, key).cloned())
             .map(Program::Here)
@@ -250,20 +263,20 @@ impl Asker {
     }
 }
 
-/// What Claude is told by its environment.
-const ENV: [(&str, &str); 4] = [
+/// What Claude is told by its environment, whatever the user has set there.
+const ENV: &[(&str, &str)] = &[
     ("CLAUDE_CODE_DISABLE_CLAUDE_MDS", "1"),
     ("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1"),
     // Versions that do not know it go on without; an option would end them.
     ("CLAUDE_CODE_EFFORT_LEVEL", EFFORT),
     ("CLAUDE_CODE_MAX_RETRIES", RETRIES),
+    // It is ended as soon as it has answered, which must not fall into an
+    // update: on Windows that takes the program away for a moment.
+    #[cfg(windows)]
+    ("DISABLE_AUTOUPDATER", "1"),
 ];
 /// Set when Terminus itself was started from Claude.
 const NOT_ENV: [&str; 2] = ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT"];
-/// It is ended as soon as it has answered, which must not fall into an update:
-/// on Windows that takes the program away for a moment.
-#[cfg(windows)]
-const NO_UPDATE: (&str, &str) = ("DISABLE_AUTOUPDATER", "1");
 
 impl Program {
     fn command(&self, args: &[&str]) -> Command {
@@ -274,14 +287,13 @@ impl Program {
                 command
             }
             #[cfg(windows)]
-            Self::InLinux(target) => {
+            Self::InLinux { target, shell } => {
                 let mut words = vec!["cd /tmp; exec env".to_owned()];
                 words.extend(NOT_ENV.map(|name| format!("-u {name}")));
-                let env = ENV.iter().chain([&NO_UPDATE]);
-                words.extend(env.map(|(name, value)| format!("{name}={value}")));
+                words.extend(ENV.iter().map(|(name, value)| format!("{name}={value}")));
                 words.push("claude".into());
                 words.extend(args.iter().map(|arg| shell_quoted(arg)));
-                target.command_as_user(&words.join(" "))
+                target.command_as_user(shell.as_deref(), &words.join(" "))
             }
         };
         #[cfg(unix)]
@@ -290,7 +302,6 @@ impl Program {
         {
             use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
             std::os::windows::process::CommandExt::creation_flags(&mut command, CREATE_NO_WINDOW);
-            command.env(NO_UPDATE.0, NO_UPDATE.1);
         }
         command
     }
@@ -301,7 +312,7 @@ impl Program {
         match self {
             Self::Here(_) => false,
             #[cfg(windows)]
-            Self::InLinux(_) => status.and_then(|status| status.code()) == Some(127),
+            Self::InLinux { .. } => status.and_then(|status| status.code()) == Some(127),
         }
     }
 
@@ -309,7 +320,7 @@ impl Program {
         match self {
             Self::Here(claude) => claude.display().to_string(),
             #[cfg(windows)]
-            Self::InLinux(_) => "claude (WSL)".into(),
+            Self::InLinux { .. } => "claude (WSL)".into(),
         }
     }
 }
@@ -320,45 +331,6 @@ pub(super) struct Question {
     /// Of the answer, which [`read_answer`] reads.
     pub schema: &'static str,
     pub text: String,
-}
-
-/// What a program writes into a pipe, while it does.
-#[derive(Default)]
-struct Heard {
-    bytes: Mutex<Vec<u8>>,
-    has_ended: AtomicBool,
-}
-
-impl Heard {
-    /// Keeps the first `limit` bytes. The rest is read, too: a full pipe would
-    /// stop the program.
-    fn listen(mut pipe: impl Read + Send + 'static, limit: usize) -> Arc<Self> {
-        let heard = Arc::new(Self::default());
-        let hears = Arc::clone(&heard);
-        std::thread::spawn(move || {
-            let mut part = [0; 8 * 1024];
-            loop {
-                match pipe.read(&mut part) {
-                    Ok(0) => break,
-                    Ok(length) => {
-                        let mut bytes = hears.bytes.lock();
-                        let room = limit.saturating_sub(bytes.len());
-                        bytes.extend_from_slice(&part[..length.min(room)]);
-                    }
-                    Err(error) if error.kind() == ErrorKind::Interrupted => {}
-                    Err(_) => break,
-                }
-            }
-            hears.has_ended.store(true, Ordering::SeqCst);
-        });
-        heard
-    }
-
-    fn wait(&self, until: Instant) {
-        while !self.has_ended.load(Ordering::SeqCst) && Instant::now() < until {
-            std::thread::sleep(Duration::from_millis(10));
-        }
-    }
 }
 
 /// What came back, with or without an answer.
@@ -413,7 +385,7 @@ fn ask_with(
         let mut command = claude.command(&args);
         command
             .envs(&asker.env)
-            .envs(ENV)
+            .envs(ENV.iter().copied())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -670,6 +642,19 @@ mod tests {
         assert!(said
             .contains("--tools\u{1f}\u{1f}--disallowedTools\u{1f}mcp__*\u{1f}--safe-mode\u{1f}"));
         assert!(said.ends_with("\u{1f}company"));
+    }
+
+    #[test]
+    fn is_not_updated_while_it_answers() {
+        let question = Question {
+            instructions: "x",
+            schema: "{}",
+            text: "updates".into(),
+        };
+        let run = SearchRuns::default().begin(1);
+        let env = HashMap::from([("DISABLE_AUTOUPDATER".to_owned(), "0".to_owned())]);
+        let reply = ask(&run, &here(), question, &Asker::of(None, &[], env)).unwrap();
+        assert_eq!(reply.said, b"1");
     }
 
     #[test]

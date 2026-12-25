@@ -9,7 +9,7 @@ use parking_lot::Mutex;
 use serde::Serialize;
 
 use super::digest::{each_message, fold, from_match, is_notice};
-use super::{clean, records_of};
+use super::{clean, records_in, Place};
 
 const QUOTE_CHARS_BEFORE: usize = 40;
 /// Of one conversation; there is a count for the others.
@@ -81,8 +81,9 @@ impl LatestSearch {
 }
 
 /// What was said with `text` in it, for each of the sessions `ids` that has it.
+/// Each can have its record in another one of the `places`.
 pub fn find_quotes(
-    config: &Path,
+    places: &[Place],
     ids: &HashSet<String>,
     text: &str,
     goes_on: impl Fn() -> bool + Sync,
@@ -91,7 +92,7 @@ pub fn find_quotes(
     if wanted.is_empty() {
         return HashMap::new();
     }
-    in_sessions(config, ids, &goes_on, |path| {
+    in_sessions(places, ids, &goes_on, |path| {
         let quotes = quotes(path, &wanted, MAX_QUOTES, &goes_on);
         (quotes.count > 0).then_some(quotes)
     })
@@ -99,7 +100,7 @@ pub fn find_quotes(
 
 /// What `read` finds in the records of the sessions `ids`, several at a time.
 pub(super) fn in_sessions<T: Send>(
-    config: &Path,
+    places: &[Place],
     ids: &HashSet<String>,
     goes_on: impl Fn() -> bool + Sync,
     read: impl Fn(&Path) -> Option<T> + Sync,
@@ -116,7 +117,7 @@ pub(super) fn in_sessions<T: Send>(
                     return;
                 }
                 // After a copy to another folder the newest is the one in use.
-                let records = records_of(config, id).unwrap_or_default();
+                let records = records_in(places, id);
                 let Some(record) = records.first() else {
                     continue;
                 };
@@ -197,10 +198,28 @@ mod tests {
             std::fs::write(path, user(json!(text))).unwrap();
         }
         let among = HashSet::from([id('1'), id('3'), id('4'), "../../x".into()]);
-        let found = find_quotes(config.path(), &among, " Refund ", || true);
+        let places = [config.path().to_path_buf().into()];
+        let found = find_quotes(&places, &among, " Refund ", || true);
         assert_eq!(found.len(), 1);
         assert_eq!(found[&id('1')].quotes[0].text, "refund button");
-        assert!(find_quotes(config.path(), &among, " ", || true).is_empty());
+        assert!(find_quotes(&places, &among, " ", || true).is_empty());
+    }
+
+    #[test]
+    fn a_session_can_have_its_record_in_any_of_the_places() {
+        let ids = ["1", "2"].map(|last| format!("00000000-0000-4000-8000-00000000000{last}"));
+        let configs = ids.clone().map(|id| {
+            let config = tempfile::tempdir().unwrap();
+            let folder = config.path().join("projects/-shop");
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::write(folder.join(format!("{id}.jsonl")), user(json!("refund"))).unwrap();
+            config
+        });
+        let places = configs
+            .each_ref()
+            .map(|config| Place::from(config.path().to_path_buf()));
+        let among = HashSet::from(ids);
+        assert_eq!(find_quotes(&places, &among, "refund", || true).len(), 2);
     }
 
     #[test]

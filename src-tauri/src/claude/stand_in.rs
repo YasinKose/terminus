@@ -40,6 +40,10 @@ fn main() {
             eprintln!("Error: no shell");
             std::process::exit(1);
         }
+        if asked == "updates" {
+            print!("{}", std::env::var("DISABLE_AUTOUPDATER").unwrap_or_default());
+            return;
+        }
         print!("{}\u{1f}{asked}", args.join("\u{1f}"));
         return;
     }

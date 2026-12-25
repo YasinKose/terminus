@@ -71,6 +71,7 @@ fn is_click(data: &str) -> bool {
 
 /// Shells whose command line looks as `edits_a_line` expects and that all
 /// understand the same quoting.
+#[cfg(unix)]
 pub(super) fn is_known_shell(process_name: &str) -> bool {
     matches!(
         process_name.trim_start_matches('-'),

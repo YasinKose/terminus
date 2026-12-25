@@ -14,6 +14,13 @@ describe("Tauri error normalization", () => {
     expect(errorMessage(error)).not.toContain("must-not-render");
   });
 
+  it("says in the user's language that Linux does not answer", () => {
+    const error = { code: "WSL_NO_ANSWER", message: "raw", recoverable: true };
+    expect(errorMessage(error)).toBe(
+      "The Linux in Windows (WSL) does not answer. Try again in a moment.",
+    );
+  });
+
   it("uses Error messages and a bounded generic fallback", () => {
     expect(errorMessage(new Error("backend failed"))).toBe("backend failed");
     expect(errorMessage({ unexpected: true })).toBe(

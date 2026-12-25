@@ -33,6 +33,7 @@ import {
   resetClaudeResumeForTests,
   setClaudeApi,
   resumeClaude,
+  SLOW_LOOK_MS,
   START_TIMEOUT_MS,
   trackClaude,
   useClaudeResume,
@@ -140,6 +141,7 @@ describe("after a restart", () => {
     ["missing", /no longer has/, false],
     ["wrongShell", /Command Prompt, PowerShell and WSL only/, false],
     ["noClaude", /was not found/, true],
+    ["noAnswer", /Linux.*does not answer/, true],
   ])("explains %s", async (result, text, canRetry) => {
     resume.mockResolvedValue(result);
     show({ claude: A });
@@ -677,10 +679,44 @@ describe("while Claude runs", () => {
       terminal().setForegroundProcessTitle("t1", "Claude Code");
     });
     sessionOf.mockResolvedValue(now(B));
-    await settle(TRACK_INTERVAL_MS);
+    await settle(SLOW_LOOK_MS + TRACK_INTERVAL_MS);
     answer(now(A));
     await settle();
     expect(memory()?.claude).toBe(B);
+  });
+
+  it("waits for an answer before it asks again", async () => {
+    let answer: (claude: ClaudeNow) => void = () => undefined;
+    sessionOf.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    show({});
+    act(() => {
+      terminal().markRunning("t1");
+      terminal().setForegroundProcessTitle("t1", "Claude Code");
+    });
+    await settle(TRACK_INTERVAL_MS * 2);
+    expect(sessionOf).toHaveBeenCalledOnce();
+    answer(now(B));
+    await settle();
+    expect(memory()?.claude).toBe(B);
+    await settle(TRACK_INTERVAL_MS);
+    expect(sessionOf).toHaveBeenCalledTimes(2);
+  });
+
+  it("asks anew for another Claude, and ignores the answer about the last", async () => {
+    let answer: (claude: ClaudeNow) => void = () => undefined;
+    sessionOf.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    sessionOf.mockReturnValueOnce(new Promise(() => undefined));
+    show({});
+    act(() => {
+      terminal().markRunning("t1");
+      terminal().setForegroundProcessTitle("t1", "Claude Code");
+      terminal().setForegroundProcessTitle("t1", null);
+      terminal().setForegroundProcessTitle("t1", "Claude Code");
+    });
+    expect(sessionOf).toHaveBeenCalledTimes(2);
+    answer(now(A));
+    await settle();
+    expect(memory()?.claude).toBeUndefined();
   });
 
   it("ignores an answer that comes after it ended", async () => {

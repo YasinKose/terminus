@@ -33,6 +33,9 @@ pub enum AppError {
     TmuxOpFailed(String),
     #[error("{0}")]
     UpdateFailed(String),
+    /// Nothing is known then: also not that something is missing there.
+    #[error("the Linux in Windows does not answer")]
+    WslNoAnswer,
 }
 
 impl AppError {
@@ -140,6 +143,12 @@ impl AppError {
                 details: None,
                 recoverable: true,
             },
+            AppError::WslNoAnswer => ErrorPayload {
+                code: "WSL_NO_ANSWER",
+                message: self.to_string(),
+                details: None,
+                recoverable: true,
+            },
         }
     }
 
@@ -208,6 +217,12 @@ impl AppError {
             AppError::UpdateFailed(message) => ErrorPayload {
                 code: "UPDATE_FAILED",
                 message: message.clone(),
+                details: None,
+                recoverable: true,
+            },
+            AppError::WslNoAnswer => ErrorPayload {
+                code: "WSL_NO_ANSWER",
+                message: self.to_string(),
                 details: None,
                 recoverable: true,
             },

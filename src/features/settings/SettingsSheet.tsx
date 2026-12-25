@@ -90,6 +90,15 @@ export function SettingsSheet() {
       <SheetContent
         side="right"
         className="flex w-full flex-col sm:max-w-[46rem]"
+        onEscapeKeyDown={(event) => {
+          // It only gives up the new keys of a shortcut, also while held down.
+          if (
+            event.repeat ||
+            useSettingsStore.getState().shortcutRecording
+          ) {
+            event.preventDefault();
+          }
+        }}
       >
         <SheetHeader className="shrink-0 border-b border-border/90 px-5 py-4">
           <SheetTitle className="text-base tracking-[-0.015em]">

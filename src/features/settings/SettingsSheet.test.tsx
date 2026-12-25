@@ -86,6 +86,28 @@ describe("SettingsSheet confirmations", () => {
     expect(workspaceConfirmation).toBeChecked();
   });
 
+  it("stays open when Escape gives up a new shortcut", async () => {
+    render(<SettingsSheet />);
+    const hide = () =>
+      screen.getByRole("button", { name: "Change shortcut for Hide terminal" });
+    fireEvent.click(hide());
+    expect(hide()).toHaveTextContent("Press keys…");
+
+    fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
+    await waitFor(() => expect(hide()).not.toHaveTextContent("Press keys…"));
+    // The key is still held down.
+    fireEvent.keyDown(document.body, {
+      key: "Escape",
+      code: "Escape",
+      repeat: true,
+    });
+    expect(useSettingsStore.getState().settingsOpen).toBe(true);
+
+    fireEvent.keyUp(document.body, { key: "Escape", code: "Escape" });
+    fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
+    expect(useSettingsStore.getState().settingsOpen).toBe(false);
+  });
+
   it("offers English and Turkish in appearance settings", async () => {
     const api: SettingsApi = {
       saveProfile: vi.fn(async (profile) => profile),

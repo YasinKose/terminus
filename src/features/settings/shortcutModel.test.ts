@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
+import en from "@/i18n/locales/en.json";
 import {
   chordFromKeyboardEvent,
+  chordKeys,
   DEFAULT_SHORTCUTS,
   defaultShortcutsForPlatform,
   findConflicts,
+  formatChord,
   formatChordMac,
   isSwitchChord,
   isUnmodifiedTerminalKeystroke,
@@ -11,6 +14,8 @@ import {
   normalizeKey,
   parseShortcutMap,
   resetShortcuts,
+  SHORTCUT_COMMANDS,
+  SHORTCUT_GROUPS,
   upgradeLegacyMacShortcuts,
   type ShortcutChord,
   type ShortcutMap,
@@ -21,6 +26,8 @@ describe("shortcutModel", () => {
     expect(normalizeKey("K")).toBe("k");
     expect(normalizeKey("ArrowUp")).toBe("arrowup");
     expect(normalizeKey(" ")).toBe("space");
+    // The recorder gives "I" for the dotless one of a Turkish keyboard.
+    expect(normalizeKey("ı")).toBe(normalizeKey("I"));
   });
 
   it("builds chord from keyboard event", () => {
@@ -54,6 +61,47 @@ describe("shortcutModel", () => {
         shift: true,
       }),
     ).toBe("⇧⌘D");
+  });
+
+  it("names the keys as they are printed on the keyboard", () => {
+    const { askForTerminal, focusPaneLeft } = DEFAULT_SHORTCUTS;
+    expect(chordKeys(askForTerminal, "macos")).toEqual([
+      "Control",
+      "Option",
+      "Command",
+      "Enter",
+    ]);
+    expect(chordKeys(focusPaneLeft, "macos")).toEqual(["Option", "Command", "←"]);
+    const windows = defaultShortcutsForPlatform("windows");
+    expect(chordKeys(windows.commandPalette, "windows")).toEqual([
+      "Ctrl",
+      "Shift",
+      "P",
+    ]);
+    expect(chordKeys(windows.nextWorkspace, "windows")).toEqual([
+      "Ctrl",
+      "Page Down",
+    ]);
+    expect(chordKeys({ ...askForTerminal, key: "" }, "macos")).toEqual([]);
+  });
+
+  it("writes arrows as arrows in the short form, too", () => {
+    expect(formatChord(DEFAULT_SHORTCUTS.focusPaneUp, "macos")).toBe("⌥⌘↑");
+    expect(
+      formatChord(defaultShortcutsForPlatform("linux").focusPaneUp, "linux"),
+    ).toBe("Alt+↑");
+  });
+
+  it("has every command in one group, with a text about what it does", () => {
+    const grouped = SHORTCUT_GROUPS.flatMap(({ commands }) => commands);
+    const all = SHORTCUT_COMMANDS.map(({ id }) => id);
+    expect([...grouped].sort()).toEqual([...all].sort());
+    const { groups, does } = en.settings.shortcuts;
+    expect(Object.keys(groups).sort()).toEqual(
+      SHORTCUT_GROUPS.map(({ id }) => id).sort(),
+    );
+    expect(Object.keys(does)).toEqual(expect.arrayContaining(all));
+    expect(Object.values(does).filter((text) => !text.trim())).toEqual([]);
   });
 
   it("detects exact conflicts", () => {

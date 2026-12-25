@@ -191,8 +191,8 @@
     },
     "shortcuts": {
       "title": "Klavye kısayolları",
-      "description": "Bir tuş birleşimine tıklayın, ardından yeni birleşime basın.",
-      "resetDefaults": "Varsayılanları sıfırla",
+      "description": "Değiştirmek için tuşlara tıklayın, ardından yeni birleşime basın.",
+      "resetDefaults": "Varsayılanlara dön",
       "changeCommand": "{{command}} kısayolunu değiştir",
       "pressKeys": "Tuşlara basın…",
       "keys": {
@@ -203,10 +203,49 @@
       "messages": {
         "empty": "Kısayollar boş olamaz",
         "unmodified": "Değiştiricisiz terminal tuşları atanamaz",
-        "conflict": "Kısayol başka bir komutla çakışıyor",
+        "conflict": "Bu tuşları “{{command}}” kullanıyor.",
         "switchKeys": "Ctrl, Alt (Option) veya Command ile birlikte bir tuş seçin. Shift, listede geri gitmek için ayrıldı."
       },
-      "unassigned": "Kısayol yok"
+      "unassigned": "Kısayol yok",
+      "groups": {
+        "terminals": "Terminal açma ve kapatma",
+        "navigation": "Terminaller arasında geçiş",
+        "agents": "Ajanlar ve Claude",
+        "search": "Arama ve çıktıda gezinme",
+        "workspaces": "Çalışma alanları",
+        "app": "Görünüm ve uygulama"
+      },
+      "does": {
+        "newTerminal": "Bulunduğunuz terminalin sağına, aynı klasörde yeni bir terminal açar.",
+        "splitHorizontal": "“Yeni terminal” ile aynı işi yapar: sağa bir terminal daha açar.",
+        "splitVertical": "Bulunduğunuz terminalin altına, aynı klasörde yeni bir terminal açar.",
+        "hidePane": "Terminali ekrandan kaldırır, içinde çalışanlar devam eder. Soldaki listeden geri getirirsiniz.",
+        "closePane": "Terminali kapatır, içinde çalışanlar sonlanır; tmux’takiler devam eder. Onay açıksa önce sorar.",
+        "switchTerminal": "Kısa basış, son kullandığınız terminale götürür. İlk tuşu basılı tutunca tüm terminaller listelenir; ikinciye her basışta ilerlersiniz, bırakınca seçilene geçilir. Shift geriye gider.",
+        "previousTerminal": "Listeden, bir bildirimden veya aramadan geçtiyseniz, geldiğiniz terminale döner. Yeniden basınca ondan öncekine gider.",
+        "focusPaneLeft": "Ekranda solda duran terminale geçer.",
+        "focusPaneRight": "Ekranda sağda duran terminale geçer.",
+        "focusPaneUp": "Ekranda üstte duran terminale geçer.",
+        "focusPaneDown": "Ekranda altta duran terminale geçer.",
+        "toggleFocus": "Bulunduğunuz terminali tüm alana büyütür. Yeniden basınca eski düzene döner.",
+        "toggleWaiting": "Solda, tüm projelerdeki ajanları ve ne yaptıklarını listeler. Yeniden basınca projeye döner.",
+        "nextWaiting": "Sizi bekleyen terminale götürür, önce soru soranlara. Yeniden basınca sıradakine geçer.",
+        "answerQuestions": "Claude oturumlarının size sorduklarını tek pencerede sırayla gösterir. Soruları orada yanıtlarsınız, izinleri terminalinde verirsiniz.",
+        "answerQuestions_windows": "Claude oturumlarının size sorduklarını tek pencerede sırayla gösterir. Yanıtı terminalinde verirsiniz.",
+        "askForTerminal": "Bir alan açar. Terminali tarif edersiniz, Claude bulur. Bir işin durumunu da sorabilir, bir ajana söz iletebilirsiniz.",
+        "askForTerminal_windows": "Bir alan açar. Terminali tarif edersiniz, Claude bulur. Bir işin durumunu da sorabilirsiniz.",
+        "findInTerminal": "Yalnızca bulunduğunuz terminalin çıktısında arar.",
+        "findInTerminals": "Açık terminallerin hepsinin çıktısında ve Claude konuşmalarında arar.",
+        "prevCommand": "Çıktıyı, yazdığınız bir önceki komuta veya soruya kaydırır. Hiçbir şey çalıştırmaz.",
+        "nextCommand": "Çıktıyı, yazdığınız bir sonraki komuta veya soruya, en sonda ise en alta kaydırır.",
+        "newWorkspace": "Açık projeye yeni bir çalışma alanı ekler ve ona geçer.",
+        "nextWorkspace": "Açık projenin bir sonraki çalışma alanına geçer. Sondan sonra başa döner.",
+        "prevWorkspace": "Açık projenin bir önceki çalışma alanına geçer. Baştan sonra sona döner.",
+        "commandPalette": "Aranabilir komut listesini açar. Projelere ve açık projenin çalışma alanlarına da buradan gidersiniz.",
+        "openSettings": "Bu pencereyi açar.",
+        "toggleSidebar": "Soldaki listeyi gizler veya gösterir. Proje simgeleri yerinde kalır.",
+        "toggleZen": "Soldaki listeyi proje simgeleriyle birlikte gizler. Yeniden basınca geri gelir."
+      }
     },
     "profiles": {
       "title": "Terminal profilleri",

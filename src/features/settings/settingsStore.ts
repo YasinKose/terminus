@@ -228,11 +228,14 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
       };
     }
     const next: ShortcutMap = { ...get().shortcuts, [id]: chord };
-    const conflicts = findConflicts(next);
-    if (conflicts.length > 0) {
+    const conflict = findConflicts(next).find(({ a, b }) => a === id || b === id);
+    if (conflict) {
+      const other = conflict.a === id ? conflict.b : conflict.a;
       return {
         ok: false,
-        reason: i18n.t("settings.shortcuts.messages.conflict"),
+        reason: i18n.t("settings.shortcuts.messages.conflict", {
+          command: i18n.t(`commands.${other}`),
+        }),
       };
     }
     await api.saveSetting(SHORTCUTS_KEY, { ...next, version: SHORTCUTS_VERSION });

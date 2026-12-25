@@ -81,6 +81,61 @@ export const SHORTCUT_COMMANDS: {
   { id: "focusPaneDown", label: "Focus pane below" },
 ];
 
+/** How the settings show them: what belongs together, the most used first. */
+export const SHORTCUT_GROUPS = [
+  {
+    id: "terminals",
+    commands: [
+      "newTerminal",
+      "splitHorizontal",
+      "splitVertical",
+      "hidePane",
+      "closePane",
+    ],
+  },
+  {
+    id: "navigation",
+    commands: [
+      "switchTerminal",
+      "previousTerminal",
+      "focusPaneLeft",
+      "focusPaneRight",
+      "focusPaneUp",
+      "focusPaneDown",
+      "toggleFocus",
+    ],
+  },
+  {
+    id: "agents",
+    commands: [
+      "toggleWaiting",
+      "nextWaiting",
+      "answerQuestions",
+      "askForTerminal",
+    ],
+  },
+  {
+    id: "search",
+    commands: [
+      "findInTerminal",
+      "findInTerminals",
+      "prevCommand",
+      "nextCommand",
+    ],
+  },
+  {
+    id: "workspaces",
+    commands: ["newWorkspace", "nextWorkspace", "prevWorkspace"],
+  },
+  {
+    id: "app",
+    commands: ["commandPalette", "openSettings", "toggleSidebar", "toggleZen"],
+  },
+] as const satisfies readonly {
+  id: string;
+  commands: readonly ShortcutCommandId[];
+}[];
+
 export const DEFAULT_SHORTCUTS: ShortcutMap = {
   commandPalette: { key: "k", meta: true, ctrl: false, alt: false, shift: false },
   newWorkspace: { key: "t", meta: true, ctrl: false, alt: false, shift: true },
@@ -255,7 +310,8 @@ export function defaultShortcutsForPlatform(
 
 export function normalizeKey(key: string): string {
   if (key === " ") return "space";
-  if (key.length === 1) return key.toLowerCase();
+  // First to upper case: a Turkish keyboard has "ı", whose capital is "I".
+  if (key.length === 1) return key.toUpperCase().toLowerCase();
   const map: Record<string, string> = {
     ArrowUp: "arrowup",
     ArrowDown: "arrowdown",
@@ -296,20 +352,46 @@ export function chordsEqual(a: ShortcutChord, b: ShortcutChord): boolean {
   );
 }
 
+const ARROWS: Record<string, string> = {
+  arrowleft: "←",
+  arrowright: "→",
+  arrowup: "↑",
+  arrowdown: "↓",
+};
+
+function keyLabel(key: string): string {
+  if (key.length === 1) return key.toUpperCase();
+  if (key === "space") return i18n.t("settings.shortcuts.keys.space");
+  if (key === "pageup") return i18n.t("settings.shortcuts.keys.pageUp");
+  if (key === "pagedown") return i18n.t("settings.shortcuts.keys.pageDown");
+  return ARROWS[key] ?? key.charAt(0).toUpperCase() + key.slice(1);
+}
+
 export function formatChordMac(chord: ShortcutChord): string {
   const parts: string[] = [];
   if (chord.ctrl) parts.push("⌃");
   if (chord.alt) parts.push("⌥");
   if (chord.shift) parts.push("⇧");
   if (chord.meta) parts.push("⌘");
-  const keyLabel =
-    chord.key.length === 1
-      ? chord.key.toUpperCase()
-      : chord.key === "space"
-        ? i18n.t("settings.shortcuts.keys.space")
-        : chord.key.charAt(0).toUpperCase() + chord.key.slice(1);
-  parts.push(keyLabel);
+  parts.push(keyLabel(chord.key));
   return parts.join("");
+}
+
+/** Each key by its name, for who does not know the signs of macOS. */
+export function chordKeys(
+  chord: ShortcutChord,
+  platform: DesktopPlatform,
+): string[] {
+  if (!chord.key) return [];
+  const isMac = platform === "macos";
+  const parts: string[] = [];
+  if (chord.ctrl) parts.push(isMac ? "Control" : "Ctrl");
+  if (chord.alt) parts.push(isMac ? "Option" : "Alt");
+  if (chord.shift) parts.push("Shift");
+  if (chord.meta) {
+    parts.push(isMac ? "Command" : platform === "windows" ? "Win" : "Super");
+  }
+  return [...parts, keyLabel(chord.key)];
 }
 
 export function formatChord(
@@ -318,23 +400,7 @@ export function formatChord(
 ): string {
   if (!chord.key) return i18n.t("settings.shortcuts.unassigned");
   if (platform === "macos") return formatChordMac(chord);
-  const parts: string[] = [];
-  if (chord.ctrl) parts.push("Ctrl");
-  if (chord.alt) parts.push("Alt");
-  if (chord.shift) parts.push("Shift");
-  if (chord.meta) parts.push(platform === "windows" ? "Win" : "Super");
-  const keyLabel =
-    chord.key.length === 1
-      ? chord.key.toUpperCase()
-      : chord.key === "space"
-        ? i18n.t("settings.shortcuts.keys.space")
-        : chord.key === "pageup"
-          ? i18n.t("settings.shortcuts.keys.pageUp")
-          : chord.key === "pagedown"
-            ? i18n.t("settings.shortcuts.keys.pageDown")
-            : chord.key.charAt(0).toUpperCase() + chord.key.slice(1);
-  parts.push(keyLabel);
-  return parts.join("+");
+  return chordKeys(chord, platform).join("+");
 }
 
 export function isUnmodifiedTerminalKeystroke(chord: ShortcutChord): boolean {

@@ -3,23 +3,30 @@ import {
   useHotkeyRecorder,
   type Hotkey,
 } from "@tanstack/react-hotkeys";
-import { useCallback, useEffect, useState } from "react";
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useId,
+  useState,
+} from "react";
 import { Button } from "@/components/ui/button";
 import {
-  formatChord,
+  chordKeys,
   isUnmodifiedTerminalKeystroke,
   normalizeKey,
-  SHORTCUT_COMMANDS,
+  SHORTCUT_GROUPS,
   type ShortcutCommandId,
 } from "./shortcutModel";
 import { useSettingsStore } from "./settingsStore";
-import {
-  detectDesktopPlatform,
-} from "@/platform/detection";
+import { detectDesktopPlatform } from "@/platform/detection";
+import { cn } from "@/lib/utils/cn";
 import { useTranslation } from "react-i18next";
 
 export function ShortcutSettings() {
   const { t } = useTranslation();
+  const ids = useId();
+  const platform = detectDesktopPlatform();
   const shortcuts = useSettingsStore((s) => s.shortcuts);
   const setShortcut = useSettingsStore((s) => s.setShortcut);
   const resetAllShortcuts = useSettingsStore((s) => s.resetAllShortcuts);
@@ -45,7 +52,6 @@ export function ShortcutSettings() {
         return;
       }
 
-      const platform = detectDesktopPlatform();
       const parsed = parseHotkey(
         hotkey,
         platform === "macos"
@@ -103,42 +109,78 @@ export function ShortcutSettings() {
         </Button>
       </div>
 
-      <ul className="min-h-0 flex-1 space-y-1.5 overflow-auto pr-1">
-        {SHORTCUT_COMMANDS.map((cmd) => (
-          <li
-            key={cmd.id}
-            className="flex min-h-12 items-center justify-between gap-4 rounded-xl border border-border bg-surface-sunken/45 px-3 py-2"
-          >
-            <span className="min-w-0 truncate text-xs font-medium">
-              {t(`commands.${cmd.id}`)}
-            </span>
-            <button
-              type="button"
-              aria-label={t("settings.shortcuts.changeCommand", {
-                command: t(`commands.${cmd.id}`),
-              })}
-              className={`min-w-24 rounded-lg border px-2.5 py-1.5 font-mono text-[11px] tabular-nums outline-none transition-[background-color,border-color,color,box-shadow] duration-150 focus-visible:ring-2 focus-visible:ring-ring/35 ${
-                recording === cmd.id
-                  ? "border-ring bg-primary/10 text-primary shadow-[0_0_0_1px_color-mix(in_oklab,var(--ring)_15%,transparent)]"
-                  : "border-input bg-surface-raised text-foreground hover:border-muted-foreground/50 hover:bg-accent"
-              }`}
-              onClick={() => {
-                if (recorder.isRecording) {
-                  recorder.cancelRecording();
-                }
-                setRecording(cmd.id);
-                setShortcutRecording(true);
-                setMessage(null);
-                recorder.startRecording();
-              }}
+      <div className="min-h-0 flex-1 space-y-5 overflow-auto pr-1 pb-1">
+        {SHORTCUT_GROUPS.map((group) => (
+          <section key={group.id} aria-labelledby={`${ids}-${group.id}`}>
+            <h3
+              id={`${ids}-${group.id}`}
+              className="mb-1.5 px-1 text-xs font-semibold text-foreground"
             >
-              {recording === cmd.id
-                ? t("settings.shortcuts.pressKeys")
-                : formatChord(shortcuts[cmd.id], detectDesktopPlatform())}
-            </button>
-          </li>
+              {t(`settings.shortcuts.groups.${group.id}`)}
+            </h3>
+            <ul className="divide-y divide-border/70 overflow-hidden rounded-xl border border-border bg-surface-sunken/45">
+              {group.commands.map((id) => {
+                const isRecording = recording === id;
+                return (
+                  <li
+                    key={id}
+                    className="flex items-center justify-between gap-4 py-2.5 pr-2 pl-3.5"
+                  >
+                    <div className="min-w-0">
+                      <span className="block text-xs font-medium text-foreground">
+                        {t(`commands.${id}`)}
+                      </span>
+                      <span
+                        id={`${ids}-${id}`}
+                        className="mt-0.5 block text-[11px] leading-4 text-pretty text-muted-foreground"
+                      >
+                        {t(`settings.shortcuts.does.${id}`, {
+                          context: platform,
+                        })}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      aria-label={t("settings.shortcuts.changeCommand", {
+                        command: t(`commands.${id}`),
+                      })}
+                      aria-describedby={`${ids}-${id}-keys ${ids}-${id}`}
+                      className={cn(
+                        "min-h-8 shrink-0 rounded-lg border px-1.5 text-[11px] outline-none transition-[background-color,border-color,color] duration-150 focus-visible:ring-2 focus-visible:ring-ring/35",
+                        isRecording
+                          ? "border-ring bg-primary/10 text-primary"
+                          : "border-transparent hover:border-input hover:bg-accent",
+                      )}
+                      onClick={() => {
+                        if (recorder.isRecording) {
+                          recorder.cancelRecording();
+                        }
+                        setRecording(id);
+                        setShortcutRecording(true);
+                        setMessage(null);
+                        recorder.startRecording();
+                      }}
+                    >
+                      <span
+                        id={`${ids}-${id}-keys`}
+                        className="flex items-center gap-1"
+                      >
+                        {isRecording ? (
+                          <span className="px-1">
+                            {t("settings.shortcuts.pressKeys")}
+                          </span>
+                        ) : (
+                          <Keys keys={chordKeys(shortcuts[id], platform)} />
+                        )}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
         ))}
-      </ul>
+      </div>
 
       {message && (
         <p
@@ -150,4 +192,22 @@ export function ShortcutSettings() {
       )}
     </div>
   );
+}
+
+function Keys({ keys }: { keys: string[] }) {
+  const { t } = useTranslation();
+  if (keys.length === 0) {
+    return (
+      <span className="px-1 text-muted-foreground">
+        {t("settings.shortcuts.unassigned")}
+      </span>
+    );
+  }
+  return keys.map((key) => (
+    <Fragment key={key}>
+      <kbd className="min-w-6 rounded-md border border-border bg-surface-raised px-1.5 py-0.5 text-center font-sans text-[11px] text-foreground">
+        {key}
+      </kbd>{" "}
+    </Fragment>
+  ));
 }

@@ -191,8 +191,8 @@
     },
     "shortcuts": {
       "title": "Keyboard shortcuts",
-      "description": "Click a key chord, then press a new combination.",
-      "resetDefaults": "Reset defaults",
+      "description": "To change one, click its keys, then press the new combination.",
+      "resetDefaults": "Reset to defaults",
       "changeCommand": "Change shortcut for {{command}}",
       "pressKeys": "Press keys…",
       "keys": {
@@ -203,10 +203,49 @@
       "messages": {
         "empty": "Shortcuts cannot be empty",
         "unmodified": "Cannot bind unmodified terminal keystrokes",
-        "conflict": "Shortcut conflicts with another command",
+        "conflict": "These keys are already used by “{{command}}”.",
         "switchKeys": "Choose a key together with Ctrl, Alt (Option) or Command. Shift is kept for going backwards."
       },
-      "unassigned": "No shortcut"
+      "unassigned": "No shortcut",
+      "groups": {
+        "terminals": "Open and close terminals",
+        "navigation": "Move between terminals",
+        "agents": "Agents and Claude",
+        "search": "Search and move through output",
+        "workspaces": "Workspaces",
+        "app": "View and app"
+      },
+      "does": {
+        "newTerminal": "Opens a new terminal to the right of the one you are in, in the same folder.",
+        "splitHorizontal": "Does the same as “New terminal”: opens another one to the right.",
+        "splitVertical": "Opens a new terminal below the one you are in, in the same folder.",
+        "hidePane": "Takes the terminal off the screen; what runs in it goes on. The list on the left brings it back.",
+        "closePane": "Closes the terminal and ends what runs in it; what runs in tmux goes on. Asks first if confirmation is on.",
+        "switchTerminal": "A short press goes to the terminal you used last. Hold the first key for a list of all terminals, press the second one to move on, and let go on the one you want. Shift goes backwards.",
+        "previousTerminal": "After the list, a notification or a search took you elsewhere, goes back to the terminal you came from. Press again for the one before that.",
+        "focusPaneLeft": "Goes to the terminal on the left of the screen.",
+        "focusPaneRight": "Goes to the terminal on the right of the screen.",
+        "focusPaneUp": "Goes to the terminal above.",
+        "focusPaneDown": "Goes to the terminal below.",
+        "toggleFocus": "Makes the terminal you are in fill the whole area. Press again for the layout as it was.",
+        "toggleWaiting": "Lists the agents of all projects on the left, with what they do. Press again to go back to the project.",
+        "nextWaiting": "Goes to a terminal that waits for you, those with a question first. Press again for the next one.",
+        "answerQuestions": "Shows what Claude sessions ask you, one after the other, in one window. You answer questions there and give permissions in the terminal.",
+        "answerQuestions_windows": "Shows what Claude sessions ask you, one after the other, in one window. You answer in the terminal.",
+        "askForTerminal": "Opens a field. Describe a terminal and Claude finds it. You can also ask how some work is going, or tell an agent something.",
+        "askForTerminal_windows": "Opens a field. Describe a terminal and Claude finds it. You can also ask how some work is going.",
+        "findInTerminal": "Searches only the output of the terminal you are in.",
+        "findInTerminals": "Searches the output of all open terminals and the Claude conversations.",
+        "prevCommand": "Scrolls the output to the command or question you typed before. Runs nothing.",
+        "nextCommand": "Scrolls the output to the next command or question you typed; after the last one, to the bottom.",
+        "newWorkspace": "Adds a workspace to the open project and goes to it.",
+        "nextWorkspace": "Goes to the next workspace of the open project; after the last one, to the first.",
+        "prevWorkspace": "Goes to the previous workspace of the open project; before the first one, to the last.",
+        "commandPalette": "Opens a list of commands to search. It also takes you to projects and to the workspaces of the open one.",
+        "openSettings": "Opens this window.",
+        "toggleSidebar": "Hides or shows the list on the left. The project icons stay.",
+        "toggleZen": "Hides the list on the left together with the project icons. Press again to bring them back."
+      }
     },
     "profiles": {
       "title": "Terminal profiles",

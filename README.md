@@ -142,7 +142,8 @@ Linux `.deb` installations are told about new versions but are updated by hand.
 - **Automatic agent CLI titles** — recognize foreground Codex, Claude Code,
   and OpenCode sessions while preserving OSC titles and user-locked names.
 - **Trusted shell profiles** — configure validated executables, ordered
-  arguments, environment overrides, and working directories.
+  arguments, environment overrides, and working directories. The arrow beside
+  **New terminal** opens one with another profile than the default.
 - **Lightweight Git workbench** — inspect status and diffs; stage, unstage,
   commit, switch or create local branches, and manage basic stashes. It follows
   the terminal you work in, also into the worktree of its Claude session.

@@ -275,6 +275,8 @@
     "toggleTmuxPanel": "Toggle tmux panel",
     "newWorkspace": "New workspace",
     "newTerminal": "New terminal",
+    "newTerminalWith": "New terminal: {{name}}",
+    "newTerminalOther": "New terminal with another profile",
     "splitHorizontal": "Split horizontal",
     "splitVertical": "Split vertical",
     "findInTerminal": "Find in terminal",

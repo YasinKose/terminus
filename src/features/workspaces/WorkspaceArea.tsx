@@ -10,6 +10,7 @@ import { previewLayout } from "@/features/terminal-finder/preview";
 import { useIsStopped } from "@/features/terminal/stopped";
 import { useTerminalStore } from "@/features/terminal/terminalStore";
 import { useUiStore } from "@/features/ui/uiStore";
+import { ProfileChoiceMenu } from "@/features/profiles/ProfileChoiceMenu";
 import { dropSession } from "@/features/sessions/sessionActions";
 import {
   activatePane,
@@ -28,11 +29,14 @@ import { EyeSlashIcon } from "@/components/icons";
 import { useTranslation } from "react-i18next";
 
 /** The first terminal of an empty workspace, in the project folder. */
-function startFirstTerminal(workspaceId: string): Promise<void> {
+function startFirstTerminal(
+  workspaceId: string,
+  profileId: string | null = null,
+): Promise<void> {
   return changeLayout(async () => {
     const workspace = openWorkspace(workspaceId);
     if (!workspace || workspace.rootJson) return;
-    const leaf = createTerminalLeaf(crypto.randomUUID());
+    const leaf = createTerminalLeaf(crypto.randomUUID(), { profileId });
     await useWorkspaceStore
       .getState()
       .saveWorkspace(toRecord(workspace, leaf, leaf.id));
@@ -164,14 +168,22 @@ export function WorkspaceArea({
                 <p className="mt-1 max-w-xs text-xs leading-5 text-muted-foreground">
                   {t("workspaces.area.startDescription")}
                 </p>
-                <Button
-                  type="button"
-                  size="sm"
-                  className="mt-4"
-                  onClick={() => report(startFirstTerminal(ws.id))}
-                >
-                  {t("commands.newTerminal")}
-                </Button>
+                <div className="mt-4 flex items-center gap-px">
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="not-last:rounded-r-none"
+                    onClick={() => report(startFirstTerminal(ws.id))}
+                  >
+                    {t("commands.newTerminal")}
+                  </Button>
+                  <ProfileChoiceMenu
+                    className="w-7 rounded-l-none bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground"
+                    onChoose={(profileId) =>
+                      report(startFirstTerminal(ws.id, profileId))
+                    }
+                  />
+                </div>
               </div>
             ) : collectVisibleIds(layout.root).length === 0 ? (
               <div className="flex h-full flex-col items-center justify-center p-6 text-center">

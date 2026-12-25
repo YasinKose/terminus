@@ -6,6 +6,7 @@ import { shownTerminal } from "@/features/notifications/goToTerminal";
 import type { Edge } from "@/features/panes/model";
 import { parseRoot } from "@/features/panes/parseRoot";
 import { collectVisibleIds, findNeighborPane } from "@/features/panes/tree";
+import { useNewTerminalChoices } from "@/features/profiles/ProfileChoiceMenu";
 import { useProjectStore } from "@/features/projects/projectStore";
 import { useSettingsStore } from "@/features/settings/settingsStore";
 import {
@@ -53,6 +54,8 @@ export function useCommandActions(options: {
   const saveWorkspace = useWorkspaceStore((s) => s.saveWorkspace);
   const listForProject = useWorkspaceStore((s) => s.listForProject);
 
+  const terminalChoices = useNewTerminalChoices();
+
   const toggleSidebar = useUiStore((s) => s.toggleSidebar);
   const toggleWaiting = useUiStore((s) => s.toggleWaiting);
   const setFinderOpen = useUiStore((s) => s.setFinderOpen);
@@ -88,8 +91,9 @@ export function useCommandActions(options: {
   }, [activeProjectId, listForProject, saveWorkspace, selectWorkspace, t]);
 
   const addToActive = useCallback(
-    async (direction: "row" | "column") => {
-      if (activeWorkspaceId) await addTerminal(activeWorkspaceId, { direction });
+    async (direction: "row" | "column", profileId: string | null = null) => {
+      if (!activeWorkspaceId) return;
+      await addTerminal(activeWorkspaceId, { direction, leaf: { profileId } });
     },
     [activeWorkspaceId],
   );
@@ -220,7 +224,8 @@ export function useCommandActions(options: {
       toggleTmuxPanel,
       openPalette: () => setPaletteOpen(true),
       newWorkspace,
-      newTerminal: () => addToActive("row"),
+      newTerminal: (profileId?: string | null) => addToActive("row", profileId),
+      newTerminalChoices: terminalChoices,
       splitHorizontal: () => addToActive("row"),
       splitVertical: () => addToActive("column"),
       closePane,
@@ -285,6 +290,7 @@ export function useCommandActions(options: {
       selectWorkspace,
       setPaletteOpen,
       setSettingsOpen,
+      terminalChoices,
       toggleFocusPane,
       toggleZenMode,
       toggleGitPanel,

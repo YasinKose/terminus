@@ -251,9 +251,9 @@ export function AppShell({
           workspaceName={shownWorkspace?.name}
           onNewTerminal={
             activeProjectId
-              ? () => {
+              ? (profileId) => {
                   closeSource();
-                  void commandContext.newTerminal();
+                  void commandContext.newTerminal(profileId);
                 }
               : undefined
           }

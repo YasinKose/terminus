@@ -1,4 +1,5 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { OverlayMark } from "@/components/ui/overlay-mark";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -14,6 +15,7 @@ import {
 import { previousTerminal } from "@/features/notifications/openTerminal";
 import { parseRoot } from "@/features/panes/parseRoot";
 import { collectTerminalIds, collectVisibleIds } from "@/features/panes/tree";
+import { useProfileStore } from "@/features/profiles/profileStore";
 import { useProjectStore } from "@/features/projects/projectStore";
 import { useSettingsStore } from "@/features/settings/settingsStore";
 import {
@@ -206,6 +208,42 @@ describe("moving", () => {
     expect(root("w1")).toBeNull();
     expect(collectTerminalIds(root("w2"))).toEqual(["c", "a", "b"]);
     expect(workspace("w2").activePaneId).toBe("c");
+  });
+
+  it("starts an empty workspace with a profile the user chooses", async () => {
+    const profile = {
+      executable: null,
+      argsJson: "[]",
+      envJson: "{}",
+      cwdOverride: null,
+    };
+    useProfileStore.getState().hydrate([
+      { ...profile, id: "bash", name: "Git Bash", isDefault: false },
+      { ...profile, id: "wsl", name: "Ubuntu", isDefault: true },
+    ]);
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    showArea();
+    await moveSession("a", "w2");
+    await moveSession("b", "w2");
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("button", {
+        name: "New terminal with another profile",
+      }),
+    );
+    await user.click(screen.getByRole("menuitem", { name: "Git Bash" }));
+    await waitFor(() =>
+      expect(root("w1")).toMatchObject({ type: "terminal", profileId: "bash" }),
+    );
+    useProfileStore.getState().hydrate([]);
+    vi.unstubAllGlobals();
   });
 
   it("does nothing within the same workspace or for a closed one", async () => {

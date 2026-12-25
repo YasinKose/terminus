@@ -1,4 +1,5 @@
 import type { Edge } from "@/features/panes/model";
+import type { TerminalChoice } from "@/features/profiles/profileModel";
 import type { ShortcutCommandId } from "@/features/settings/shortcutModel";
 import i18n from "@/i18n";
 import type { TFunction } from "i18next";
@@ -21,7 +22,9 @@ export type CommandContext = {
   toggleTmuxPanel: () => void;
   openPalette: () => void;
   newWorkspace: () => void | Promise<void>;
-  newTerminal: () => void | Promise<void>;
+  /** Without a profile, the default one. */
+  newTerminal: (profileId?: string | null) => void | Promise<void>;
+  newTerminalChoices: TerminalChoice[];
   splitHorizontal: () => void | Promise<void>;
   splitVertical: () => void | Promise<void>;
   closePane: () => void;
@@ -112,6 +115,12 @@ export function buildCommands(
       label: t("commands.newTerminal"),
       run: () => ctx.newTerminal(),
     },
+    ...ctx.newTerminalChoices.map(({ profileId, name }) => ({
+      id: `newTerminal:${profileId ?? ""}`,
+      label: t("commands.newTerminalWith", { name }),
+      keywords: ["profile", "shell"],
+      run: () => ctx.newTerminal(profileId),
+    })),
     {
       id: "splitHorizontal",
       label: t("commands.splitHorizontal"),

@@ -3,6 +3,7 @@ import type { ProfileRecord } from "@/lib/tauri/contracts";
 import {
   applyDefaultUniqueness,
   draftFromRecord,
+  newTerminalChoices,
   paneProfileLabel,
   parseArgsJson,
   parseEnvJson,
@@ -179,6 +180,25 @@ describe("profileModel", () => {
     expect(paneProfileLabel("fish", profiles)).toBe("Fish");
     expect(paneProfileLabel(null, profiles)).toBe("Zsh");
     expect(paneProfileLabel(null, [])).toBe("System shell");
+  });
+
+  it("offers the profiles of a new terminal once there is a choice", () => {
+    const wsl = sample({ id: "wsl", name: "Ubuntu" });
+    const bash = sample({ id: "bash", name: "Git Bash", isDefault: false });
+    expect(newTerminalChoices([], "System shell")).toEqual([]);
+    expect(newTerminalChoices([wsl], "System shell")).toEqual([]);
+    expect(newTerminalChoices([bash, wsl], "System shell")).toEqual([
+      { profileId: "bash", name: "Git Bash", isDefault: false },
+      { profileId: "wsl", name: "Ubuntu", isDefault: true },
+    ]);
+  });
+
+  it("offers the system shell while no profile is the default", () => {
+    const bash = sample({ id: "bash", name: "Git Bash", isDefault: false });
+    expect(newTerminalChoices([bash], "System shell")).toEqual([
+      { profileId: null, name: "System shell", isDefault: true },
+      { profileId: "bash", name: "Git Bash", isDefault: false },
+    ]);
   });
 
   it("round-trips draftFromRecord", () => {

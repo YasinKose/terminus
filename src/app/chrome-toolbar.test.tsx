@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -9,10 +10,14 @@ import {
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppShell } from "@/app/AppShell";
+import { createTerminalLeaf } from "@/features/panes/model";
+import { parseRoot } from "@/features/panes/parseRoot";
+import { collectTerminals } from "@/features/panes/tree";
 import {
   setProjectStoreWorkspaceBridge,
   useProjectStore,
 } from "@/features/projects/projectStore";
+import { useProfileStore } from "@/features/profiles/profileStore";
 import { useSettingsStore } from "@/features/settings/settingsStore";
 import { useUiStore } from "@/features/ui/uiStore";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
@@ -286,6 +291,101 @@ describe("chrome toolbar discoverability", () => {
       expect(ws?.rootJson).toBeTruthy();
       const root = JSON.parse(ws!.rootJson!) as { type: string };
       expect(root.type).toBe("split");
+    });
+  });
+
+  describe("with several profiles", () => {
+    const profile = (id: string, name: string, isDefault: boolean) => ({
+      id,
+      name,
+      executable: null,
+      argsJson: "[]",
+      envJson: "{}",
+      cwdOverride: null,
+      isDefault,
+    });
+    const newLeaf = () => {
+      const root = parseRoot(
+        useWorkspaceStore.getState().getWorkspace("w1")?.rootJson,
+      );
+      return collectTerminals(root).find(({ id }) => id === "term-leaf-new");
+    };
+
+    async function openShell() {
+      const api = createMockApi({
+        projects: [project("p1", "/a", "w1")],
+        workspaces: [
+          workspace("w1", "p1", "Main", 0, {
+            rootJson: JSON.stringify(createTerminalLeaf("t1")),
+            activePaneId: "t1",
+          }),
+        ],
+      });
+      resetStores(api);
+      await useProjectStore.getState().bootstrap();
+      await useProjectStore.getState().selectProject("p1");
+      const { container } = renderShell(api);
+      act(() =>
+        useProfileStore.getState().hydrate([
+          profile("bash", "Git Bash", false),
+          profile("wsl", "Ubuntu", true),
+        ]),
+      );
+      return within(container);
+    }
+
+    afterEach(() => useProfileStore.getState().hydrate([]));
+
+    it("opens the chosen one from the arrow and leaves the keyboard to it", async () => {
+      const user = userEvent.setup();
+      const shell = await openShell();
+      const arrow = shell.getByRole("button", {
+        name: "New terminal with another profile",
+      });
+      await user.click(arrow);
+      expect(
+        screen.getAllByRole("menuitem").map((item) => item.textContent),
+      ).toEqual(["Git Bash", "Ubuntu"]);
+      expect(
+        screen.getByRole("menuitem", { name: /^Ubuntu\s*Default profile$/ }),
+      ).toBeVisible();
+      await user.click(screen.getByRole("menuitem", { name: "Git Bash" }));
+
+      await waitFor(() => expect(newLeaf()?.profileId).toBe("bash"));
+      expect(arrow).not.toHaveFocus();
+    });
+
+    it("still opens the default one with the button itself", async () => {
+      const user = userEvent.setup();
+      const shell = await openShell();
+      await user.click(shell.getByTestId("workspace-action-new-terminal"));
+      await waitFor(() => expect(newLeaf()).toBeDefined());
+      expect(newLeaf()?.profileId).toBeNull();
+    });
+
+    it("offers them in the compact overflow menu", async () => {
+      const user = userEvent.setup();
+      const shell = await openShell();
+      fireEvent.pointerDown(shell.getByTestId("titlebar-overflow-menu"), {
+        button: 0,
+        ctrlKey: false,
+      });
+      await user.click(
+        await screen.findByRole("menuitem", { name: "New terminal: Git Bash" }),
+      );
+      await waitFor(() => expect(newLeaf()?.profileId).toBe("bash"));
+    });
+
+    it("has no arrow while there is only one", async () => {
+      const shell = await openShell();
+      act(() =>
+        useProfileStore.getState().hydrate([profile("wsl", "Ubuntu", true)]),
+      );
+      expect(
+        shell.queryByRole("button", {
+          name: "New terminal with another profile",
+        }),
+      ).toBeNull();
     });
   });
 

@@ -170,6 +170,29 @@ export function resolvePaneProfile(
   return profiles.find((p) => p.isDefault) ?? null;
 }
 
+export type TerminalChoice = {
+  /** Null for what opens while no profile is the default. */
+  profileId: string | null;
+  name: string;
+  isDefault: boolean;
+};
+
+/** What a new terminal can be opened with; empty while there is no choice. */
+export function newTerminalChoices(
+  profiles: ProfileRecord[],
+  systemShellLabel: string,
+): TerminalChoice[] {
+  const choices: TerminalChoice[] = profiles.map(({ id, name, isDefault }) => ({
+    profileId: id,
+    name,
+    isDefault,
+  }));
+  if (!profiles.some((p) => p.isDefault)) {
+    choices.unshift({ profileId: null, name: systemShellLabel, isDefault: true });
+  }
+  return choices.length > 1 ? choices : [];
+}
+
 export function paneProfileLabel(
   profileId: string | null | undefined,
   profiles: ProfileRecord[],

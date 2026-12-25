@@ -33,6 +33,7 @@ const ctx = {
   openPalette: vi.fn(),
   newWorkspace: vi.fn(),
   newTerminal: vi.fn(),
+  newTerminalChoices: [],
   splitHorizontal: vi.fn(),
   splitVertical: vi.fn(),
   closePane: vi.fn(),
@@ -71,6 +72,29 @@ describe("commandRegistry", () => {
     expect(filtered.map((c) => c.id).sort()).toEqual(
       ["toggleSidebar", "toggleZen"].sort(),
     );
+  });
+
+  it("opens a new terminal with a profile the user names", async () => {
+    expect(
+      filterCommands(buildCommands(ctx), "new terminal").map((c) => c.id),
+    ).toEqual(["newTerminal"]);
+    const cmds = buildCommands({
+      ...ctx,
+      newTerminalChoices: [
+        { profileId: null, name: "System shell", isDefault: true },
+        { profileId: "bash", name: "Git Bash", isDefault: false },
+      ],
+    });
+    expect(
+      filterCommands(cmds, "new terminal").map((c) => c.label),
+    ).toEqual([
+      "New terminal",
+      "New terminal: System shell",
+      "New terminal: Git Bash",
+    ]);
+    const [bash] = filterCommands(cmds, "git bash");
+    await bash?.run();
+    expect(ctx.newTerminal).toHaveBeenLastCalledWith("bash");
   });
 
   it("runs command functions", async () => {

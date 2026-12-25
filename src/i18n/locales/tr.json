@@ -275,6 +275,8 @@
     "toggleTmuxPanel": "tmux panelini aç/kapat",
     "newWorkspace": "Yeni çalışma alanı",
     "newTerminal": "Yeni terminal",
+    "newTerminalWith": "Yeni terminal: {{name}}",
+    "newTerminalOther": "Başka profille yeni terminal",
     "splitHorizontal": "Yatay böl",
     "splitVertical": "Dikey böl",
     "findInTerminal": "Terminalde bul",

@@ -22,6 +22,10 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import {
+  ProfileChoiceMenu,
+  useNewTerminalChoices,
+} from "@/features/profiles/ProfileChoiceMenu";
 import { useSettingsStore } from "@/features/settings/settingsStore";
 import {
   formatChord,
@@ -41,7 +45,8 @@ export type TitlebarProps = {
   onOpenPalette?: () => void;
   projectName?: string | null;
   workspaceName?: string | null;
-  onNewTerminal?: () => void;
+  /** Without a profile, the default one. */
+  onNewTerminal?: (profileId?: string | null) => void;
   onSplitHorizontal?: () => void;
   onSplitVertical?: () => void;
   workspaceActionsDisabled?: boolean;
@@ -71,6 +76,7 @@ export function Titlebar({
   const toggleTmuxPanel = useUiStore((s) => s.toggleTmuxPanel);
   const setSettingsOpen = useSettingsStore((s) => s.setSettingsOpen);
   const shortcuts = useSettingsStore((s) => s.shortcuts);
+  const terminalChoices = useNewTerminalChoices();
   const updateVersion = useUpdateStore((s) => s.update?.version);
   const setUpdateDialogOpen = useUpdateStore((s) => s.setDialogOpen);
 
@@ -182,15 +188,21 @@ export function Titlebar({
                 data-testid="workspace-action-toolbar"
               >
                 {onNewTerminal ? (
-                  <ToolbarIconButton
-                    label={t("commands.newTerminal")}
-                    shortcut={chordLabel(shortcuts, "newTerminal")}
-                    onClick={onNewTerminal}
-                    disabled={workspaceActionsDisabled}
-                    data-testid="workspace-action-new-terminal"
-                  >
-                    <TerminalIcon aria-hidden className="size-4" />
-                  </ToolbarIconButton>
+                  <div className="flex items-center">
+                    <ToolbarIconButton
+                      label={t("commands.newTerminal")}
+                      shortcut={chordLabel(shortcuts, "newTerminal")}
+                      onClick={() => onNewTerminal()}
+                      disabled={workspaceActionsDisabled}
+                      data-testid="workspace-action-new-terminal"
+                    >
+                      <TerminalIcon aria-hidden className="size-4" />
+                    </ToolbarIconButton>
+                    <ProfileChoiceMenu
+                      onChoose={onNewTerminal}
+                      disabled={workspaceActionsDisabled}
+                    />
+                  </div>
                 ) : null}
                 {onSplitHorizontal ? (
                   <ToolbarIconButton
@@ -304,16 +316,34 @@ export function Titlebar({
               <DotsThreeIcon aria-hidden className="size-4" />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" sideOffset={5} className="w-52">
+          <DropdownMenuContent
+            align="end"
+            sideOffset={5}
+            className="max-w-80 min-w-52"
+          >
             {onNewTerminal ? (
               <DropdownMenuItem
                 disabled={workspaceActionsDisabled}
-                onSelect={onNewTerminal}
+                onSelect={() => onNewTerminal()}
               >
                 <TerminalIcon aria-hidden />
                 {t("commands.newTerminal")}
               </DropdownMenuItem>
             ) : null}
+            {onNewTerminal
+              ? terminalChoices.map(({ profileId, name }) => (
+                  <DropdownMenuItem
+                    key={profileId ?? ""}
+                    inset
+                    disabled={workspaceActionsDisabled}
+                    onSelect={() => onNewTerminal(profileId)}
+                  >
+                    <span className="min-w-0 truncate">
+                      {t("commands.newTerminalWith", { name })}
+                    </span>
+                  </DropdownMenuItem>
+                ))
+              : null}
             {onSplitHorizontal ? (
               <DropdownMenuItem
                 disabled={workspaceActionsDisabled}

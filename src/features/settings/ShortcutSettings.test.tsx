@@ -25,6 +25,7 @@ function SettingsWithShortcutHost() {
       openPalette: () => setLastCommand("palette"),
       newWorkspace: () => undefined,
       newTerminal: () => undefined,
+      newTerminalChoices: [],
       splitHorizontal: () => undefined,
       splitVertical: () => undefined,
       closePane: () => undefined,

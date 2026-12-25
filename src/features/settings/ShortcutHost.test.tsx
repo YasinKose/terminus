@@ -36,6 +36,7 @@ function ShortcutHarness() {
       openPalette: () => undefined,
       newWorkspace: () => undefined,
       newTerminal: () => undefined,
+      newTerminalChoices: [],
       splitHorizontal: () => setLastCommand("horizontal"),
       splitVertical: () => setLastCommand("vertical"),
       closePane: () => undefined,

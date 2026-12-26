@@ -95,8 +95,6 @@ export function useCommandActions(options: {
   const addToActive = useCallback(
     async (direction: "row" | "column", profileId: string | null = null) => {
       if (!activeWorkspaceId) return;
-      // It would open behind the file otherwise.
-      useSourcePreviewStore.getState().close();
       const ownFolder = useProfileStore
         .getState()
         .profiles.find(({ id }) => id === profileId)?.cwdOverride;
@@ -110,6 +108,12 @@ export function useCommandActions(options: {
   );
 
   const closePane = useCallback(() => {
+    // The terminal behind an open file is not what the user means.
+    const { active, close } = useSourcePreviewStore.getState();
+    if (active && !useUiStore.getState().previewed) {
+      close();
+      return;
+    }
     const paneId = shownTerminal();
     if (paneId) requestCloseSession(paneId);
   }, []);

@@ -28,6 +28,8 @@ describe("shortcutModel", () => {
     expect(normalizeKey(" ")).toBe("space");
     // The recorder gives "I" for the dotless one of a Turkish keyboard.
     expect(normalizeKey("ı")).toBe(normalizeKey("I"));
+    // One key stays one letter, or it would pass for a key like Enter.
+    expect(normalizeKey("ß")).toBe("ß");
   });
 
   it("builds chord from keyboard event", () => {

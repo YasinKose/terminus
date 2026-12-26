@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { CommandPalette } from "./CommandPalette";
@@ -60,8 +60,19 @@ it("is not taken along by the list moving under a pointer that rests", async () 
   const user = userEvent.setup();
   await user.type(screen.getByRole("textbox"), "profile");
   const row = screen.getByRole("button", { name: "New terminal: PowerShell" });
-  // What the browser tells when the list scrolls, without a move.
-  row.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+  const move = (movementY: number) => {
+    const event = new MouseEvent("mousemove", { bubbles: true });
+    Object.defineProperty(event, "movementY", { value: movementY });
+    act(() => void row.dispatchEvent(event));
+  };
+  // What browsers tell when the list scrolls, without a move.
+  act(() => {
+    row.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+  });
+  move(0);
   await user.keyboard("{Enter}");
   expect(newTerminal).toHaveBeenLastCalledWith("Ubuntu");
+  move(3);
+  await user.keyboard("{Enter}");
+  expect(newTerminal).toHaveBeenLastCalledWith("PowerShell");
 });

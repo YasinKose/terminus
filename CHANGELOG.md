@@ -16,8 +16,9 @@
 - The dotless i of a Turkish keyboard can be used in a shortcut.
 - The command palette keeps the chosen command in sight while you go through the
   list with the arrow keys.
-- A terminal opened from the command palette or by its shortcut no longer stays
-  behind a file of the Git panel.
+- A new terminal, or another workspace, no longer stays behind an open file of
+  the Git panel, wherever you open it from. The shortcut that closes a terminal
+  closes such a file first, not the terminal behind it.
 
 ## 0.7.0 — 2026-12-26
 

@@ -573,6 +573,31 @@ describe("App shell", () => {
     expect(useSourcePreviewStore.getState().active).toBe(false);
   });
 
+  it("shows the terminals of another workspace instead of an open file", async () => {
+    const api = createMockApi({
+      projects: [project("p1", "/a", "w1")],
+      workspaces: [
+        workspace("w1", "p1", "One", 0),
+        workspace("w2", "p1", "Two", 1),
+      ],
+    });
+    resetStores(api);
+    await useProjectStore.getState().bootstrap();
+    await useProjectStore.getState().selectProject("p1");
+    render(
+      <AppShell
+        dialogApi={{ openDirectory: async () => null }}
+        workspaceApi={api}
+      />,
+    );
+    expect(useWorkspaceStore.getState().activeWorkspaceId).toBe("w1");
+    act(() =>
+      useSourcePreviewStore.setState({ active: true, projectId: "p1" }),
+    );
+    await act(() => useProjectStore.getState().selectWorkspace("p1", "w2"));
+    expect(useSourcePreviewStore.getState().active).toBe(false);
+  });
+
   it("persists workspace selection from the chrome create button", async () => {
     const p1 = project("p1", "/a", "w1");
     const w1 = workspace("w1", "p1", "One", 0);

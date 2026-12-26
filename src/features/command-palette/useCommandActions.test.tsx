@@ -62,15 +62,30 @@ it.each(["newTerminal", "splitHorizontal", "splitVertical"] as const)(
   async (command) => {
     useSourcePreviewStore.setState({ active: true, projectId: "p1" });
     const actions = commands();
+    let isCovered = true;
     const saveWorkspace = vi
       .spyOn(useWorkspaceStore.getState(), "saveWorkspace")
-      .mockImplementation(async (record) => ({ ...record, initialized: true }));
+      .mockImplementation(async (record) => {
+        isCovered = useSourcePreviewStore.getState().active;
+        return { ...record, initialized: true };
+      });
     await actions[command]();
+    // Before the new terminal is there, not after it.
     expect(saveWorkspace).toHaveBeenCalledOnce();
-    expect(useSourcePreviewStore.getState().active).toBe(false);
+    expect(isCovered).toBe(false);
     saveWorkspace.mockRestore();
   },
 );
+
+it("closes the open file and not the terminal behind it", () => {
+  useSourcePreviewStore.setState({ active: true, projectId: "p1" });
+  const { closePane } = commands();
+  closePane();
+  expect(useSourcePreviewStore.getState().active).toBe(false);
+  expect(request()).toBeNull();
+  closePane();
+  expect(request()).toMatchObject({ kind: "terminal", sessionId: "t1" });
+});
 
 it("asks before it stops a terminal", () => {
   commands().stopTerminal();

@@ -101,13 +101,13 @@ describe("ShortcutSettings", () => {
     expect(screen.getByText("Press keys…")).toBeInTheDocument();
 
     fireEvent.keyDown(document.body, {
-      key: "d",
-      code: "KeyD",
+      key: "g",
+      code: "KeyG",
       metaKey: true,
     });
     fireEvent.keyUp(document.body, {
-      key: "d",
-      code: "KeyD",
+      key: "g",
+      code: "KeyG",
       metaKey: true,
     });
 
@@ -115,7 +115,7 @@ describe("ShortcutSettings", () => {
       expect(
         useSettingsStore.getState().shortcuts.splitHorizontal,
       ).toEqual({
-        key: "d",
+        key: "g",
         meta: true,
         ctrl: false,
         alt: false,

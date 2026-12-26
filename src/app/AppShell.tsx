@@ -142,6 +142,9 @@ export function AppShell({
     }
   }, [activeProjectId, closeSource, sourceActive, sourceProjectId]);
 
+  // Its terminals would stay behind the file.
+  useEffect(() => closeSource(), [activeWorkspaceId, closeSource]);
+
   useKeyboardHome();
 
   const runAction = useCallback(

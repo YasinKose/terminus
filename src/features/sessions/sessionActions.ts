@@ -24,6 +24,7 @@ import {
   splitPane,
 } from "@/features/panes/tree";
 import { useProjectStore } from "@/features/projects/projectStore";
+import { useSourcePreviewStore } from "@/features/source-preview/sourcePreviewStore";
 import { resolveSplitCwd } from "@/features/terminal/splitCwd";
 import { startAgain } from "@/features/terminal/stopped";
 import { useUiStore } from "@/features/ui/uiStore";
@@ -109,8 +110,10 @@ export async function addTerminal(
             ),
           )
         : leaf;
-    // Otherwise the new terminal would be behind the maximised one.
+    // Otherwise the new terminal would be behind the maximised one, or behind
+    // an open file.
     leaveMaximised(workspaceId);
+    useSourcePreviewStore.getState().close();
     await useWorkspaceStore
       .getState()
       .saveWorkspace(toRecord(workspace, next, leaf.id));

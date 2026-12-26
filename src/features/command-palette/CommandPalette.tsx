@@ -138,7 +138,11 @@ export function CommandPalette({
                       ? "bg-accent text-accent-foreground"
                       : "text-muted-foreground hover:bg-muted hover:text-foreground"
                   }`}
-                  onMouseMove={() => setActive(i)}
+                  onMouseMove={({ movementX, movementY }) => {
+                    // WebKit also reports a move when the list moves under a
+                    // resting mouse.
+                    if (movementX !== 0 || movementY !== 0) setActive(i);
+                  }}
                   onClick={() => void run(i)}
                 >
                   <span className="min-w-0 flex-1 truncate">{cmd.label}</span>

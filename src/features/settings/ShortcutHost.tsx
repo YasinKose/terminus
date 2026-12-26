@@ -138,6 +138,8 @@ export function ShortcutHost({ context }: { context: CommandContext }) {
       e.stopPropagation();
       // What it would act on is behind a dialog or a menu.
       if (useOverlays.getState().open > 0) return;
+      // Held down it would close one terminal after the other.
+      if (e.repeat && id === "closePane") return;
       runCommand(id, context);
     };
 

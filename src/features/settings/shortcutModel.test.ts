@@ -30,6 +30,9 @@ describe("shortcutModel", () => {
     expect(normalizeKey("ı")).toBe(normalizeKey("I"));
     // One key stays one letter, or it would pass for a key like Enter.
     expect(normalizeKey("ß")).toBe("ß");
+    expect(normalizeKey("İ")).toHaveLength(1);
+    // Two letters with one capital, "Σ".
+    expect(normalizeKey("ς")).toBe(normalizeKey("σ"));
   });
 
   it("builds chord from keyboard event", () => {

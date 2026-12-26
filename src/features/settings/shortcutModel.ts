@@ -310,9 +310,13 @@ export function defaultShortcutsForPlatform(
 
 export function normalizeKey(key: string): string {
   if (key === " ") return "space";
-  // On a Turkish keyboard; its capital is "I".
-  if (key === "ı") return "i";
-  if (key.length === 1) return key.toLowerCase();
+  if (key.length === 1) {
+    // The recorder goes by capitals, and "ı" has the one of "i". Not all have
+    // one, and what comes back must stay a single letter.
+    const upper = key.toUpperCase();
+    const lower = (upper.length === 1 ? upper : key).toLowerCase();
+    return lower.length === 1 ? lower : key;
+  }
   const map: Record<string, string> = {
     ArrowUp: "arrowup",
     ArrowDown: "arrowdown",

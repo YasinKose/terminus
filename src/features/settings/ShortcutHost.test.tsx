@@ -39,7 +39,7 @@ function ShortcutHarness() {
       newTerminalChoices: [],
       splitHorizontal: () => setLastCommand("horizontal"),
       splitVertical: () => setLastCommand("vertical"),
-      closePane: () => undefined,
+      closePane: () => setLastCommand((before) => `${before} close`.trim()),
       stopTerminal: () => undefined,
       continueTerminal: () => undefined,
       hidePane: () => undefined,
@@ -124,6 +124,22 @@ describe("ShortcutHost", () => {
     expect(command).toHaveTextContent("none");
     fireEvent.keyDown(field, keys);
     expect(command).toHaveTextContent("horizontal");
+  });
+
+  it("closes one terminal for one press, however long it is held", () => {
+    render(<ShortcutHarness />);
+    const input = screen.getByRole("textbox", { name: "Terminal input" });
+    const before = screen.getByLabelText("Last command").textContent;
+    const press = { key: "w", metaKey: true };
+    fireEvent.keyDown(input, press);
+    // Still kept from the system, which would close the window.
+    expect(fireEvent.keyDown(input, { ...press, repeat: true })).toBe(false);
+    expect(screen.getByLabelText("Last command")).toHaveTextContent(
+      `${before} close`.trim(),
+    );
+    expect(screen.getByLabelText("Last command")).not.toHaveTextContent(
+      "close close",
+    );
   });
 
   it("uses Command+D as the default horizontal split shortcut", () => {

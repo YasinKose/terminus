@@ -221,7 +221,7 @@
         "splitVertical": "Bulunduğunuz terminalin altına, aynı klasörde yeni bir terminal açar.",
         "hidePane": "Terminali ekrandan kaldırır, içinde çalışanlar devam eder. Soldaki listeden geri getirirsiniz.",
         "closePane": "Terminali kapatır, içinde çalışanlar sonlanır; tmux’takiler devam eder. Onay açıksa önce sorar. Git panelinden açık bir dosya varsa yalnızca onu kapatır.",
-        "switchTerminal": "Kısa basış, son kullandığınız terminale götürür. Bastıktan sonra ilk tuşu bırakmazsanız tüm terminaller listelenir; ikinciye her basışta ilerlersiniz, bırakınca seçilene geçilir. Shift geriye gider.",
+        "switchTerminal": "Kısa basış, son kullandığınız terminale götürür. Son tuş dışındakileri basılı tutarsanız tüm terminaller listelenir; son tuşa her basışta ilerlersiniz, ötekileri bırakınca seçilene geçilir. Shift geriye gider.",
         "previousTerminal": "Listeden, bir bildirimden veya aramadan geçtiyseniz, geldiğiniz terminale döner. Yeniden basınca ondan öncekine gider.",
         "focusPaneLeft": "Ekranda solda duran terminale geçer.",
         "focusPaneRight": "Ekranda sağda duran terminale geçer.",

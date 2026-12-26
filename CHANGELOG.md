@@ -19,6 +19,8 @@
 - A new terminal, or another workspace, no longer stays behind an open file of
   the Git panel, wherever you open it from. The shortcut that closes a terminal
   closes such a file first, not the terminal behind it.
+- Holding down the shortcut that closes a terminal closes one, not one after the
+  other.
 
 ## 0.7.0 — 2026-12-26
 

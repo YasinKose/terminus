@@ -113,7 +113,9 @@ export async function addTerminal(
     // Otherwise the new terminal would be behind the maximised one, or behind
     // an open file.
     leaveMaximised(workspaceId);
-    useSourcePreviewStore.getState().close();
+    if (workspaceId === useWorkspaceStore.getState().activeWorkspaceId) {
+      useSourcePreviewStore.getState().close();
+    }
     await useWorkspaceStore
       .getState()
       .saveWorkspace(toRecord(workspace, next, leaf.id));

@@ -77,6 +77,22 @@ it.each(["newTerminal", "splitHorizontal", "splitVertical"] as const)(
   },
 );
 
+it("leaves a file alone that covers another workspace by then", async () => {
+  const actions = commands();
+  const saveWorkspace = vi
+    .spyOn(useWorkspaceStore.getState(), "saveWorkspace")
+    .mockImplementation(async (record) => ({ ...record, initialized: true }));
+  const adding = actions.newTerminal();
+  // The user goes on while the folder is looked up.
+  useWorkspaceStore.setState({ activeWorkspaceId: "w2" });
+  useSourcePreviewStore.setState({ active: true, projectId: "p1" });
+  await adding;
+  expect(saveWorkspace).toHaveBeenCalledOnce();
+  expect(useSourcePreviewStore.getState().active).toBe(true);
+  saveWorkspace.mockRestore();
+  useSourcePreviewStore.getState().close();
+});
+
 it("closes the open file and not the terminal behind it", () => {
   useSourcePreviewStore.setState({ active: true, projectId: "p1" });
   const { closePane } = commands();

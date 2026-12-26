@@ -19,6 +19,7 @@ import {
   requestCloseSession,
   showSession,
 } from "@/features/sessions/sessionActions";
+import { useSourcePreviewStore } from "@/features/source-preview/sourcePreviewStore";
 import { focusTerminal } from "@/features/terminal/focusTerminal";
 import { getDefaultTerminalRuntimeRegistryIfInitialized } from "@/features/terminal/runtime";
 import { isStopped } from "@/features/terminal/stopped";
@@ -94,6 +95,8 @@ export function useCommandActions(options: {
   const addToActive = useCallback(
     async (direction: "row" | "column", profileId: string | null = null) => {
       if (!activeWorkspaceId) return;
+      // It would open behind the file otherwise.
+      useSourcePreviewStore.getState().close();
       const ownFolder = useProfileStore
         .getState()
         .profiles.find(({ id }) => id === profileId)?.cwdOverride;

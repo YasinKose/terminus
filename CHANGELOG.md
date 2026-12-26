@@ -1,5 +1,24 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- **Settings → Shortcuts** is in groups, says under every shortcut what it does,
+  and shows the keys by their names. When keys are taken, it says by which
+  command.
+
+### Fixed
+
+- Escape gives up choosing new keys for a shortcut and no longer closes the
+  settings with it.
+- Screen readers read the keys of a shortcut.
+- The dotless i of a Turkish keyboard can be used in a shortcut.
+- The command palette keeps the chosen command in sight while you go through the
+  list with the arrow keys.
+- A terminal opened from the command palette or by its shortcut no longer stays
+  behind a file of the Git panel.
+
 ## 0.7.0 — 2026-12-26
 
 ### Added

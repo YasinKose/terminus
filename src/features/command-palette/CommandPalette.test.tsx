@@ -1,0 +1,67 @@
+import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { CommandPalette } from "./CommandPalette";
+import type { CommandContext } from "./commandRegistry";
+
+const newTerminal = vi.fn();
+const shown: string[] = [];
+
+beforeEach(() => {
+  shown.length = 0;
+  newTerminal.mockClear();
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  Element.prototype.scrollIntoView = function (this: Element) {
+    shown.push(this.textContent ?? "");
+  };
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+});
+
+function open() {
+  const context = {
+    newTerminal,
+    newTerminalChoices: ["Ubuntu", "Git Bash", "PowerShell"].map((name) => ({
+      profileId: name,
+      name,
+      isDefault: false,
+    })),
+    projects: [],
+    workspaces: [],
+  } as Partial<CommandContext> as CommandContext;
+  render(
+    <CommandPalette open onOpenChange={() => undefined} context={context} />,
+  );
+}
+
+it("keeps the chosen command in sight and runs that one", async () => {
+  open();
+  const user = userEvent.setup();
+  await user.type(screen.getByRole("textbox"), "profile");
+  await user.keyboard("{ArrowDown}{ArrowDown}");
+  expect(shown.at(-1)).toBe("New terminal: PowerShell");
+  await user.keyboard("{Enter}");
+  expect(newTerminal).toHaveBeenCalledExactlyOnceWith("PowerShell");
+});
+
+it("is not taken along by the list moving under a pointer that rests", async () => {
+  open();
+  const user = userEvent.setup();
+  await user.type(screen.getByRole("textbox"), "profile");
+  const row = screen.getByRole("button", { name: "New terminal: PowerShell" });
+  // What the browser tells when the list scrolls, without a move.
+  row.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+  await user.keyboard("{Enter}");
+  expect(newTerminal).toHaveBeenLastCalledWith("Ubuntu");
+});

@@ -251,26 +251,17 @@ export function AppShell({
           workspaceName={shownWorkspace?.name}
           onNewTerminal={
             activeProjectId
-              ? (profileId) => {
-                  closeSource();
-                  void commandContext.newTerminal(profileId);
-                }
+              ? (profileId) => void commandContext.newTerminal(profileId)
               : undefined
           }
           onSplitHorizontal={
             activeProjectId
-              ? () => {
-                  closeSource();
-                  void commandContext.splitHorizontal();
-                }
+              ? () => void commandContext.splitHorizontal()
               : undefined
           }
           onSplitVertical={
             activeProjectId
-              ? () => {
-                  closeSource();
-                  void commandContext.splitVertical();
-                }
+              ? () => void commandContext.splitVertical()
               : undefined
           }
           workspaceActionsDisabled={!activeWorkspaceId}

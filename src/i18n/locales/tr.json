@@ -216,7 +216,7 @@
         "app": "Görünüm ve uygulama"
       },
       "does": {
-        "newTerminal": "Bulunduğunuz terminalin sağına, aynı klasörde yeni bir terminal açar.",
+        "newTerminal": "Bulunduğunuz terminalin sağına, aynı klasörde ve varsayılan profille yeni bir terminal açar.",
         "splitHorizontal": "“Yeni terminal” ile aynı işi yapar: sağa bir terminal daha açar.",
         "splitVertical": "Bulunduğunuz terminalin altına, aynı klasörde yeni bir terminal açar.",
         "hidePane": "Terminali ekrandan kaldırır, içinde çalışanlar devam eder. Soldaki listeden geri getirirsiniz.",

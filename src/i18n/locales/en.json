@@ -216,7 +216,7 @@
         "app": "View and app"
       },
       "does": {
-        "newTerminal": "Opens a new terminal to the right of the one you are in, in the same folder.",
+        "newTerminal": "Opens a new terminal to the right of the one you are in, in the same folder and with the default profile.",
         "splitHorizontal": "Does the same as “New terminal”: opens another one to the right.",
         "splitVertical": "Opens a new terminal below the one you are in, in the same folder.",
         "hidePane": "Takes the terminal off the screen; what runs in it goes on. The list on the left brings it back.",

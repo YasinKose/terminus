@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -34,6 +34,7 @@ export function CommandPalette({
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
+  const activeRow = useRef<HTMLButtonElement>(null);
   const shortcuts = useSettingsStore((s) => s.shortcuts);
 
   const commands = useMemo(() => buildCommands(context, t), [context, t]);
@@ -52,6 +53,11 @@ export function CommandPalette({
   useEffect(() => {
     setActive(0);
   }, [query]);
+
+  // `query` too: the first row is active again, but the list may be scrolled.
+  useEffect(() => {
+    activeRow.current?.scrollIntoView?.({ block: "nearest" });
+  }, [active, query]);
 
   const run = async (index: number) => {
     const cmd = filtered[index];
@@ -125,13 +131,14 @@ export function CommandPalette({
             return (
               <li key={cmd.id}>
                 <button
+                  ref={i === active ? activeRow : undefined}
                   type="button"
                   className={`flex h-9 w-full items-center gap-3 rounded-lg px-2.5 text-left text-sm outline-none transition-colors duration-100 focus-visible:ring-2 focus-visible:ring-ring/35 ${
                     i === active
                       ? "bg-accent text-accent-foreground"
                       : "text-muted-foreground hover:bg-muted hover:text-foreground"
                   }`}
-                  onMouseEnter={() => setActive(i)}
+                  onMouseMove={() => setActive(i)}
                   onClick={() => void run(i)}
                 >
                   <span className="min-w-0 flex-1 truncate">{cmd.label}</span>

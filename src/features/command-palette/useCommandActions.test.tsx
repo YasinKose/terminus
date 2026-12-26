@@ -6,6 +6,7 @@ import {
   resetSessionMemoryForTests,
   useSessionMemory,
 } from "@/features/sessions/sessionMemory";
+import { useSourcePreviewStore } from "@/features/source-preview/sourcePreviewStore";
 import { resetTerminalStoreForTests } from "@/features/terminal/terminalStore";
 import { useUiStore } from "@/features/ui/uiStore";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
@@ -55,6 +56,21 @@ afterEach(() => {
 });
 
 const request = () => useCloseRequestStore.getState().request;
+
+it.each(["newTerminal", "splitHorizontal", "splitVertical"] as const)(
+  "shows the terminals instead of a file for %s",
+  async (command) => {
+    useSourcePreviewStore.setState({ active: true, projectId: "p1" });
+    const actions = commands();
+    const saveWorkspace = vi
+      .spyOn(useWorkspaceStore.getState(), "saveWorkspace")
+      .mockImplementation(async (record) => ({ ...record, initialized: true }));
+    await actions[command]();
+    expect(saveWorkspace).toHaveBeenCalledOnce();
+    expect(useSourcePreviewStore.getState().active).toBe(false);
+    saveWorkspace.mockRestore();
+  },
+);
 
 it("asks before it stops a terminal", () => {
   commands().stopTerminal();

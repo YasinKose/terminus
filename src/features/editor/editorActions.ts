@@ -1,16 +1,23 @@
 import { flushSync } from "react-dom";
+import { passKeyboardTo } from "@/components/ui/overlay-mark";
 import { shownTerminal } from "@/features/notifications/goToTerminal";
 import { focusTerminal } from "@/features/terminal/focusTerminal";
 import { requestCloseTab, useEditorStore } from "./editorStore";
-import { chosenTab, focusArea, focusCode, focusTab } from "./focusCode";
+import { chosenTab, focusCode, focusEditor } from "./focusCode";
 import { isInEditor } from "./keys";
 
-/** The tabs stay, and what the user types is for their terminal again. */
+/** What the user types is for their terminal again. */
+export function leaveEditor(): void {
+  passKeyboardTo(null);
+  const paneId = shownTerminal();
+  if (paneId) focusTerminal(paneId);
+}
+
+/** The tabs stay. */
 export function closeEditor(): void {
   // Drawn at once: a terminal behind the editor cannot get the keyboard.
   flushSync(() => useEditorStore.getState().setOpen(false));
-  const paneId = shownTerminal();
-  if (paneId) focusTerminal(paneId);
+  leaveEditor();
 }
 
 export function toggleEditor(): void {
@@ -24,21 +31,10 @@ export function toggleEditor(): void {
 }
 
 /**
- * After a tab was closed. Not to the terminal, even without another tab: the
- * same key pressed once more would close that.
+ * Closes the chosen tab, or the area when it has none. After a tab the keyboard
+ * stays in the area: in a terminal, the same key pressed once more would close
+ * that.
  */
-function keepKeyboard(): void {
-  const next = chosenTab();
-  if (!next) {
-    focusArea();
-    return;
-  }
-  // First to the tab, as a picture has no code.
-  focusTab(next);
-  focusCode();
-}
-
-/** Closes the chosen tab, or the area when it has none. */
 export function closeChosenTab(): void {
   const tabId = chosenTab();
   if (!tabId) {
@@ -47,7 +43,7 @@ export function closeChosenTab(): void {
   }
   requestCloseTab(tabId);
   // Otherwise its text is not saved.
-  if (chosenTab() !== tabId) keepKeyboard();
+  if (chosenTab() !== tabId) focusEditor();
 }
 
 /** With the button on a tab, by mouse or by key. */
@@ -58,5 +54,5 @@ export function closeTab(id: string, button: Element): void {
   const isClosed = useEditorStore.getState().tabs.every((tab) => tab.id !== id);
   const isLost =
     focused === button || (chosenTab() !== before && isInEditor(focused));
-  if (isClosed && isLost) keepKeyboard();
+  if (isClosed && isLost) focusEditor();
 }

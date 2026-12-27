@@ -20,7 +20,7 @@ import {
   resetEditorForTests,
   useEditorStore,
 } from "@/features/editor/editorStore";
-import { noteShownCode } from "@/features/editor/focusCode";
+import { noteShownFile } from "@/features/editor/focusCode";
 import {
   resetAttentionForTests,
   useAttentionStore,
@@ -288,7 +288,7 @@ it.each(["code", "an area without a file", "somewhere else"])(
       </>,
     );
     const code = screen.getByRole("textbox", { name: "code" });
-    const forget = noteShownCode({ tabId: "tab", focus: () => code.focus() });
+    const forget = noteShownFile({ tabId: "tab", focus: () => code.focus() });
     const area = screen.getByRole("region", { name: "area" });
     const isEmpty = place === "an area without a file";
     useEditorStore.setState({

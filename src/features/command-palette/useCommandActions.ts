@@ -1,8 +1,12 @@
 import { useCallback, useMemo } from "react";
 import { toast } from "sonner";
-import { closeChosenTab, toggleEditor } from "@/features/editor/editorActions";
-import { hidesTerminals } from "@/features/editor/editorStore";
-import { isEditorMeant } from "@/features/editor/focusCode";
+import {
+  closeChosenTab,
+  leaveEditor,
+  toggleEditor,
+} from "@/features/editor/editorActions";
+import { hidesTerminals, useEditorStore } from "@/features/editor/editorStore";
+import { focusEditor, isEditorMeant } from "@/features/editor/focusCode";
 import { useAttentionStore } from "@/features/notifications/attention";
 import { findTerminal } from "@/features/notifications/findTerminal";
 import { shownTerminal } from "@/features/notifications/goToTerminal";
@@ -144,9 +148,15 @@ export function useCommandActions(options: {
 
   const nextWaiting = useCallback(async () => {
     const sessionId = nextWaitingSession();
-    if (sessionId) await showSession(sessionId);
+    if (sessionId) {
+      await showSession(sessionId);
+      return;
+    }
+    const here = Object.keys(useAttentionStore.getState().waiting).length > 0;
+    const isPreview = useUiStore.getState().previewed !== null;
+    // It waits right beside the code.
+    if (here && !isPreview && isEditorMeant()) leaveEditor();
     else {
-      const here = Object.keys(useAttentionStore.getState().waiting).length > 0;
       toast.info(t(here ? "sessions.waiting.onlyThis" : "sessions.waiting.empty"));
     }
   }, [t]);
@@ -179,12 +189,22 @@ export function useCommandActions(options: {
 
   const focusNeighborPane = useCallback(
     async (side: Edge) => {
+      const isPreview = useUiStore.getState().previewed !== null;
+      const { isOpen, covers } = useEditorStore.getState();
+      // The editor is on the right of all terminals, or over them.
+      if (!isPreview && isEditorMeant()) {
+        if (side === "left" && !covers) leaveEditor();
+        return;
+      }
       const current = shownTerminal();
       if (!activeWorkspaceId || !current) return;
       const ws = useWorkspaceStore.getState().getWorkspace(activeWorkspaceId);
       const root = parseRoot(ws?.rootJson);
       const target = root ? findNeighborPane(root, current, side) : null;
-      if (!target) return;
+      if (!target) {
+        if (side === "right" && isOpen && !covers && !isPreview) focusEditor();
+        return;
+      }
       const ui = useUiStore.getState();
       if (ui.focusedPanes[activeWorkspaceId]) {
         ui.setFocusedPane(activeWorkspaceId, target);

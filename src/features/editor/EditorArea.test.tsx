@@ -436,6 +436,27 @@ describe("the code", () => {
     expect(shownText()).toBe("text of a.ts\n");
     expect(names()).toEqual(["a.ts"]);
   });
+
+  it("keeps the keyboard while it tries again, until there is code", async () => {
+    api.read.mockRejectedValueOnce(new Error("no such place"));
+    await show("a.ts");
+    const region = screen.getByRole("region", { name: "Editor" });
+    const readings = [deferred<TextFile>(), deferred<TextFile>()];
+    for (const { promise } of readings) api.read.mockReturnValueOnce(promise);
+    const retry = async () => {
+      act(() => screen.getByRole("button", { name: "Retry" }).focus());
+      await userEvent.keyboard("{Enter}");
+      expect(screen.getByRole("status")).toHaveTextContent("Loading a.ts");
+      expect(region).toHaveFocus();
+    };
+    await retry();
+    await act(async () => readings[0]!.reject(new Error("still not there")));
+    expect(screen.getByText("still not there")).toBeVisible();
+    expect(region).toHaveFocus();
+    await retry();
+    await act(async () => readings[1]!.resolve(fileOf("a.ts")));
+    expect(view().contentDOM).toHaveFocus();
+  });
 });
 
 describe("a file that cannot be changed", () => {
@@ -856,14 +877,14 @@ describe("closing with a key", () => {
     expect(region()).toHaveFocus();
   });
 
-  it("goes to the next tab when that has no code", async () => {
+  it("stays in the area when the next file has no code", async () => {
     api.read.mockImplementation(async (_, path) =>
       fileOf(path, path === "a.png" ? { text: "", readOnly: "notText" } : {}),
     );
     await show("a.png", "b.ts");
     act(() => screen.getByRole("button", { name: "Close b.ts" }).focus());
     await userEvent.keyboard("{Enter}");
-    expect(tab("a.png")).toHaveFocus();
+    expect(region()).toHaveFocus();
   });
 
   it("does not answer a terminal with the key that closes the area", async () => {

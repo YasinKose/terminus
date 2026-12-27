@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from "react";
+import { useId, useLayoutEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ToolbarIconButton } from "@/components/chrome/ToolbarIconButton";
 import { XIcon } from "@/components/icons";
@@ -14,7 +14,12 @@ import { closeEditor } from "./editorActions";
 import { EditorDivider } from "./EditorDivider";
 import { fileName, useEditorStore, type EditorTab } from "./editorStore";
 import { EditorTabs } from "./EditorTabs";
-import { focusCode, tabElementId } from "./focusCode";
+import {
+  focusArea,
+  focusEditor,
+  noteShownFile,
+  tabElementId,
+} from "./focusCode";
 import { useRoom } from "./useRoom";
 
 /** Beside the terminals, or over them when there is no room for both. */
@@ -37,7 +42,7 @@ export function EditorArea({ projectId }: { projectId: string }) {
     <section
       aria-label={t("editor.region")}
       data-editor
-      // Has the keyboard when no file does.
+      // Has the keyboard when no code does.
       tabIndex={-1}
       className={cn(
         "z-10 flex min-h-0 flex-col bg-background -outline-offset-2",
@@ -99,6 +104,12 @@ function TabContent({ tab }: { tab: EditorTab }) {
   const reason = file?.readOnly ?? null;
   const hasCode =
     phase === "ready" && reason !== "tooLarge" && reason !== "notText";
+  const hasNoCode = !hasCode && phase !== "loading";
+  useLayoutEffect(
+    () =>
+      hasNoCode ? noteShownFile({ tabId: id, focus: focusArea }) : undefined,
+    [hasNoCode, id],
+  );
 
   return (
     <>
@@ -187,7 +198,8 @@ function ReadProblem({
         className="mt-3 text-xs"
         onClick={() => {
           void useEditorStore.getState().openFile({ projectId, root }, path);
-          focusCode();
+          // This button goes.
+          focusEditor();
         }}
       >
         {t("common.actions.retry")}

@@ -41,7 +41,7 @@ import {
 } from "./documents";
 import { fileName, useEditorStore } from "./editorStore";
 import { editorTheme } from "./editorTheme";
-import { noteShownCode } from "./focusCode";
+import { noteShownFile } from "./focusCode";
 import { saveTab } from "./saveTab";
 
 /** Null for a file whose language nobody knows. */
@@ -219,7 +219,7 @@ export function CodeEditor({
         (error) => console.warn("could not load the language", path, error),
       );
     }
-    const forget = noteShownCode({ tabId, focus: () => view.focus() });
+    const forget = noteShownFile({ tabId, focus: () => view.focus() });
 
     return () => {
       isShown = false;

@@ -1,11 +1,11 @@
-import { useOverlays } from "@/components/ui/overlay-mark";
+import { passKeyboardTo, useOverlays } from "@/components/ui/overlay-mark";
 import { useProjectStore } from "@/features/projects/projectStore";
 import { useEditorStore } from "./editorStore";
-import { isInCode, isInEditor } from "./keys";
+import { isInEditor } from "./keys";
 
-type ShownCode = { tabId: string; focus: () => void };
+type ShownFile = { tabId: string; focus: () => void };
 
-let shown: ShownCode | null = null;
+let shown: ShownFile | null = null;
 /** Asked for before the file was there, and who had the keyboard then. */
 let wanted: { tabId: string; from: Element | null } | null = null;
 
@@ -15,9 +15,13 @@ export const tabElementId = (id: string) => `${id}-tab`;
 export const focusTab = (id: string) =>
   document.getElementById(tabElementId(id))?.focus();
 
-/** Without a file, or for one without code. */
-export const focusArea = () =>
-  document.querySelector<HTMLElement>("[data-editor]")?.focus();
+/** For a file without code, or when there is none. */
+export function focusArea(): void {
+  const area = document.querySelector<HTMLElement>("[data-editor]");
+  if (!area) return;
+  area.focus();
+  passKeyboardTo(area);
+}
 
 /** The file that the user sees when the area is open. */
 export function chosenTab(): string | null {
@@ -27,26 +31,27 @@ export function chosenTab(): string | null {
 }
 
 /**
- * Gives the keyboard to the chosen file, as soon as its text is shown. False
- * when there is none, or when it is not on its way.
+ * Gives the keyboard to the chosen file as soon as it is shown: to its code, or
+ * to the area when it has none. False when no file is chosen.
  */
 export function focusCode(): boolean {
   const tabId = chosenTab();
   wanted = null;
   if (!tabId) return false;
-  // Until the next drawing it can still be the text of another file.
-  if (shown?.tabId === tabId) {
-    shown.focus();
-    return true;
-  }
-  wanted = { tabId, from: document.activeElement };
   const { tabs } = useEditorStore.getState();
-  return tabs.some(({ id, phase }) => id === tabId && phase === "loading");
+  const isLoading = tabs.some(
+    ({ id, phase }) => id === tabId && phase === "loading",
+  );
+  // Until the next drawing it can still be another file, or the last try.
+  if (shown?.tabId === tabId && !isLoading) shown.focus();
+  else wanted = { tabId, from: document.activeElement };
+  return true;
 }
 
-/** Without a file to write in, the area itself has the keyboard. */
+/** Until there is code, and without any, the area has the keyboard. */
 export function focusEditor(): void {
-  if (!focusCode()) focusArea();
+  focusArea();
+  focusCode();
 }
 
 function giveKeyboard(): void {
@@ -58,26 +63,24 @@ function giveKeyboard(): void {
   if (now === from || now === document.body) shown.focus();
 }
 
-/** For the view with the code. Gives a function that ends it. */
-export function noteShownCode(code: ShownCode): () => void {
-  shown = code;
+/** For what shows a file. Gives a function that ends it. */
+export function noteShownFile(file: ShownFile): () => void {
+  shown = file;
   // While developing, React takes the first view away again at once.
   queueMicrotask(giveKeyboard);
   return () => {
-    if (shown === code) shown = null;
+    if (shown === file) shown = null;
   };
 }
 
-/**
- * Whether the code, or the area without a file, had the keyboard before the
- * open dialogs and menus.
- */
+/** Whether the editor had the keyboard before the open dialogs and menus. */
 export function hadKeyboard(): boolean {
   const { from } = useOverlays.getState();
-  return isInCode(from) || Boolean(from?.matches("[data-editor]"));
+  return Boolean(
+    from?.some((place) => place.isConnected && place.matches("[data-editor]")),
+  );
 }
 
 /** The keyboard is in the editor, or was before the palette was opened. */
 export const isEditorMeant = (): boolean =>
-  isInEditor(document.activeElement) ||
-  isInEditor(useOverlays.getState().from);
+  isInEditor(document.activeElement) || hadKeyboard();

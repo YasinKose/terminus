@@ -858,6 +858,91 @@ describe("App shell", () => {
         expect(closing()).toMatchObject({ kind: "terminal", sessionId: "t1" });
       });
 
+      /** The file of the Git panel is a picture, or cannot be read. */
+      const withoutCode = {
+        "is a picture": () =>
+          read.mockImplementation(async (_, path) => ({
+            path,
+            text: "",
+            version: "v1",
+            stamp: "s1",
+            lineEnding: "lf",
+            hasBom: false,
+            byteSize: 10,
+            readOnly: "notText",
+          })),
+        "cannot be read": () => read.mockRejectedValue(new Error("gone")),
+      };
+
+      it.each(Object.entries(withoutCode))(
+        "stay in the area when the file %s",
+        async (_, prepare) => {
+          prepare();
+          await showShell(1400);
+          await userEvent.click(screen.getByTitle("src/app.ts"));
+          await waitFor(() => expect(editor()).toHaveFocus());
+          await keys(toggle);
+          expect(terminals()).toHaveFocus();
+          await keys(toggle);
+          expect(editor()).toHaveFocus();
+          await keys("{Meta>}k{/Meta}");
+          await palette();
+          await keys("{Escape}");
+          await waitFor(() => expect(editor()).toHaveFocus());
+          await keys("{Meta>}w{/Meta}");
+          expect(tabs()).toEqual([]);
+          expect(editor()).toHaveFocus();
+          expect(closing()).toBeNull();
+        },
+      );
+
+      it("type no letter of a shortcut that is still held down into the terminal", async () => {
+        await showShell(1400);
+        await openFile();
+        await hasCode();
+        const seen = vi.fn();
+        terminals().addEventListener("keydown", seen);
+        const press = { key: "e", code: "KeyE" };
+        fireEvent.keyDown(code()!, { ...press, metaKey: true });
+        expect(terminals()).toHaveFocus();
+        fireEvent.keyUp(terminals(), { key: "Meta" });
+        const rest = { ...press, repeat: true };
+        expect(fireEvent.keyDown(terminals(), rest)).toBe(false);
+        expect(seen).not.toHaveBeenCalled();
+      });
+
+      it("come back to the code after the settings that a click opened", async () => {
+        await showShell(1400);
+        await openFile();
+        await hasCode();
+        // As WebKit does it: a click takes them, and the button does not get them.
+        act(() => (code() as HTMLElement).blur());
+        fireEvent.click(screen.getByRole("button", { name: /settings/i }));
+        await screen.findByRole("dialog");
+        await keys("{Escape}");
+        await hasCode();
+      });
+
+      it("go to the terminal on the left of the code, and back", async () => {
+        await showShell(1400);
+        await openFile();
+        await hasCode();
+        await keys("{Meta>}{Alt>}{ArrowLeft}{/Alt}{/Meta}");
+        expect(terminals()).toHaveFocus();
+        await keys("{Meta>}{Alt>}{ArrowRight}{/Alt}{/Meta}");
+        expect(code()).toHaveFocus();
+        for (const [name, gets] of [
+          ["focus pane on the left", hasTerminal],
+          ["focus pane on the right", hasCode],
+        ] as const) {
+          await keys("{Meta>}k{/Meta}");
+          await userEvent.type(await palette(), `${name}{Enter}`);
+          await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+          await gets();
+        }
+        expect(editor()).toBeVisible();
+      });
+
       it("close the file from the palette, and stay in the area", async () => {
         await showShell(1400);
         await openFile();

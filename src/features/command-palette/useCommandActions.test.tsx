@@ -6,7 +6,8 @@ import {
   resetEditorForTests,
   useEditorStore,
 } from "@/features/editor/editorStore";
-import { tabElementId } from "@/features/editor/focusCode";
+import { hadKeyboard, tabElementId } from "@/features/editor/focusCode";
+import { useAttentionStore } from "@/features/notifications/attention";
 import { createTerminalLeaf, type TerminalLeaf } from "@/features/panes/model";
 import { useProjectStore } from "@/features/projects/projectStore";
 import {
@@ -163,6 +164,7 @@ describe("with the editor", () => {
   }
   const code = () => screen.getByRole("textbox", { name: "code" });
   const goToCode = () => code().focus();
+  const region = () => screen.getByRole("region", { name: "Editor" });
 
   beforeEach(() => {
     useProjectStore.setState({ activeProjectId: "p1" });
@@ -186,13 +188,13 @@ describe("with the editor", () => {
     act(closePane);
     expect(paths()).toEqual(["a.ts"]);
     // Until its code is there, it is not in the terminal.
-    expect(screen.getByRole("button", { name: "a.ts" })).toHaveFocus();
+    expect(region()).toHaveFocus();
     expect(focus).not.toHaveBeenCalled();
     act(closePane);
     expect(paths()).toEqual([]);
     expect(store().isOpen).toBe(true);
     // The next press is not for a terminal yet.
-    expect(screen.getByRole("region", { name: "Editor" })).toHaveFocus();
+    expect(region()).toHaveFocus();
     expect(focus).not.toHaveBeenCalled();
     act(closePane);
     expect(store().isOpen).toBe(false);
@@ -247,6 +249,148 @@ describe("with the editor", () => {
     act(toggleEditor);
     expect(store().isOpen).toBe(true);
     expect(focus).toHaveBeenCalledOnce();
+  });
+
+  describe("and the keys that go from one to the next", () => {
+    const sides = ["left", "right", "top", "bottom"] as const;
+    afterEach(() => useAttentionStore.setState({ waiting: {}, since: {} }));
+    /** As in a terminal, whose keyboard is only noted here. */
+    const elsewhere = () => {
+      const { activeElement } = document;
+      if (activeElement instanceof HTMLElement) activeElement.blur();
+    };
+
+    it("gives the keyboard to the terminal on its left, and nothing else", async () => {
+      await open("a.ts");
+      const { focusNeighborPane } = commands();
+      goToCode();
+      for (const side of sides.slice(1)) await focusNeighborPane(side);
+      expect(code()).toHaveFocus();
+      expect(focus).not.toHaveBeenCalled();
+      await focusNeighborPane("left");
+      expect(focus).toHaveBeenCalledOnce();
+      expect(store().isOpen).toBe(true);
+
+      act(() => screen.getByRole("button", { name: "a.ts" }).focus());
+      await focusNeighborPane("left");
+      expect(focus).toHaveBeenCalledTimes(2);
+    });
+
+    it("gives it to the editor on the right of the last terminal", async () => {
+      await open("a.ts");
+      const { focusNeighborPane } = commands();
+      elsewhere();
+      for (const side of ["left", "top", "bottom"] as const) {
+        await focusNeighborPane(side);
+      }
+      expect(document.body).toHaveFocus();
+      await focusNeighborPane("right");
+      expect(region()).toHaveFocus();
+      expect(focus).not.toHaveBeenCalled();
+    });
+
+    it("goes to the next terminal first", async () => {
+      await open("a.ts");
+      const { focusNeighborPane } = commands();
+      useWorkspaceStore.setState(({ workspaces }) => ({
+        workspaces: workspaces.map((workspace) => ({
+          ...workspace,
+          rootJson: JSON.stringify({
+            type: "split",
+            id: "s",
+            direction: "row",
+            sizes: [50, 50],
+            children: [createTerminalLeaf("t1"), createTerminalLeaf("t2")],
+          }),
+        })),
+      }));
+      const saveWorkspace = vi
+        .spyOn(useWorkspaceStore.getState(), "saveWorkspace")
+        .mockImplementation(async (record) => {
+          const saved = { ...record, initialized: true };
+          useWorkspaceStore.setState({ workspaces: [saved] });
+          return saved;
+        });
+      elsewhere();
+      await focusNeighborPane("right");
+      expect(saveWorkspace).toHaveBeenCalledOnce();
+      expect(document.body).toHaveFocus();
+      await focusNeighborPane("right");
+      expect(region()).toHaveFocus();
+      expect(saveWorkspace).toHaveBeenCalledOnce();
+      saveWorkspace.mockRestore();
+    });
+
+    it.each([
+      ["the area covers the terminals", { covers: true }, null],
+      ["a terminal is looked at", { covers: false }, "t1"],
+      ["the area is closed", { isOpen: false }, null],
+    ])("leaves the keyboard where it is while %s", async (_, state, previewed) => {
+      await open("a.ts");
+      const { focusNeighborPane } = commands();
+      act(() => useEditorStore.setState(state));
+      useUiStore.setState({ previewed });
+      elsewhere();
+      await focusNeighborPane("right");
+      expect(document.body).toHaveFocus();
+      if (store().isOpen) {
+        goToCode();
+        for (const side of sides) await focusNeighborPane(side);
+        expect(code()).toHaveFocus();
+      }
+      expect(focus).not.toHaveBeenCalled();
+    });
+
+    it("goes to the terminal beside it when only that one waits", async () => {
+      await open("a.ts");
+      const { nextWaiting } = commands();
+      useAttentionStore.setState({ waiting: { t1: "blocked" }, since: { t1: 1 } });
+      goToCode();
+      await nextWaiting();
+      expect(focus).toHaveBeenCalledOnce();
+      expect(info).not.toHaveBeenCalled();
+      // There already.
+      elsewhere();
+      await nextWaiting();
+      expect(focus).toHaveBeenCalledOnce();
+      expect(info).toHaveBeenCalledExactlyOnceWith(
+        "Only this terminal is waiting for you.",
+      );
+    });
+
+    it("stays in the code while another terminal is looked at", async () => {
+      await open("a.ts");
+      const { nextWaiting } = commands();
+      useAttentionStore.setState({ waiting: { t1: "blocked" }, since: { t1: 1 } });
+      useUiStore.setState({ previewed: "t2" });
+      goToCode();
+      await nextWaiting();
+      expect(focus).not.toHaveBeenCalled();
+      expect(info).toHaveBeenCalledOnce();
+    });
+
+    it("says that none waits, and stays in the code", async () => {
+      await open("a.ts");
+      goToCode();
+      await commands().nextWaiting();
+      expect(code()).toHaveFocus();
+      expect(focus).not.toHaveBeenCalled();
+      expect(info).toHaveBeenCalledOnce();
+    });
+
+    it("changes who gets the keyboard after the palette, too", async () => {
+      await open("a.ts");
+      const { focusNeighborPane } = commands();
+      goToCode();
+      const palette = render(<OverlayMark />);
+      expect(hadKeyboard()).toBe(true);
+      await focusNeighborPane("left");
+      expect(hadKeyboard()).toBe(false);
+      elsewhere();
+      await focusNeighborPane("right");
+      expect(hadKeyboard()).toBe(true);
+      palette.unmount();
+    });
   });
 });
 

@@ -5,7 +5,7 @@ import {
   resetEditorForTests,
   useEditorStore,
 } from "@/features/editor/editorStore";
-import { hadKeyboard, noteShownCode } from "@/features/editor/focusCode";
+import { hadKeyboard, noteShownFile } from "@/features/editor/focusCode";
 import { createTerminalLeaf } from "@/features/panes/model";
 import { useProjectStore } from "@/features/projects/projectStore";
 import { useUiStore } from "@/features/ui/uiStore";
@@ -94,6 +94,7 @@ describe("with an editor", () => {
             <textarea aria-label="code" />
           </div>
         </section>
+        <button type="button">elsewhere</button>
         {Array.from({ length: dialogs }, (_, index) => (
           <div key={index}>
             <OverlayMark />
@@ -117,7 +118,7 @@ describe("with an editor", () => {
       selected: { p: "tab" },
     });
     const { rerender } = render(<Editor dialogs={0} />);
-    endCode = noteShownCode({ tabId: "tab", focus: () => code().focus() });
+    endCode = noteShownFile({ tabId: "tab", focus: () => code().focus() });
     act(() => vi.runAllTimers());
     return (dialogs: number) => rerender(<Editor dialogs={dialogs} />);
   }
@@ -158,17 +159,59 @@ describe("with an editor", () => {
     expect(code()).toHaveFocus();
   });
 
+  const elsewhere = () => screen.getByRole("button", { name: "elsewhere" });
+  const tab = () => screen.getByRole("button", { name: "a.ts" });
+
   it("gives it to the terminal if it was somewhere else, also next time", () => {
     const open = show();
-    for (const place of [code(), screen.getByRole("button"), null]) {
-      code().blur();
-      place?.focus();
+    for (const place of [code(), elsewhere(), tab()]) {
+      place.focus();
       focus.mockClear();
       open(1);
+      expect(hadKeyboard()).toBe(place !== elsewhere());
       open(0);
       settle();
-      expect(focus).toHaveBeenCalledTimes(place === code() ? 0 : 1);
+      expect(focus).toHaveBeenCalledTimes(place === elsewhere() ? 1 : 0);
+      if (place !== elsewhere()) expect(code()).toHaveFocus();
     }
+  });
+
+  it("gives it to the area when what had it there is gone", () => {
+    const open = show();
+    tab().focus();
+    open(1);
+    tab().remove();
+    open(0);
+    settle();
+    expect(code()).toHaveFocus();
+    expect(focus).not.toHaveBeenCalled();
+  });
+
+  // In WebKit, a click on a button takes the keyboard and gives it to nobody.
+  it("gives it back to the code that lost it to nobody", () => {
+    const open = show();
+    code().focus();
+    code().blur();
+    expect(document.body).toHaveFocus();
+    open(1);
+    expect(hadKeyboard()).toBe(true);
+    open(0);
+    settle();
+    expect(code()).toHaveFocus();
+    expect(focus).not.toHaveBeenCalled();
+  });
+
+  it("takes it from no terminal that had it later, and lost it as well", () => {
+    const open = show();
+    code().focus();
+    // As xterm does: something of the terminal gets it.
+    elsewhere().focus();
+    elsewhere().blur();
+    open(1);
+    expect(hadKeyboard()).toBe(false);
+    open(0);
+    settle();
+    expect(focus).toHaveBeenCalledOnce();
   });
 
   it.each([

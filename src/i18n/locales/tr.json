@@ -544,6 +544,12 @@
     },
     "hide": "Gizle; içinde çalışanlar devam eder"
   },
+  "editor": {
+    "problems": {
+      "keepsChanging": "Bu dosya tam şu anda değiştiriliyor. Hiçbir şey kaydedilmedi; biraz sonra yeniden deneyin.",
+      "notShown": "Bu dosyanın şimdiki içeriği burada gösterilemiyor: çok büyük ya da bir metin dosyası değil. Hiçbir şey kaydedilmedi."
+    }
+  },
   "sourcePreview": {
     "region": "Kaynak önizlemesi",
     "readOnly": "Salt okunur",

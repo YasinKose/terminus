@@ -71,5 +71,15 @@ export const tauriEditorApi: EditorApi = {
       input: { ...place, path, text, lineEnding, hasBom, version },
     }),
   look: (place, files) =>
-    invoke<KnownFile[]>("editor_look", { input: { ...place, files } }),
+    invoke<KnownFile[]>("editor_look", {
+      input: {
+        ...place,
+        // Not the text, if there is one.
+        files: files.map(({ path, stamp, version }) => ({
+          path,
+          stamp,
+          version,
+        })),
+      },
+    }),
 };

@@ -1,0 +1,313 @@
+import { create } from "zustand";
+import i18n from "@/i18n";
+import { errorMessage } from "@/lib/errors";
+import {
+  tauriEditorApi,
+  type EditorApi,
+  type EditorPlace,
+  type TextFile,
+} from "@/lib/tauri/editor";
+import { tauriSettingsApi } from "@/lib/tauri/settings";
+
+const SHARE_KEY = "editor.share";
+const TREE_KEY = "editor.tree";
+
+export type EditorTab = {
+  id: string;
+  projectId: string;
+  root: string;
+  path: string;
+  /** What the Git panel said about the file when it was opened there. */
+  gitStatus: string | null;
+  phase: "loading" | "ready" | "failed";
+  /** For the user: why it could not be read, or was not saved. */
+  problem: string | null;
+  file: Omit<TextFile, "text" | "version" | "stamp"> | null;
+  /** The version that Save may replace; null: there must be no file yet. */
+  accepted: string | null;
+  stamp: string | null;
+  /** The text differs from the one on the disk, as far as that is known. */
+  isDirty: boolean;
+  isSaving: boolean;
+  /** What somebody else did to the file, until the user has decided. */
+  outside: { kind: "changed"; version: string } | { kind: "deleted" } | null;
+  /** The version that is shown beside the text of the user. */
+  difference: { version: string } | null;
+};
+
+export type EditorStoreState = {
+  isOpen: boolean;
+  /** Of the space without the side panel; null until the user chose one. */
+  share: number | null;
+  wantsTree: boolean;
+  /** Over the terminals, for want of room. */
+  covers: boolean;
+  /** The tree is wanted and has room. */
+  showsTree: boolean;
+  openedLast: "editor" | "panel";
+  /** Of all projects, without their text: that is in `documents.ts`. */
+  tabs: EditorTab[];
+  /** Tab that is shown, per project. */
+  selected: Record<string, string | null>;
+  setApi: (api: EditorApi) => void;
+  hydrate: (settings: Record<string, unknown>) => void;
+  setOpen: (isOpen: boolean) => void;
+  setShare: (share: number) => void;
+  setWantsTree: (wants: boolean) => void;
+  /** Without a `gitStatus` the known one stays. */
+  openFile: (
+    place: EditorPlace,
+    path: string,
+    gitStatus?: string | null,
+  ) => Promise<void>;
+  selectTab: (id: string) => void;
+  /** Asks nothing: unsaved text is gone. */
+  dropTab: (id: string) => void;
+  dropProject: (projectId: string) => void;
+  noteEdit: (id: string, isDirty: boolean) => void;
+  /** Gives whether the text is on the disk now. */
+  save: (id: string) => Promise<boolean>;
+};
+
+let api: EditorApi = tauriEditorApi;
+
+type Documents = typeof import("./documents");
+/** CodeMirror comes with the first file, not when Terminus starts. */
+let documents: Documents | null = null;
+const loadDocuments = async (): Promise<Documents> =>
+  (documents ??= await import("./documents"));
+
+let lastId = 0;
+/** Saves that run, per file: its tab may be a new one by now. */
+const saving = new Map<string, Promise<boolean>>();
+const fileKey = ({ root, path }: EditorTab) => JSON.stringify([root, path]);
+
+const tabOf = (id: string): EditorTab | undefined =>
+  useEditorStore.getState().tabs.find((tab) => tab.id === id);
+
+/** Does nothing for a tab that is gone. */
+function change(id: string, next: Partial<EditorTab>): void {
+  if (!tabOf(id)) return;
+  useEditorStore.setState((s) => ({
+    tabs: s.tabs.map((tab) => (tab.id === id ? { ...tab, ...next } : tab)),
+  }));
+}
+
+function saveSetting(key: string, value: unknown): void {
+  tauriSettingsApi
+    .saveSetting(key, value)
+    .catch((error) =>
+      console.warn("could not save how the editor looks", error),
+    );
+}
+
+/** Only a version that the user has seen is replaced. */
+async function write(tab: EditorTab): Promise<boolean> {
+  const { id, projectId, root, path, file, accepted } = tab;
+  const text = documents?.stateOf(id)?.doc.toString();
+  if (!documents || !file || text === undefined) return false;
+  change(id, { isSaving: true });
+  try {
+    const written = await api.write({ projectId, root }, path, {
+      text,
+      lineEnding: file.lineEnding,
+      hasBom: file.hasBom,
+      version: accepted,
+    });
+    if (written.kind === "saved") {
+      documents.noteOutside(id, null);
+      change(id, {
+        accepted: written.version,
+        stamp: written.stamp,
+        // More may have been typed since.
+        isDirty: documents.setBase(id, text),
+        problem: null,
+        outside: null,
+        difference: null,
+      });
+      return true;
+    }
+    if (written.kind === "deleted") {
+      documents.noteOutside(id, null);
+      change(id, { outside: { kind: "deleted" }, difference: null });
+      return false;
+    }
+    const { version } = written.file;
+    if (version === null) {
+      change(id, { problem: i18n.t("editor.problems.notShown") });
+    } else if (version === accepted) {
+      change(id, { problem: i18n.t("editor.problems.keepsChanging") });
+    } else {
+      documents.noteOutside(id, written.file);
+      change(id, {
+        outside: { kind: "changed", version },
+        difference: { version },
+      });
+    }
+    return false;
+  } catch (error) {
+    change(id, { problem: errorMessage(error) });
+    return false;
+  } finally {
+    change(id, { isSaving: false });
+  }
+}
+
+export const useEditorStore = create<EditorStoreState>((set, get) => ({
+  isOpen: false,
+  share: null,
+  wantsTree: true,
+  covers: false,
+  showsTree: false,
+  openedLast: "editor",
+  tabs: [],
+  selected: {},
+
+  setApi: (next) => {
+    api = next;
+  },
+
+  hydrate: (settings) => {
+    const share = settings[SHARE_KEY];
+    const wantsTree = settings[TREE_KEY];
+    set({
+      share:
+        typeof share === "number" && share > 0 && share < 1 ? share : null,
+      wantsTree: typeof wantsTree === "boolean" ? wantsTree : true,
+    });
+  },
+
+  setOpen: (isOpen) =>
+    set(isOpen ? { isOpen, openedLast: "editor" } : { isOpen }),
+  setShare: (share) => {
+    set({ share });
+    saveSetting(SHARE_KEY, share);
+  },
+  setWantsTree: (wantsTree) => {
+    set({ wantsTree });
+    saveSetting(TREE_KEY, wantsTree);
+  },
+
+  openFile: async (place, path, gitStatus) => {
+    const { projectId, root } = place;
+    const known = get().tabs.find(
+      (tab) =>
+        tab.projectId === projectId && tab.root === root && tab.path === path,
+    );
+    const id = known?.id ?? `editor-tab-${(lastId += 1)}`;
+    if (!known) {
+      const tab: EditorTab = {
+        id,
+        projectId,
+        root,
+        path,
+        gitStatus: null,
+        phase: "loading",
+        problem: null,
+        file: null,
+        accepted: null,
+        stamp: null,
+        isDirty: false,
+        isSaving: false,
+        outside: null,
+        difference: null,
+      };
+      set((s) => ({ tabs: [...s.tabs, tab] }));
+    }
+    if (gitStatus !== undefined) change(id, { gitStatus });
+    get().selectTab(id);
+    get().setOpen(true);
+    if (known && known.phase !== "failed") return;
+
+    change(id, { phase: "loading", problem: null });
+    try {
+      const [texts, read] = await Promise.all([
+        loadDocuments(),
+        api.read({ projectId, root }, path),
+      ]);
+      if (!tabOf(id)) return;
+      const { text, version, stamp, ...file } = read;
+      texts.openDocument(id, text);
+      change(id, { phase: "ready", file, accepted: version, stamp });
+    } catch (error) {
+      change(id, { phase: "failed", problem: errorMessage(error) });
+    }
+  },
+
+  selectTab: (id) => {
+    const tab = tabOf(id);
+    if (!tab) return;
+    set((s) => ({ selected: { ...s.selected, [tab.projectId]: id } }));
+  },
+
+  dropTab: (id) => {
+    const tab = tabOf(id);
+    if (!tab) return;
+    documents?.dropDocument(id);
+    set((s) => {
+      const tabs = s.tabs.filter((other) => other.id !== id);
+      if (s.selected[tab.projectId] !== id) return { tabs };
+      const row = s.tabs.filter((other) => other.projectId === tab.projectId);
+      const place = row.findIndex((other) => other.id === id);
+      const neighbour = row[place + 1] ?? row[place - 1];
+      return {
+        tabs,
+        selected: { ...s.selected, [tab.projectId]: neighbour?.id ?? null },
+      };
+    });
+  },
+
+  dropProject: (projectId) => {
+    for (const tab of get().tabs) {
+      if (tab.projectId === projectId) documents?.dropDocument(tab.id);
+    }
+    set((s) => {
+      const { [projectId]: _gone, ...selected } = s.selected;
+      const tabs = s.tabs.filter((tab) => tab.projectId !== projectId);
+      return { tabs, selected };
+    });
+  },
+
+  // At every key press, so it tells nobody when nothing is new.
+  noteEdit: (id, isDirty) => {
+    if (tabOf(id)?.isDirty !== isDirty) change(id, { isDirty });
+  },
+
+  save: async (id) => {
+    for (;;) {
+      const tab = tabOf(id);
+      if (tab?.phase !== "ready" || tab.file?.readOnly) return false;
+      const key = fileKey(tab);
+      const other = saving.get(key);
+      if (!other) {
+        const isOnDisk = tab.accepted !== null && !tab.outside && !tab.isDirty;
+        if (isOnDisk) {
+          change(id, { problem: null });
+          return true;
+        }
+        const own = write(tab).finally(() => saving.delete(key));
+        saving.set(key, own);
+        return own;
+      }
+      await other;
+    }
+  },
+}));
+
+export function hidesTerminals(): boolean {
+  const { isOpen, covers } = useEditorStore.getState();
+  return isOpen && covers;
+}
+
+/** Closes the area only when it covers the terminals. The tabs stay. */
+export function revealTerminals(): void {
+  if (hidesTerminals()) useEditorStore.getState().setOpen(false);
+}
+
+export function resetEditorForTests(): void {
+  const { tabs } = useEditorStore.getState();
+  for (const tab of tabs) documents?.dropDocument(tab.id);
+  saving.clear();
+  api = tauriEditorApi;
+  useEditorStore.setState(useEditorStore.getInitialState(), true);
+}

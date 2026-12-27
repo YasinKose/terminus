@@ -544,6 +544,12 @@
     },
     "hide": "Hide; what runs in it goes on"
   },
+  "editor": {
+    "problems": {
+      "keepsChanging": "This file is being changed right now. Nothing was saved; try again in a moment.",
+      "notShown": "What is in this file now cannot be shown here: it is too large or not a text file. Nothing was saved."
+    }
+  },
   "sourcePreview": {
     "region": "Source preview",
     "readOnly": "Read only",

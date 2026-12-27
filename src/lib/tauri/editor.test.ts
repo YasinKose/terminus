@@ -60,4 +60,28 @@ describe("tauriEditorApi", () => {
       },
     ]);
   });
+
+  it("looks at open files without sending their text", async () => {
+    const open = {
+      path: "a.ts",
+      text: "a",
+      version: "v",
+      stamp: "s",
+      lineEnding: "lf" as const,
+      hasBom: false,
+      byteSize: 1,
+      readOnly: null,
+    };
+    await tauriEditorApi.look(place, [open]);
+    expect(invokeMock.mock.calls[0]).toStrictEqual([
+      "editor_look",
+      {
+        input: {
+          projectId: "proj-1",
+          root: "/w",
+          files: [{ path: "a.ts", stamp: "s", version: "v" }],
+        },
+      },
+    ]);
+  });
 });

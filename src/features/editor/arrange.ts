@@ -13,26 +13,11 @@ export type Arrangement = {
   width: number;
 };
 
-/** `room` is enough for the terminals and the code. */
-function beside(
-  room: number,
-  share: number | null,
-  wantsTree: boolean,
-): Omit<Arrangement, "gives"> {
-  const tree = wantsTree && room - TREE_WIDTH >= MIN_BOTH;
-  const least = MIN_CODE + (tree ? TREE_WIDTH : 0);
-  const width = Math.max(least, room * (share ?? 0.5));
-  return {
-    tree,
-    covers: false,
-    width: Math.min(width, room - MIN_TERMINALS),
-  };
-}
-
 /**
  * Who gets how much of the space that terminals, editor, and side panel share.
  * The tree folds away first, then the one of editor and panel that was opened
- * earlier closes. Only then the editor covers the terminals.
+ * earlier closes. When that is still not enough, the editor covers the
+ * terminals.
  */
 export function arrange({
   space,
@@ -54,13 +39,29 @@ export function arrange({
 }): Arrangement {
   const room = Math.max(0, space - panel);
   if (room >= MIN_BOTH) {
-    return { gives: null, ...beside(room, share, wantsTree) };
+    const tree = wantsTree && room - TREE_WIDTH >= MIN_BOTH;
+    const least = MIN_CODE + (tree ? TREE_WIDTH : 0);
+    const width = Math.max(least, room * (share ?? 0.5));
+    return {
+      gives: null,
+      tree,
+      covers: false,
+      width: Math.min(width, room - MIN_TERMINALS),
+    };
   }
   if (panel > 0 && openedLast === "panel") {
     return { gives: "editor", tree: false, covers: false, width: 0 };
   }
-  if (panel > 0 && !panelHoldsWork && space >= MIN_BOTH) {
-    return { gives: "panel", ...beside(space, share, wantsTree) };
+  if (panel > 0 && !panelHoldsWork) {
+    const without = arrange({
+      space,
+      share,
+      wantsTree,
+      panel: 0,
+      panelHoldsWork,
+      openedLast,
+    });
+    return { ...without, gives: "panel" };
   }
   return {
     gives: null,

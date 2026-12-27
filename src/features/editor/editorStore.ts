@@ -112,7 +112,10 @@ export type EditorStoreState = {
    * shown at once; else the user is asked. For a tab that is not being saved.
    */
   noteOutside: (id: string, file: TextFile | null) => void;
-  /** Of the difference the one that it shows. Can be undone. */
+  /**
+   * Of the difference the one that it shows. One undo gives the own text back,
+   * also when others have written again after it.
+   */
   takeOther: (id: string) => void;
   /** The next Save may replace the version from outside. */
   keepMine: (id: string) => void;
@@ -185,6 +188,20 @@ function saveSetting(key: string, value: unknown): void {
 export const hasNoText = (reason: ReadOnlyReason | null): boolean =>
   reason === "tooLarge" || reason === "notText";
 
+/**
+ * Why the text cannot be saved, or null. That was about a file that is gone when
+ * it was deleted: any text can be written to a new one.
+ */
+export function readOnlyReason({
+  file,
+  outside,
+  isDirty,
+}: EditorTab): ReadOnlyReason | null {
+  const reason = file?.readOnly ?? null;
+  const hasText = isDirty || !hasNoText(reason);
+  return outside?.kind === "deleted" && hasText ? null : reason;
+}
+
 /** Until then, Save writes nothing. */
 export const isUndecided = ({ outside, difference }: EditorTab): boolean =>
   difference !== null || outside?.kind === "changed";
@@ -212,6 +229,12 @@ export const noteStamp = (id: string, stamp: string): void =>
 function accept(id: string, seen: TextFile, stamp: string | null): void {
   if (!documents) return;
   const { text, version, stamp: _stamp, ...file } = seen;
+  const before = tabOf(id)?.file;
+  if (before && hasNoText(file.readOnly)) {
+    // Nobody has read it, so it says nothing about these.
+    file.lineEnding = before.lineEnding;
+    file.hasBom = before.hasBom;
+  }
   documents.noteDifference(id, null);
   documents.noteOutside(id, null);
   const isDirty = documents.setBase(id, text);
@@ -226,13 +249,50 @@ function accept(id: string, seen: TextFile, stamp: string | null): void {
   useEditorStore.getState().noteEdit(id, isDirty);
 }
 
-/** For the version of a question. One that came after it is a new question. */
+/** See `noteOutside` of the store. `asks`: also when there are no own changes. */
+function noteOther(id: string, file: TextFile | null, asks = false): void {
+  const tab = tabOf(id);
+  if (!documents || tab?.phase !== "ready") return;
+  // Of a deleted one, `read` gives the text of the last commit.
+  if (!file || file.stamp === null) {
+    documents.noteOutside(id, null);
+    change(id, { outside: { kind: "deleted" }, stamp: null, problem: null });
+    return;
+  }
+  const { text, version, stamp, readOnly } = file;
+  // Not the flag: a tab that is not on screen may have been changed.
+  const hasOwn = documents.differsFromBase(id);
+  const isSame =
+    !hasNoText(readOnly) && documents.stateOf(id)?.doc.toString() === text;
+  if (isSame || !(hasOwn || asks)) {
+    // First: when it fails, the next look has to find the file once more.
+    documents.replaceText(id, text, false);
+    accept(id, file, stamp);
+    return;
+  }
+  // While a difference is shown, that one counts as seen after it.
+  if (version !== null && version === tab.accepted && !tab.difference) {
+    documents.noteOutside(id, null);
+    change(id, { stamp, outside: null, problem: null });
+  } else {
+    documents.noteOutside(id, file);
+    change(id, {
+      stamp,
+      outside: { kind: "changed", version, readOnly },
+      problem: null,
+    });
+  }
+  useEditorStore.getState().noteEdit(id, hasOwn);
+}
+
+/**
+ * For the version of a question. One that came after it is a new question, also
+ * without own changes: the user has just decided for a text and has to see it.
+ */
 function acceptAsked(tab: EditorTab, asked: TextFile): void {
   const newest = documents?.outsideOf(tab.id) ?? null;
   accept(tab.id, asked, tab.stamp);
-  if (newest?.version !== asked.version) {
-    useEditorStore.getState().noteOutside(tab.id, newest);
-  }
+  if (newest?.version !== asked.version) noteOther(tab.id, newest, true);
 }
 
 /** Only a version that the user has seen is replaced. */
@@ -254,6 +314,8 @@ async function write(tab: EditorTab, version: string | null): Promise<boolean> {
       // More may have been typed since. Nothing has when the tab is gone.
       const isDirty = documents.setBase(id, text);
       change(id, {
+        // It was gone, and is the user's own now.
+        file: { ...file, readOnly: null },
         accepted: written.version,
         stamp: written.stamp,
         isDirty,
@@ -412,7 +474,7 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
   save: async (id, { creates = false, signal } = {}) => {
     for (;;) {
       const tab = tabOf(id);
-      if (tab?.phase !== "ready" || tab.file?.readOnly) return false;
+      if (tab?.phase !== "ready" || readOnlyReason(tab)) return false;
       if (signal?.aborted || areFilesClosing(tab.projectId)) return false;
       if (isUndecided(tab) || (tab.outside && !creates)) {
         // It was about another try.
@@ -438,46 +500,14 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
     }
   },
 
-  noteOutside: (id, file) => {
-    const tab = tabOf(id);
-    if (!documents || tab?.phase !== "ready") return;
-    // Of a deleted one, `read` gives the text of the last commit.
-    if (!file || file.stamp === null) {
-      documents.noteOutside(id, null);
-      change(id, { outside: { kind: "deleted" }, stamp: null, problem: null });
-      return;
-    }
-    const { text, version, stamp, readOnly } = file;
-    // Not the flag: a tab that is not on screen may have been changed.
-    const hasOwn =
-      documents.differsFromBase(id) &&
-      (hasNoText(readOnly) || documents.stateOf(id)?.doc.toString() !== text);
-    if (!hasOwn) {
-      // First: when it fails, the next look has to find the file once more.
-      documents.replaceText(id, text, false);
-      accept(id, file, stamp);
-      return;
-    }
-    // While a difference is shown, that one counts as seen after it.
-    if (version !== null && version === tab.accepted && !tab.difference) {
-      documents.noteOutside(id, null);
-      change(id, { stamp, outside: null, problem: null });
-    } else {
-      documents.noteOutside(id, file);
-      change(id, {
-        stamp,
-        outside: { kind: "changed", version, readOnly },
-        problem: null,
-      });
-    }
-    get().noteEdit(id, true);
-  },
+  noteOutside: (id, file) => noteOther(id, file),
 
   takeOther: (id) => {
     const tab = tabOf(id);
     const file = documents?.differenceOf(id) ?? documents?.outsideOf(id);
     if (!documents || !tab || !file) return;
     documents.replaceText(id, file.text, true);
+    documents.noteTaken(id);
     acceptAsked(tab, file);
   },
 
@@ -506,6 +536,7 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
       change(id, { difference: null });
       return;
     }
+    if (isTaken) documents.noteTaken(id);
     acceptAsked(tab, shown);
   },
 }));

@@ -110,6 +110,8 @@ type CodeEditorProps = {
   tabId: string;
   path: string;
   isReadOnly: boolean;
+  /** Undo and redo work also when it is read only. */
+  canGoBack: boolean;
   /** The version that is shown beside the text: see `differenceOf`. */
   difference: string | null;
   /** Line and column of the cursor. */
@@ -126,6 +128,7 @@ export function CodeEditor({
   tabId,
   path,
   isReadOnly,
+  canGoBack,
   difference,
   onPlace,
   onSave,
@@ -186,7 +189,7 @@ export function CodeEditor({
       EditorState.tabSize.of(2),
       indentUnit.of(indentIn(state.sliceDoc(0, 20_000))),
       EditorState.phrases.of(phrases(t)),
-      isReadOnly ? readOnlyCode : [],
+      isReadOnly ? readOnlyCode(canGoBack) : keymap.of(historyKeymap),
       EditorView.contentAttributes.of({
         "aria-label": t("editor.code", { path }),
         spellcheck: "false",
@@ -203,7 +206,6 @@ export function CodeEditor({
           },
         },
         ...searchKeymap,
-        ...historyKeymap,
         ...foldKeymap,
         ...defaultKeymap,
         indentWithTab,
@@ -275,7 +277,7 @@ export function CodeEditor({
       if (isPlaced) noteScroll(tabId, view.scrollSnapshot());
       detach();
     };
-  }, [tabId, path, isReadOnly, difference, onPlace, onSave, t]);
+  }, [tabId, path, isReadOnly, canGoBack, difference, onPlace, onSave, t]);
 
   // Below the other one: the text is noted before the view goes.
   useLayoutEffect(() => {

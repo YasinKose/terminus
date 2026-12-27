@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils/cn";
 import {
   hasNoText,
+  readOnlyReason,
   useEditorStore,
   type EditorTab,
   type Outside,
@@ -14,7 +15,7 @@ import { focusEditor, passOnFrom } from "./focusCode";
 /** What the user can decide about a file that somebody else has changed. */
 export function OutsideBar({ tab }: { tab: EditorTab }) {
   const { t } = useTranslation();
-  const { id, file, outside, difference } = tab;
+  const { id, outside, difference } = tab;
   const { takeOther, keepMine, openDifference, closeDifference } =
     useEditorStore.getState();
 
@@ -57,7 +58,7 @@ export function OutsideBar({ tab }: { tab: EditorTab }) {
   return (
     <Bar key={`${outside.kind} ${readOnly}`}>
       <p className="min-w-0 flex-1 basis-44 text-pretty">
-        {t(`editor.outside.${textFor(outside, file?.readOnly === null)}`)}
+        {t(`editor.outside.${textFor(outside, readOnlyReason(tab) === null)}`)}
       </p>
       {outside.kind === "changed" ? (
         <div className="flex flex-wrap gap-1.5">

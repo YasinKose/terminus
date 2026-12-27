@@ -1,5 +1,11 @@
-import { history, undo } from "@codemirror/commands";
-import { EditorState, StateEffect } from "@codemirror/state";
+import {
+  history,
+  isolateHistory,
+  redo,
+  undo,
+  undoDepth,
+} from "@codemirror/commands";
+import { EditorState, StateEffect, Transaction } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TextFile } from "@/lib/tauri/editor";
@@ -8,9 +14,11 @@ import {
   differenceOf,
   differsFromBase,
   dropDocument,
+  hasTaken,
   noteDifference,
   noteOutside,
   noteScroll,
+  noteTaken,
   openDocument,
   outsideOf,
   replaceText,
@@ -174,6 +182,48 @@ describe("documents", () => {
     expect(textOf("a")).toBe("four\n");
     expect(scrollOf("a")?.value.range.from ?? 0).toBeLessThanOrEqual(5);
     view.destroy();
+  });
+
+  // `replaceText` relies on it, and no documentation promises it. If this fails
+  // after an update, a text that others change after "Take the other version"
+  // needs another way into the step before it.
+  it('relies on CodeMirror to join "input.type.compose" to the last step', () => {
+    let state = EditorState.create({ doc: "mine", extensions: history() });
+    const step = (insert: string, time: number, userEvent?: string) => {
+      const annotations = [
+        Transaction.time.of(time),
+        isolateHistory.of("full"),
+        ...(userEvent ? [Transaction.userEvent.of(userEvent)] : []),
+      ];
+      const changes = { from: 0, to: state.doc.length, insert };
+      state = state.update({ changes, annotations }).state;
+    };
+    step("theirs", 1_000);
+    state = state.update({ selection: { anchor: 3 } }).state;
+    // Much later, and with the cursor somewhere else.
+    step("newer", 900_000, "input.type.compose");
+    expect(undoDepth(state)).toBe(1);
+    const press = (key: typeof undo) =>
+      key({ state, dispatch: (done) => (state = done.state) });
+    press(undo);
+    expect(state.doc.toString()).toBe("mine");
+    press(redo);
+    expect(state.doc.toString()).toBe("newer");
+  });
+
+  it("forgets that a text was taken when others change a later one", () => {
+    openDocument("a", "one");
+    type("a", 3, " mine");
+    replaceText("a", "theirs", true);
+    expect(hasTaken("a")).toBe(false);
+    noteTaken("a");
+    replaceText("a", "newer", false);
+    expect(hasTaken("a")).toBe(true);
+    type("a", 5, "!");
+    expect(hasTaken("a")).toBe(true);
+    // The same text counts, too.
+    replaceText("a", "newer!", false);
+    expect(hasTaken("a")).toBe(false);
   });
 
   it("gives every tab its own undo history", () => {

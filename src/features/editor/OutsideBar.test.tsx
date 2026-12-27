@@ -97,6 +97,15 @@ const undoBy = {
     fireEvent.keyDown(view().contentDOM, { key: "z", code: "KeyZ", ctrlKey: true }),
   menu: () => fireFromMenu("historyUndo"),
 };
+/** Also what goes back through the places of the cursor: it changes the text. */
+const undoInAllWays = () => {
+  undoBy.key();
+  undoBy.menu();
+  for (let times = 0; times < 5; times += 1) {
+    const key = { key: "u", code: "KeyU", ctrlKey: true };
+    fireEvent.keyDown(view().contentDOM, key);
+  }
+};
 const redoBy = {
   key: () =>
     fireEvent.keyDown(view().contentDOM, { key: "y", code: "KeyY", ctrlKey: true }),
@@ -387,6 +396,43 @@ describe("the bar", () => {
     },
   );
 
+  it("gives the own text back also when others have written again", async () => {
+    await show();
+    note(theirs(2));
+    await userEvent.click(button("Take the other version"));
+    note(theirs(3, `x\n${between}y\n`));
+    note(theirs(4, `x\n${between}y\nz\n`, { readOnly: "noPermission" }));
+    undoBy.key();
+    expect(text()).toBe(MINE);
+    redoBy.key();
+    expect(text()).toBe(`x\n${between}y\nz\n`);
+  });
+
+  it.each(["tooLarge", "notText"] as const)(
+    "changes nothing while the user has not decided: %s",
+    async (readOnly) => {
+      await show();
+      note(theirs(2, "", { readOnly }));
+      undoInAllWays();
+      expect(text()).toBe(MINE);
+      expect(bar()).toBeVisible();
+    },
+  );
+
+  it("changes nothing in a file that became read only after a save", async () => {
+    await show();
+    api.write.mockResolvedValue({ kind: "saved", version: "v2", stamp: "s2" });
+    await saveKeys();
+    expect(tab().isDirty).toBe(false);
+    note(theirs(3, THEIRS, { readOnly: "noPermission" }));
+    undoInAllWays();
+    expect(text()).toBe(THEIRS);
+    expect(tab().isDirty).toBe(false);
+
+    note(theirs(4, "", { readOnly: "tooLarge", version: null }));
+    expect(document.querySelector(".cm-editor")).toBeNull();
+  });
+
   it("has nothing to undo in a file that was opened read only", async () => {
     api.read.mockResolvedValue(fileOf({ readOnly: "noPermission" }));
     await show(null);
@@ -586,6 +632,35 @@ describe("a deleted file", () => {
     expect(tab()).toMatchObject({ accepted: "v5", isDirty: false });
     expect(toastError).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ["noPermission", THEIRS],
+    ["tooLarge", ""],
+  ] as const)(
+    "can be created again from the text before one that was %s",
+    async (readOnly, other) => {
+      await show();
+      note(theirs(2, other, { readOnly }));
+      await userEvent.click(button("Take the other version"));
+      undoBy.key();
+      expect(view().state.readOnly).toBe(true);
+      note(null);
+      expect(bar()).toHaveTextContent(/deleted outside.*save it to create/);
+      expect(view().state.readOnly).toBe(false);
+      expect(document.querySelector("footer")).not.toHaveTextContent("Read only");
+
+      api.write.mockResolvedValue({ kind: "saved", version: "v5", stamp: "s5" });
+      await saveKeys();
+      await userEvent.click(button("Create again"));
+      expect(api.write).toHaveBeenCalledExactlyOnceWith(
+        shop,
+        "a.ts",
+        expect.objectContaining({ text: MINE, version: null }),
+      );
+      expect(bar()).toBeNull();
+      expect(view().state.readOnly).toBe(false);
+    },
+  );
 
   it("does not ask any more when it is there again", async () => {
     await show();

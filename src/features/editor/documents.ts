@@ -1,9 +1,4 @@
-import {
-  history,
-  isolateHistory,
-  redoDepth,
-  undoDepth,
-} from "@codemirror/commands";
+import { history, isolateHistory } from "@codemirror/commands";
 import {
   EditorState,
   Facet,
@@ -35,6 +30,11 @@ type OpenDocument = {
   outside: TextFile | null;
   /** The one of them that is shown beside the text of the user. */
   compared: TextFile | null;
+  /**
+   * What the user has taken from others instead of their own text, with what
+   * others wrote since. While it is there, one undo leads to the own text.
+   */
+  taken: Text | null;
   /** Where the user was when another tab was shown, or none. */
   scroll: Scroll | null;
 };
@@ -115,6 +115,7 @@ export function openDocument(
     base: doc,
     outside: null,
     compared: null,
+    taken: null,
     scroll: null,
   });
 }
@@ -127,12 +128,6 @@ export function stateOf(tabId: string): EditorState | undefined {
 export function differsFromBase(tabId: string): boolean {
   const document = documents.get(tabId);
   return document !== undefined && differs(document);
-}
-
-/** The user has changed the text since it was opened, so there is a way back. */
-export function hasHistory(tabId: string): boolean {
-  const state = stateOf(tabId);
-  return state !== undefined && undoDepth(state) + redoDepth(state) > 0;
 }
 
 /**
@@ -177,7 +172,11 @@ export function attachView(tabId: string, view: EditorView): () => void {
 const isAtEnd = ({ scrollTop, scrollHeight, clientHeight }: HTMLElement) =>
   scrollTop > Math.max(1, scrollHeight - clientHeight - 4);
 
-/** Changes only what differs, so that the cursor and the view keep their place. */
+/**
+ * Changes only what differs, so that the cursor and the view keep their place.
+ * While the text is the one that was taken, the change joins the step of that:
+ * else undo would mix the own text with it.
+ */
 export function replaceText(
   tabId: string,
   text: string,
@@ -186,13 +185,17 @@ export function replaceText(
   const document = documents.get(tabId);
   if (!document) return;
   const state = present(document);
+  const isTaken = document.taken?.eq(state.doc) ?? false;
   const changes = state.changes(
     changesTo(state.doc.toString(), text).map(({ insert, ...place }) => ({
       ...place,
       insert: linesOf(insert),
     })),
   );
-  if (changes.empty) return;
+  if (changes.empty) {
+    if (!isTaken) document.taken = null;
+    return;
+  }
   const { scroll } = document;
   // It is from before the tab was shown: the text can have become shorter since.
   const isInText = scroll && scroll.value.range.to <= state.doc.length;
@@ -207,14 +210,28 @@ export function replaceText(
         ? view.scrollSnapshot().map(changes)
         : undefined,
     annotations: [
-      Transaction.addToHistory.of(undoable),
+      Transaction.addToHistory.of(undoable || isTaken),
       isolateHistory.of("full"),
+      // CodeMirror joins this event to the last step, whatever came between and
+      // however long ago. There is no other way to ask for that, and nothing
+      // promises it, so a test holds it.
+      ...(isTaken ? [Transaction.userEvent.of("input.type.compose")] : []),
     ],
   });
   if (isShown) view.dispatch(transaction);
   else document.state = transaction.state;
   document.scroll = nextScroll;
+  document.taken = isTaken ? transaction.newDoc : null;
 }
+
+/** The user has decided for the text of others, which is there now. */
+export function noteTaken(tabId: string): void {
+  const document = documents.get(tabId);
+  if (document) document.taken = present(document).doc;
+}
+
+export const hasTaken = (tabId: string): boolean =>
+  Boolean(documents.get(tabId)?.taken);
 
 /** Notes what the disk has now, and gives whether the text differs from it. */
 export function setBase(tabId: string, text: string): boolean {

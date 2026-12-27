@@ -35,17 +35,8 @@ const instead = new Map<Command, Command>([
   [redo, redoLocked],
 ]);
 
-/**
- * Code that the user cannot change. What they did before it became so can still
- * be undone, which CodeMirror refuses: their own text comes back that way after
- * they have taken a version that they may not write. For a place before the
- * other keys.
- */
-export const readOnlyCode: Extension = [
-  lock.of(locked),
-  EditorView.editable.of(false),
-  // One that cannot be changed would not get the keyboard at all.
-  EditorView.contentAttributes.of({ tabindex: "0" }),
+/** The other keys of the history also change a text that is read only. */
+const goBack: Extension = [
   keymap.of(
     historyKeymap.flatMap((binding) => {
       const run = binding.run && instead.get(binding.run);
@@ -59,4 +50,17 @@ export const readOnlyCode: Extension = [
       return event.inputType === "historyRedo" && redoLocked(view);
     },
   }),
+];
+
+/**
+ * Code that the user cannot change. `canGoBack`: they have taken a version that
+ * they may not write, and undo, which CodeMirror refuses here, gives them their
+ * own text back. Not to be used with `historyKeymap`.
+ */
+export const readOnlyCode = (canGoBack: boolean): Extension => [
+  lock.of(locked),
+  EditorView.editable.of(false),
+  // One that cannot be changed would not get the keyboard at all.
+  EditorView.contentAttributes.of({ tabindex: "0" }),
+  canGoBack ? goBack : [],
 ];

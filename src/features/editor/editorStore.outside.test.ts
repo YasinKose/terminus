@@ -1,4 +1,5 @@
-import { redo, undo } from "@codemirror/commands";
+import { isolateHistory, redo, undo } from "@codemirror/commands";
+import { Transaction } from "@codemirror/state";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { EditorApi, EditorPlace, TextFile } from "@/lib/tauri/editor";
 import {
@@ -11,6 +12,7 @@ import {
 import {
   hasUnsavedText,
   lastSeen,
+  readOnlyReason,
   resetEditorForTests,
   tabOf,
   useEditorStore,
@@ -58,8 +60,15 @@ function note(state = stateOf(id)!): void {
   store().noteEdit(id, setState(id, state));
 }
 function type(next: string): void {
-  replaceText(id, next, true);
-  note();
+  const { doc } = stateOf(id)!;
+  const { state } = stateOf(id)!.update({
+    changes: { from: 0, to: doc.length, insert: next },
+    annotations: [
+      Transaction.userEvent.of("input.type"),
+      isolateHistory.of("full"),
+    ],
+  });
+  note(state);
 }
 const press = (key: typeof undo): boolean =>
   key({ state: stateOf(id)!, dispatch: ({ state }) => note(state) });
@@ -262,6 +271,132 @@ describe("taking the other version", () => {
   });
 });
 
+describe("the way back after the other version was taken", () => {
+  const MINE = "my first\nsecond\nmy last\n";
+
+  it("is one undo, also when others write again after it", async () => {
+    await openWithMine(MINE);
+    store().noteOutside(id, theirs(2, "their first\nsecond\ntheir last\n"));
+    store().takeOther(id);
+    store().noteOutside(id, theirs(3, "x\nsecond\ny\n"));
+    store().noteOutside(id, theirs(4, "x\nsecond\nthird\ny\n"));
+    expect(tab()).toMatchObject({ accepted: "v4", isDirty: false, outside: null });
+
+    press(undo);
+    expect(text()).toBe(MINE);
+    expect(tab().isDirty).toBe(true);
+    press(redo);
+    expect(text()).toBe("x\nsecond\nthird\ny\n");
+    expect(tab().isDirty).toBe(false);
+  });
+
+  it("is one undo, also when a newer one was taken after it", async () => {
+    await openWithMine(MINE);
+    store().noteOutside(id, theirs(2, "theirs\n"));
+    store().openDifference(id);
+    store().noteOutside(id, theirs(3, "newer\n"));
+    store().takeOther(id);
+    store().takeOther(id);
+    expect(text()).toBe("newer\n");
+    expect(tab()).toMatchObject({ accepted: "v3", outside: null });
+    press(undo);
+    expect(text()).toBe(MINE);
+  });
+
+  it("is one undo, also when all was taken over by hand", async () => {
+    await openWithMine(MINE);
+    store().noteOutside(id, theirs(2, "theirs\n"));
+    store().openDifference(id);
+    type("theirs\n");
+    store().closeDifference(id);
+    store().noteOutside(id, theirs(3, "x\nsecond\ny\n"));
+    press(undo);
+    expect(text()).toBe(MINE);
+    press(redo);
+    expect(text()).toBe("x\nsecond\ny\n");
+  });
+
+  it("does not go through what the user has typed since", async () => {
+    await openWithMine(MINE);
+    store().noteOutside(id, theirs(2, "theirs\n"));
+    store().takeOther(id);
+    type("theirs\nand mine\n");
+    press(undo);
+    expect(text()).toBe("theirs\n");
+    store().noteOutside(id, theirs(3, "newer\n"));
+    press(undo);
+    expect(text()).toBe(MINE);
+  });
+
+  it("is exact for any texts and any number of changes", async () => {
+    // The same each time.
+    let seed = 11;
+    const random = (below: number) => {
+      seed = (seed * 48_271) % 2_147_483_647;
+      return seed % below;
+    };
+    const words = ["one", "two", "my", "their", "", "}", "a longer line", "😀"];
+    const line = () => `${words[random(words.length)]}\n`;
+    const edited = (from: string) => {
+      const lines = from.split(/(?<=\n)/);
+      for (let edits = random(4); edits >= 0; edits -= 1) {
+        const added = Array.from({ length: random(3) }, line);
+        lines.splice(random(lines.length + 1), random(3), ...added);
+      }
+      return lines.join("");
+    };
+    const reasons = [null, null, "noPermission", "mixedLineEndings"] as const;
+    let version = 1;
+    const another = (from: string) => {
+      version += 1;
+      if (random(8) === 0) return random(2) ? tooLarge(version) : notText(version);
+      const readOnly = reasons[random(reasons.length)]!;
+      return theirs(version, edited(from), { readOnly });
+    };
+    const seen = { difference: 0, newer: 0, later: 0, noText: 0 };
+
+    for (let round = 0; round < 1_500; round += 1) {
+      resetEditorForTests();
+      store().setApi({ read, write } as Partial<EditorApi> as EditorApi);
+      const start = edited(TEXT);
+      await open(fileOf({ text: start }));
+      for (let edits = random(3); edits >= 0; edits -= 1) type(edited(text()!));
+      const mine = `${text()}mine ${round}\n`;
+      type(mine);
+
+      const other = another(start);
+      store().noteOutside(id, other);
+      if (random(2)) store().openDifference(id);
+      if (tab().difference) {
+        seen.difference += 1;
+        if (random(2)) {
+          store().noteOutside(id, another(other.text));
+          seen.newer += 1;
+        }
+      }
+      store().takeOther(id);
+      expect(text()).toBe(other.text);
+
+      for (let changes = random(5); changes > 0; changes -= 1) {
+        const later = random(6) ? another(text()!) : null;
+        store().noteOutside(id, later);
+        seen.later += 1;
+        if (later) expect(text()).toBe(later.text);
+        if (later?.text === "") seen.noText += 1;
+      }
+      const last = text()!;
+      if (last === mine) continue;
+      expect(press(undo)).toBe(true);
+      expect(text()).toBe(mine);
+      expect(press(redo)).toBe(true);
+      expect(text()).toBe(last);
+    }
+    // It has tried what it is for.
+    for (const count of Object.values(seen)) expect(count).toBeGreaterThan(100);
+    expect(write).not.toHaveBeenCalled();
+  });
+});
+
 describe("keeping the own version", () => {
   it("lets the next Save replace the version of the bar", async () => {
     await openWithMine();
@@ -363,24 +498,40 @@ describe("the difference", () => {
     });
   });
 
-  it("takes the version that it shows, then the newer one", async () => {
+  it("takes the version that it shows, and asks about the newer one", async () => {
+    await openWithMine("my first\nsecond\nmy last\n");
+    store().noteOutside(id, theirs(2, "their first\nsecond\ntheir last\n"));
+    store().openDifference(id);
+    store().noteOutside(id, theirs(3, "x\nsecond\ny\n"));
+    store().takeOther(id);
+    expect(text()).toBe("their first\nsecond\ntheir last\n");
+    expect(tab()).toMatchObject({
+      accepted: "v2",
+      stamp: "s3",
+      isDirty: false,
+      outside: { kind: "changed", version: "v3", readOnly: null },
+      difference: null,
+    });
+    expect(outsideOf(id)?.version).toBe("v3");
+    expect(press(undo)).toBe(true);
+    expect(text()).toBe("my first\nsecond\nmy last\n");
+    expect(tab().isDirty).toBe(true);
+    expect(await store().save(id)).toBe(false);
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it("asks nothing about a newer version with the same text", async () => {
     await openWithMine();
     store().noteOutside(id, theirs(2, "theirs\n"));
     store().openDifference(id);
-    store().noteOutside(id, theirs(3, "newer\n"));
+    store().noteOutside(id, theirs(3, "theirs\n", { lineEnding: "crLf" }));
     store().takeOther(id);
-    // There are no own changes any more.
-    expect(text()).toBe("newer\n");
     expect(tab()).toMatchObject({
       accepted: "v3",
-      stamp: "s3",
-      isDirty: false,
+      file: { lineEnding: "crLf" },
       outside: null,
-      difference: null,
+      isDirty: false,
     });
-    expect(press(undo)).toBe(true);
-    expect(text()).toContain("mine");
-    expect(tab().isDirty).toBe(true);
   });
 
   it("says that the file was deleted after its version was taken", async () => {
@@ -584,6 +735,71 @@ describe("a deleted file", () => {
       outside: { kind: "deleted" },
       file: { readOnly: null },
     });
+  });
+
+  it.each([
+    ["without permission", theirs(2, "theirs", { readOnly: "noPermission" })],
+    ["too large", tooLarge(2)],
+  ])("can be created from the text before one %s", async (_, other) => {
+    for (const isDeletedFirst of [false, true]) {
+      resetEditorForTests();
+      store().setApi({ read, write } as Partial<EditorApi> as EditorApi);
+      write.mockReset();
+      await open(fileOf({ lineEnding: "crLf", hasBom: true }));
+      type("mine\n");
+      store().noteOutside(id, { ...other, lineEnding: "crLf", hasBom: true });
+      store().takeOther(id);
+      if (isDeletedFirst) store().noteOutside(id, null);
+      press(undo);
+      if (!isDeletedFirst) store().noteOutside(id, null);
+
+      expect(readOnlyReason(tab())).toBeNull();
+      expect(await store().save(id)).toBe(false);
+      write.mockResolvedValueOnce({ kind: "saved", version: "v5", stamp: "s5" });
+      expect(await store().save(id, { creates: true })).toBe(true);
+      expect(write).toHaveBeenCalledExactlyOnceWith(
+        shop,
+        "a.ts",
+        expect.objectContaining({ text: "mine\n", version: null }),
+      );
+      expect(readOnlyReason(tab())).toBeNull();
+    }
+  });
+
+  it("keeps the line ending of a text when nobody can read the other one", async () => {
+    await open(fileOf({ lineEnding: "crLf", hasBom: true }));
+    type("mine\n");
+    // Rust gives these, as it has read nothing.
+    store().noteOutside(id, tooLarge(2));
+    store().takeOther(id);
+    press(undo);
+    store().noteOutside(id, null);
+    write.mockResolvedValueOnce({ kind: "saved", version: "v5", stamp: "s5" });
+    expect(await store().save(id, { creates: true })).toBe(true);
+    expect(write.mock.lastCall![2]).toMatchObject({
+      lineEnding: "crLf",
+      hasBom: true,
+    });
+  });
+
+  it("is not created from a text that was never there", async () => {
+    await open(fileOf({ text: "", readOnly: "notText" }));
+    store().noteOutside(id, null);
+    expect(readOnlyReason(tab())).toBe("notText");
+    expect(await store().save(id, { creates: true })).toBe(false);
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it("cannot be written again when it is back as it was", async () => {
+    await openWithMine();
+    const file = theirs(2, "theirs", { readOnly: "noPermission" });
+    store().noteOutside(id, file);
+    store().takeOther(id);
+    press(undo);
+    store().noteOutside(id, null);
+    store().noteOutside(id, { ...file, stamp: "s3" });
+    expect(tab().outside).toBeNull();
+    expect(readOnlyReason(tab())).toBe("noPermission");
   });
 
   it("is only created again when the user says so", async () => {

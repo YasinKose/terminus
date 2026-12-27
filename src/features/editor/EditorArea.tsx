@@ -20,7 +20,7 @@ import { dropMenuKey } from "@/lib/utils/dropHeldKey";
 import { whoHasKeyboard } from "@/lib/utils/keyboardPlace";
 import { CodeEditor, languageOf } from "./CodeEditor";
 import { CreateAgainDialog } from "./CreateAgainDialog";
-import { hasHistory } from "./documents";
+import { hasTaken } from "./documents";
 import { closeEditor } from "./editorActions";
 import { EditorDivider } from "./EditorDivider";
 import {
@@ -28,6 +28,7 @@ import {
   areFilesClosing,
   fileName,
   hasNoText,
+  readOnlyReason,
   tabOf,
   useEditorStore,
   type EditorTab,
@@ -217,12 +218,11 @@ export function EditorArea({ projectId, sessionId }: EditorAreaProps) {
 function TabContent({ tab }: { tab: EditorTab }) {
   const { t } = useTranslation();
   const [place, setPlace] = useState("");
-  const { id, path, phase, problem, file, outside, difference } = tab;
-  const reason = file?.readOnly ?? null;
-  // Without a text there is no code, but what the user has done to the one before
-  // can be undone.
-  const hasCode =
-    phase === "ready" && (!hasNoText(reason) || hasHistory(id));
+  const { id, path, phase, problem, outside, difference } = tab;
+  const reason = readOnlyReason(tab);
+  const canGoBack = hasTaken(id);
+  // Without a text there is no code, but the way back to the own one starts there.
+  const hasCode = phase === "ready" && (!hasNoText(reason) || canGoBack);
   /** The text of the user is all that is left of the text. */
   const isLeft = outside?.kind === "changed" && hasNoText(outside.readOnly);
   const isReadOnly = reason !== null || isLeft;
@@ -240,7 +240,7 @@ function TabContent({ tab }: { tab: EditorTab }) {
   const save = useCallback(() => {
     const now = tabOf(id);
     const isGone = now?.outside?.kind === "deleted" && !now.difference;
-    if (isGone && !now.file?.readOnly) setAsked(id);
+    if (isGone && !readOnlyReason(now)) setAsked(id);
     else void saveTab(id);
   }, [id]);
   const createAgain = () => {
@@ -268,6 +268,7 @@ function TabContent({ tab }: { tab: EditorTab }) {
             tabId={id}
             path={path}
             isReadOnly={isReadOnly}
+            canGoBack={isReadOnly && !isLeft && canGoBack}
             difference={difference?.version ?? null}
             onPlace={setPlace}
             onSave={save}

@@ -5,7 +5,7 @@
 // Until the commands of the editor use it.
 #![allow(dead_code)]
 
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsStr;
 use std::fs::{self, File, Metadata};
 use std::io::{self, ErrorKind, Read, Write};
 use std::path::{Component, Path, PathBuf};
@@ -254,6 +254,11 @@ fn write_text_while(
     }
     let temporary = write_beside(&file, &bytes, seen.is_some())
         .map_err(|error| cannot_write(&folder, error))?;
+    // It stays the same when the file is put in place. Asked only then, it could
+    // be the one of what another program wrote right after it.
+    let stamp = fs::metadata(&temporary.0)
+        .map(|metadata| stamp_of(&metadata))
+        .map_err(|error| cannot_write(&folder, error))?;
 
     before_comparing();
     let file_now = resolve(root, path)?;
@@ -274,12 +279,7 @@ fn write_text_while(
     if let Err(error) = placed {
         return compare(path, &file, seen)?.ok_or_else(|| cannot_write(path, error));
     }
-    let metadata = fs::metadata(&file)
-        .map_err(|error| AppError::file_op_failed(format!("read {path}: {error}")))?;
-    Ok(Written::Saved {
-        version,
-        stamp: stamp_of(&metadata),
-    })
+    Ok(Written::Saved { version, stamp })
 }
 
 /// None when the file is still the version that the user has seen, or still
@@ -322,9 +322,8 @@ impl Drop for TemporaryFile {
 
 /// The whole text, in the same folder: only there a rename is one step.
 fn write_beside(file: &Path, bytes: &[u8], is_there: bool) -> io::Result<TemporaryFile> {
-    let mut name = OsString::from(".");
-    name.push(file.file_name().unwrap_or_default());
-    name.push(format!(".terminus-{}.tmp", Uuid::new_v4()));
+    // Without the name of the file: together they could be too long.
+    let name = format!(".terminus-{}.tmp", Uuid::new_v4());
     let mut options = File::options();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -929,13 +928,21 @@ mod tests {
         names
     }
 
-    /// Its version and stamp are the ones of what lies on the disk.
-    fn assert_saved(root: &Path, path: &str, written: Result<Written, AppError>) {
+    /// What the page knows after it.
+    fn saved_as(path: &str, written: Result<Written, AppError>) -> Known {
         let Written::Saved { version, stamp } = written.unwrap() else {
             panic!("{path} is not saved");
         };
-        let now = known(root, path);
-        assert_eq!((Some(stamp), Some(version)), (now.stamp, now.version));
+        Known {
+            path: path.into(),
+            stamp: Some(stamp),
+            version: Some(version),
+        }
+    }
+
+    /// Its version and stamp are the ones of what lies on the disk.
+    fn assert_saved(root: &Path, path: &str, written: Result<Written, AppError>) {
+        assert_eq!(saved_as(path, written), known(root, path));
     }
 
     /// It comes with the file as it is now.
@@ -1036,6 +1043,52 @@ mod tests {
         let written = write_text_while(dir.path(), "a.txt", &new, remove, || {});
         assert_eq!(written.unwrap(), Written::Deleted);
         assert_eq!(names_in(dir.path()), [""; 0]);
+    }
+
+    #[test]
+    fn look_knows_what_was_saved() {
+        let dir = folder_with("a.txt", b"one");
+        let changed = edited(&read_text(dir.path(), "a.txt").unwrap(), "mine");
+        for (path, new) in [("a.txt", changed), ("b.txt", without_version("mine"))] {
+            let saved = saved_as(path, write_text(dir.path(), path, &new));
+            assert_eq!(look_at_one(dir.path(), &saved), saved);
+        }
+    }
+
+    #[test]
+    fn look_tells_a_write_right_after_saving() {
+        let dir = folder_with("a.txt", b"one");
+        let changed = edited(&read_text(dir.path(), "a.txt").unwrap(), "mine");
+        for (path, new) in [("a.txt", changed), ("b.txt", without_version("mine"))] {
+            // The temporary file becomes the file, so this is what a write
+            // between putting it in place and the answer does.
+            let write = || {
+                let names = names_in(dir.path());
+                let temporary = names.iter().find(|name| name.ends_with(".tmp"));
+                fs::write(dir.path().join(temporary.unwrap()), "theirs").unwrap();
+            };
+            let written = write_text_while(dir.path(), path, &new, || {}, write);
+            let saved = saved_as(path, written);
+            assert_eq!(saved.version, Some(version_of(b"mine").unwrap()));
+            let seen = look_at_one(dir.path(), &saved);
+            assert_eq!(seen.version, Some(version_of(b"theirs").unwrap()));
+        }
+    }
+
+    // On Windows, its path would be longer than many programs can take.
+    #[cfg(unix)]
+    #[test]
+    fn a_long_name_is_no_obstacle() {
+        let name = format!("{}.txt", "a".repeat(246));
+        let dir = folder_with(&name, b"one");
+        let new = edited(&read_text(dir.path(), &name).unwrap(), "mine");
+        assert_saved(dir.path(), &name, write_text(dir.path(), &name, &new));
+        assert_eq!(on_disk(dir.path(), &name), b"mine");
+
+        fs::remove_file(dir.path().join(&name)).unwrap();
+        let written = write_text(dir.path(), &name, &without_version("again"));
+        assert_saved(dir.path(), &name, written);
+        assert_eq!(on_disk(dir.path(), &name), b"again");
     }
 
     #[test]

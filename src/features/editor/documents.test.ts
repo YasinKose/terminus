@@ -1,7 +1,7 @@
 import { history, undo } from "@codemirror/commands";
 import { EditorState, StateEffect } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TextFile } from "@/lib/tauri/editor";
 import {
   attachView,
@@ -245,6 +245,81 @@ describe("documents", () => {
     expect(second.state.doc.toString()).toBe("two");
     first.destroy();
     second.destroy();
+  });
+
+  it("does not get its old text back when a view that was let go of loses the focus", async () => {
+    const focusChanged = vi.fn();
+    openDocument("a", "one", [
+      EditorView.contentAttributes.of({ tabindex: "0" }),
+      EditorView.updateListener.of((update) => {
+        if (update.focusChanged) focusChanged(update.view.hasFocus);
+      }),
+    ]);
+    const view = new EditorView({ state: shown("a"), parent: document.body });
+    const detach = attachView("a", view);
+    view.focus();
+    await vi.waitFor(() => expect(focusChanged).toHaveBeenLastCalledWith(true));
+
+    detach();
+    replaceText("a", "from outside", false);
+    setBase("a", "from outside");
+    view.contentDOM.blur();
+    await vi.waitFor(() => expect(focusChanged).toHaveBeenLastCalledWith(false));
+
+    expect(textOf("a")).toBe("from outside");
+    expect(differsFromBase("a")).toBe(false);
+    attachView("a", view);
+    expect(view.state.doc.toString()).toBe("from outside");
+    view.destroy();
+  });
+
+  it("does not get its old text back from an older view", () => {
+    openDocument("a", "one");
+    const older = new EditorView({ state: shown("a") });
+    const newer = new EditorView({ state: shown("a") });
+    attachView("a", older);
+    const detach = attachView("a", newer);
+    newer.dispatch({ changes: { from: 3, insert: "!" } });
+    detach();
+
+    older.dispatch({ selection: { anchor: 1 } });
+    expect(textOf("a")).toBe("one!");
+    older.dispatch({ changes: { from: 3, insert: "?" } });
+    expect(textOf("a")).toBe("one!");
+    older.destroy();
+    newer.destroy();
+  });
+
+  it("takes the text of the view that another one follows", () => {
+    openDocument("a", "one");
+    const first = new EditorView({ state: shown("a") });
+    const second = new EditorView({ state: shown("a") });
+    attachView("a", first);
+    // No update, so no listener is told.
+    first.setState(
+      first.state.update({ changes: { from: 3, insert: "!" } }).state,
+    );
+    attachView("a", second);
+    expect(second.state.doc.toString()).toBe("one!");
+    expect(textOf("a")).toBe("one!");
+    first.destroy();
+    second.destroy();
+  });
+
+  it("has the last text when a change of the view brings another one", () => {
+    // As when a listener of the view layer answers a key press with a change.
+    const answer = EditorView.updateListener.of(({ view, state }) => {
+      if (state.doc.toString() === "one!") {
+        view.dispatch({ changes: { from: 4, insert: "?" } });
+      }
+    });
+    openDocument("a", "one");
+    const view = new EditorView({ state: shown("a") });
+    // Now `answer` runs before the listener of `documents.ts`.
+    view.dispatch({ effects: StateEffect.reconfigure.of(answer) });
+    view.dispatch({ changes: { from: 3, insert: "!" } });
+    expect(textOf("a")).toBe("one!?");
+    view.destroy();
   });
 
   it("keeps the text from outside until it is taken away", () => {

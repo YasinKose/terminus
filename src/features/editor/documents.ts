@@ -41,9 +41,13 @@ function ownExtensions(tabId: string): Extension {
   const own: Extension = [
     history(),
     tabIdOf.of(tabId),
-    EditorView.updateListener.of(({ view }) => {
+    EditorView.updateListener.of(({ startState, view }) => {
       const document = documents.get(tabId);
-      if (document) noteState(document, view.state);
+      // Also called when only the focus changes. A view that was let go of may
+      // still have an old text then, which must not replace a newer one.
+      if (document && startState.doc.eq(document.state.doc)) {
+        noteState(document, view.state);
+      }
     }),
     EditorState.transactionExtender.of(({ effects }) =>
       effects.some((effect) => effect.is(StateEffect.reconfigure))
@@ -145,7 +149,9 @@ export function differsFromBase(tabId: string): boolean {
 
 /**
  * Notes a state that was made from the one of `stateOf`, and gives whether the
- * text differs from the base. Quick enough for every key.
+ * text differs from the base. Quick enough for every key. Not for the updates of
+ * a view: they are noted already, so ask `differsFromBase` there. This one also
+ * takes an old text.
  */
 export function setState(tabId: string, state: EditorState): boolean {
   const document = documents.get(tabId);
@@ -168,10 +174,10 @@ export function attachView(tabId: string, view: EditorView): () => void {
   for (const other of documents.values()) {
     if (other.attached?.view === view) detach(other);
   }
-  const { state } = view;
+  const known = present(document);
   // It still shows the text from before a change that did not go through it.
-  if (isStateOf(document, state) && !state.doc.eq(document.state.doc)) {
-    view.setState(document.state);
+  if (isStateOf(document, view.state) && !view.state.doc.eq(known.doc)) {
+    view.setState(known);
   }
   const attached = { view };
   document.attached = attached;

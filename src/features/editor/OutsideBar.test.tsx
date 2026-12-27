@@ -111,9 +111,10 @@ const redoBy = {
     fireEvent.keyDown(view().contentDOM, { key: "y", code: "KeyY", ctrlKey: true }),
   menu: () => fireFromMenu("historyRedo"),
 };
-function fireFromMenu(inputType: string): void {
+/** Gives whether the web view may go on with it. */
+function fireFromMenu(inputType: string, at = view().contentDOM): boolean {
   const init = { inputType, bubbles: true, cancelable: true };
-  fireEvent(view().contentDOM, new InputEvent("beforeinput", init));
+  return fireEvent(at, new InputEvent("beforeinput", init));
 }
 const oneFrame = () =>
   act(() => new Promise<void>((done) => requestAnimationFrame(() => done())));
@@ -473,6 +474,111 @@ describe("the bar", () => {
     expect(
       screen.getByRole("tab", { name: "a.ts, not saved" }),
     ).toHaveAttribute("aria-selected", "true");
+  });
+});
+
+// What nobody stops, the web view does to the last typing on the page, wherever
+// that was: a commit message would be gone.
+describe("a draft in another field", () => {
+  const draft = () => screen.getByRole("textbox", { name: "draft" });
+  const keys = [
+    { key: "z", code: "KeyZ" },
+    { key: "y", code: "KeyY" },
+    { key: "u", code: "KeyU" },
+  ];
+  const readOnlyCodes: [string, () => Promise<void>][] = [
+    [
+      "opened read only",
+      async () => {
+        api.read.mockResolvedValue(fileOf({ readOnly: "noPermission" }));
+        await show(null);
+      },
+    ],
+    [
+      "undecided",
+      async () => {
+        await show();
+        note(theirs(2, "", { readOnly: "tooLarge", version: null }));
+      },
+    ],
+    [
+      "with the way back used up",
+      async () => {
+        await show();
+        note(theirs(2, THEIRS, { readOnly: "noPermission" }));
+        await userEvent.click(button("Take the other version"));
+        undoInAllWays();
+      },
+    ],
+  ];
+  beforeEach(() => {
+    render(<textarea aria-label="draft" />);
+  });
+
+  it.each(readOnlyCodes)("stays at a key in code that is %s", async (_, open) => {
+    await open();
+    act(() => view().focus());
+    const before = text();
+    for (const key of keys) {
+      const init = { ...key, ctrlKey: true };
+      expect(fireEvent.keyDown(view().contentDOM, init)).toBe(false);
+      if (key.key === "z") expect(text()).toBe(before);
+    }
+  });
+
+  it.each(readOnlyCodes)("stays at the menu in code that is %s", async (_, open) => {
+    await open();
+    act(() => view().focus());
+    // The web view tells the field in which the typing was, not the code.
+    for (const at of [draft(), view().contentDOM]) {
+      expect(fireFromMenu("historyUndo", at)).toBe(false);
+      expect(fireFromMenu("historyRedo", at)).toBe(false);
+    }
+    expect(fireFromMenu("insertText", draft())).toBe(true);
+  });
+
+  it("does not keep the menu from giving the own text back", async () => {
+    await show();
+    note(theirs(2, THEIRS, { readOnly: "noPermission" }));
+    await userEvent.click(button("Take the other version"));
+    act(() => view().focus());
+    expect(fireFromMenu("historyUndo", draft())).toBe(false);
+    expect(text()).toBe(MINE);
+    expect(fireFromMenu("historyRedo", draft())).toBe(false);
+    expect(text()).toBe(THEIRS);
+  });
+
+  it("counts as one step when the web view undoes several fields at once", async () => {
+    await show(`mine\n${TEXT}`);
+    write(MINE);
+    note(theirs(2, THEIRS, { readOnly: "noPermission" }));
+    await userEvent.click(button("Take the other version"));
+    act(() => view().focus());
+    for (const at of [draft(), view().contentDOM, draft()]) {
+      expect(fireFromMenu("historyUndo", at)).toBe(false);
+    }
+    expect(text()).toBe(MINE);
+    vi.spyOn(performance, "now").mockReturnValue(performance.now() + 200);
+    fireFromMenu("historyUndo", draft());
+    expect(text()).not.toBe(MINE);
+  });
+
+  it("can be undone in its own field", async () => {
+    await show();
+    note(theirs(2, THEIRS, { readOnly: "noPermission" }));
+    await userEvent.click(button("Take the other version"));
+    act(() => draft().focus());
+    expect(fireFromMenu("historyUndo", draft())).toBe(true);
+    expect(fireFromMenu("historyRedo", draft())).toBe(true);
+    expect(text()).toBe(THEIRS);
+  });
+
+  it("is not guarded any more when the code is gone", async () => {
+    api.read.mockResolvedValue(fileOf({ readOnly: "noPermission" }));
+    await show(null);
+    act(() => view().focus());
+    act(() => store().dropTab(id));
+    expect(fireFromMenu("historyUndo", draft())).toBe(true);
   });
 });
 

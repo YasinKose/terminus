@@ -328,6 +328,43 @@ describe("the way back after the other version was taken", () => {
     expect(text()).toBe(MINE);
   });
 
+  it("stops at a taken text that the user has kept against a newer one", async () => {
+    await openWithMine(MINE);
+    store().noteOutside(id, theirs(2, "theirs\n"));
+    store().openDifference(id);
+    store().noteOutside(id, theirs(3, "newer\n"));
+    store().takeOther(id);
+    store().keepMine(id);
+    expect(tab()).toMatchObject({ accepted: "v3", isDirty: true });
+    store().noteOutside(id, theirs(4, "newest\n"));
+    store().takeOther(id);
+    store().noteOutside(id, theirs(5, "the last one\n"));
+    press(undo);
+    expect(text()).toBe("theirs\n");
+    press(undo);
+    expect(text()).toBe(MINE);
+    press(redo);
+    press(redo);
+    expect(text()).toBe("the last one\n");
+  });
+
+  it("stops at a taken text that has come back with redo after a save", async () => {
+    await openWithMine(MINE);
+    store().noteOutside(id, theirs(2, "theirs\n"));
+    store().takeOther(id);
+    press(undo);
+    write.mockResolvedValueOnce({ kind: "saved", version: "v3", stamp: "s3" });
+    expect(await store().save(id)).toBe(true);
+    press(redo);
+    expect(tab().isDirty).toBe(true);
+    store().noteOutside(id, theirs(4, "newest\n"));
+    store().takeOther(id);
+    press(undo);
+    expect(text()).toBe("theirs\n");
+    press(undo);
+    expect(text()).toBe(MINE);
+  });
+
   it("is exact for any texts and any number of changes", async () => {
     // The same each time.
     let seed = 11;

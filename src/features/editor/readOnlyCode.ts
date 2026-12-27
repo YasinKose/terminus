@@ -6,7 +6,12 @@ import {
   type StateCommand,
   type Transaction,
 } from "@codemirror/state";
-import { EditorView, keymap, type Command } from "@codemirror/view";
+import {
+  EditorView,
+  keymap,
+  ViewPlugin,
+  type Command,
+} from "@codemirror/view";
 
 const lock = new Compartment();
 const locked = EditorState.readOnly.of(true);
@@ -35,22 +40,51 @@ const instead = new Map<Command, Command>([
   [redo, redoLocked],
 ]);
 
-/** The other keys of the history also change a text that is read only. */
-const goBack: Extension = [
-  keymap.of(
-    historyKeymap.flatMap((binding) => {
-      const run = binding.run && instead.get(binding.run);
-      return run ? [{ ...binding, run }] : [];
-    }),
-  ),
-  // From the menu of macOS.
-  EditorView.domEventHandlers({
-    beforeinput: (event, view) => {
-      if (event.inputType === "historyUndo") return undoLocked(view);
-      return event.inputType === "historyRedo" && redoLocked(view);
-    },
+/** Without the other keys of the history: they change a locked text, too. */
+const wayBack = keymap.of(
+  historyKeymap.flatMap((binding) => {
+    const run = binding.run && instead.get(binding.run);
+    return run ? [{ ...binding, run }] : [];
   }),
-];
+);
+
+/**
+ * What nobody stops, the web view does to the last typing on the page, wherever
+ * that was: a commit message would be gone.
+ */
+const noKeyPasses = keymap.of(
+  historyKeymap.map((binding) => ({ ...binding, run: () => true })),
+);
+
+/** Nobody chooses twice from a menu in that time. */
+const ONE_COMMAND_MS = 50;
+
+/**
+ * The same for the menu of macOS. The web view tells only the field in which that
+ * typing was, so this listens on the whole page while the user is in the code.
+ */
+const guardMenu = (canGoBack: boolean): Extension =>
+  ViewPlugin.define((view) => {
+    const page = view.dom.ownerDocument;
+    let last = { type: "", at: 0 };
+    const listen = (event: InputEvent) => {
+      const isUndo = event.inputType === "historyUndo";
+      if (!isUndo && event.inputType !== "historyRedo") return;
+      if (!view.contentDOM.contains(page.activeElement)) return;
+      event.preventDefault();
+      if (!canGoBack) return;
+      // One command can undo the typing in several fields, with an event for each.
+      const isSame =
+        event.inputType === last.type &&
+        performance.now() - last.at < ONE_COMMAND_MS;
+      if (!isSame) (isUndo ? undoLocked : redoLocked)(view);
+      last = { type: event.inputType, at: performance.now() };
+    };
+    page.addEventListener("beforeinput", listen, true);
+    return {
+      destroy: () => page.removeEventListener("beforeinput", listen, true),
+    };
+  });
 
 /**
  * Code that the user cannot change. `canGoBack`: they have taken a version that
@@ -62,5 +96,7 @@ export const readOnlyCode = (canGoBack: boolean): Extension => [
   EditorView.editable.of(false),
   // One that cannot be changed would not get the keyboard at all.
   EditorView.contentAttributes.of({ tabindex: "0" }),
-  canGoBack ? goBack : [],
+  canGoBack ? wayBack : [],
+  noKeyPasses,
+  guardMenu(canGoBack),
 ];

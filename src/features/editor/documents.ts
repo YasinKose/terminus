@@ -175,7 +175,8 @@ const isAtEnd = ({ scrollTop, scrollHeight, clientHeight }: HTMLElement) =>
 /**
  * Changes only what differs, so that the cursor and the view keep their place.
  * While the text is the one that was taken, the change joins the step of that:
- * else undo would mix the own text with it.
+ * else undo would mix the own text with it. Not when the user gives up a taken
+ * text that has become their own since: undo has to bring that one back.
  */
 export function replaceText(
   tabId: string,
@@ -196,6 +197,7 @@ export function replaceText(
     if (!isTaken) document.taken = null;
     return;
   }
+  const joins = isTaken && !(undoable && differs(document));
   const { scroll } = document;
   // It is from before the tab was shown: the text can have become shorter since.
   const isInText = scroll && scroll.value.range.to <= state.doc.length;
@@ -210,18 +212,18 @@ export function replaceText(
         ? view.scrollSnapshot().map(changes)
         : undefined,
     annotations: [
-      Transaction.addToHistory.of(undoable || isTaken),
+      Transaction.addToHistory.of(undoable || joins),
       isolateHistory.of("full"),
       // CodeMirror joins this event to the last step, whatever came between and
       // however long ago. There is no other way to ask for that, and nothing
       // promises it, so a test holds it.
-      ...(isTaken ? [Transaction.userEvent.of("input.type.compose")] : []),
+      ...(joins ? [Transaction.userEvent.of("input.type.compose")] : []),
     ],
   });
   if (isShown) view.dispatch(transaction);
   else document.state = transaction.state;
   document.scroll = nextScroll;
-  document.taken = isTaken ? transaction.newDoc : null;
+  document.taken = joins ? transaction.newDoc : null;
 }
 
 /** The user has decided for the text of others, which is there now. */

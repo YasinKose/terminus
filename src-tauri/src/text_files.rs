@@ -5,14 +5,15 @@
 // Until the commands of the editor use it.
 #![allow(dead_code)]
 
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::fs::{self, File, Metadata};
-use std::io::{self, ErrorKind, Read};
+use std::io::{self, ErrorKind, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use git2::{ObjectType, Oid};
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 use crate::{git, AppError};
 
@@ -65,6 +66,32 @@ pub struct Known {
     pub version: Option<String>,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewText {
+    pub text: String,
+    pub line_ending: LineEnding,
+    pub has_bom: bool,
+    /// The one that the user has seen, and that may be replaced. None: there
+    /// must be no file yet.
+    pub version: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Written {
+    Saved {
+        version: String,
+        stamp: String,
+    },
+    /// Nothing was written: this is there, and not what the user has seen.
+    Changed {
+        file: TextFile,
+    },
+    /// Nothing was written: the file that the user has seen is gone.
+    Deleted,
+}
+
 impl TextFile {
     fn without_text(path: &str, byte_size: u64, reason: ReadOnly) -> Self {
         Self {
@@ -94,7 +121,7 @@ impl TextFile {
             text.matches('\r').count() != pairs || pairs > 0 && text.matches('\n').count() != pairs;
         Self {
             path: path.into(),
-            text: text.replace("\r\n", "\n").replace('\r', "\n"),
+            text: with_plain_breaks(text),
             version: None,
             stamp: None,
             line_ending: if pairs > 0 {
@@ -107,6 +134,61 @@ impl TextFile {
             read_only: is_mixed.then_some(ReadOnly::MixedLineEndings),
         }
     }
+
+    /// The bytes are None when it is too large or not a regular file.
+    fn from_disk(
+        path: &str,
+        file: &Path,
+        metadata: &Metadata,
+        bytes: Option<&[u8]>,
+    ) -> Result<Self, AppError> {
+        let mut read = match bytes {
+            Some(bytes) => Self {
+                version: Some(version_of(bytes)?),
+                ..Self::from_bytes(path, bytes)
+            },
+            None if metadata.is_file() => {
+                Self::without_text(path, metadata.len(), ReadOnly::TooLarge)
+            }
+            None => Self::without_text(path, metadata.len(), ReadOnly::NotText),
+        };
+        // From before it was read: what is written meanwhile gets another one.
+        read.stamp = Some(stamp_of(metadata));
+        if read.read_only.is_none() && open_to_write(file).is_err() {
+            read.read_only = Some(ReadOnly::NoPermission);
+        }
+        Ok(read)
+    }
+}
+
+impl NewText {
+    /// As they will lie on the disk.
+    fn to_bytes(&self, path: &str) -> Result<Vec<u8>, AppError> {
+        let mut text = with_plain_breaks(&self.text);
+        if self.line_ending == LineEnding::CrLf {
+            text = text.replace('\n', "\r\n");
+        }
+        let mark = if self.has_bom { BYTE_ORDER_MARK } else { b"" };
+        let bytes = [mark, text.as_bytes()].concat();
+        // It could not be opened here again.
+        if bytes.len() as u64 > MAX_TEXT_BYTES {
+            let message = format!("{path} would be larger than 2 MiB");
+            return Err(AppError::file_op_failed(message));
+        }
+        if bytes.contains(&0) {
+            let message = format!("{path} would have a NUL character in its text");
+            return Err(AppError::file_op_failed(message));
+        }
+        Ok(bytes)
+    }
+}
+
+fn with_plain_breaks(text: &str) -> String {
+    text.replace("\r\n", "\n").replace('\r', "\n")
+}
+
+fn open_to_write(file: &Path) -> io::Result<File> {
+    File::options().write(true).open(file)
 }
 
 pub fn read_text(root: &Path, path: &str) -> Result<TextFile, AppError> {
@@ -120,22 +202,12 @@ pub fn read_text(root: &Path, path: &str) -> Result<TextFile, AppError> {
     if metadata.is_dir() {
         return Err(AppError::file_op_failed(format!("{path} is a folder")));
     }
-    let mut read = if !metadata.is_file() {
-        TextFile::without_text(path, metadata.len(), ReadOnly::NotText)
-    } else if let Some(bytes) = read_bytes(&file, &metadata).map_err(failed)? {
-        TextFile {
-            version: Some(version_of(&bytes)?),
-            ..TextFile::from_bytes(path, &bytes)
-        }
+    let bytes = if metadata.is_file() {
+        read_bytes(&file, &metadata).map_err(failed)?
     } else {
-        TextFile::without_text(path, metadata.len(), ReadOnly::TooLarge)
+        None
     };
-    // From before it was read: what is written meanwhile gets another one.
-    read.stamp = Some(stamp_of(&metadata));
-    if read.read_only.is_none() && File::options().write(true).open(&file).is_err() {
-        read.read_only = Some(ReadOnly::NoPermission);
-    }
-    Ok(read)
+    TextFile::from_disk(path, &file, &metadata, bytes.as_deref())
 }
 
 fn read_deleted(root: &Path, path: &str, file: &Path) -> Result<TextFile, AppError> {
@@ -149,6 +221,130 @@ fn read_deleted(root: &Path, path: &str, file: &Path) -> Result<TextFile, AppErr
         read.read_only = Some(ReadOnly::Deleted);
     }
     Ok(read)
+}
+
+/// The only place where a file of the project is written. It never replaces a
+/// version that the user has not seen, and never leaves half of a file.
+pub fn write_text(root: &Path, path: &str, new: &NewText) -> Result<Written, AppError> {
+    write_text_while(root, path, new, || {}, || {})
+}
+
+/// The tests change something right before the second comparison and after it.
+fn write_text_while(
+    root: &Path,
+    path: &str,
+    new: &NewText,
+    before_comparing: impl FnOnce(),
+    after_comparing: impl FnOnce(),
+) -> Result<Written, AppError> {
+    let seen = new.version.as_deref();
+    let folder = format!("in the folder of {path}");
+    let file = resolve(root, path)?;
+    let bytes = new.to_bytes(path)?;
+    let version = version_of(&bytes)?;
+    if let Some(other) = compare(path, &file, seen)? {
+        return Ok(other);
+    }
+    if seen.is_some() {
+        // The rename asks only whether the folder may be changed.
+        open_to_write(&file).map_err(|error| cannot_write(path, error))?;
+    } else if let Some(missing) = file.parent() {
+        // The root is there: `resolve` has just found it.
+        fs::create_dir_all(missing).map_err(|error| cannot_write(&folder, error))?;
+    }
+    let temporary = write_beside(&file, &bytes, seen.is_some())
+        .map_err(|error| cannot_write(&folder, error))?;
+
+    before_comparing();
+    let file_now = resolve(root, path)?;
+    if let Some(other) = compare(path, &file_now, seen)? {
+        return Ok(other);
+    }
+    if file_now != file {
+        let message = format!("{path} leads to another file now");
+        return Err(AppError::file_op_failed(message));
+    }
+    after_comparing();
+    // Nothing slow since the comparison: what others write in between is lost.
+    // Without a version not even that: a hard link is never made over a file.
+    let placed = match seen {
+        Some(_) => fs::rename(&temporary.0, &file),
+        None => fs::hard_link(&temporary.0, &file),
+    };
+    if let Err(error) = placed {
+        return compare(path, &file, seen)?.ok_or_else(|| cannot_write(path, error));
+    }
+    let metadata = fs::metadata(&file)
+        .map_err(|error| AppError::file_op_failed(format!("read {path}: {error}")))?;
+    Ok(Written::Saved {
+        version,
+        stamp: stamp_of(&metadata),
+    })
+}
+
+/// None when the file is still the version that the user has seen, or still
+/// missing without one. The bytes decide: two writes can have the same stamp.
+fn compare(path: &str, file: &Path, seen: Option<&str>) -> Result<Option<Written>, AppError> {
+    let failed = |error| AppError::file_op_failed(format!("read {path}: {error}"));
+    let metadata = match fs::metadata(file) {
+        Ok(metadata) => metadata,
+        Err(error) if is_gone(&error) => return Ok(seen.map(|_| Written::Deleted)),
+        Err(error) => return Err(failed(error)),
+    };
+    if !metadata.is_file() {
+        return Err(AppError::file_op_failed(format!("{path} is not a file")));
+    }
+    let bytes = read_bytes(file, &metadata).map_err(failed)?;
+    if let (Some(bytes), Some(seen)) = (&bytes, seen) {
+        if version_of(bytes)? == seen {
+            return Ok(None);
+        }
+    }
+    let file = TextFile::from_disk(path, file, &metadata, bytes.as_deref())?;
+    Ok(Some(Written::Changed { file }))
+}
+
+fn cannot_write(what: &str, error: io::Error) -> AppError {
+    AppError::file_op_failed(match error.kind() {
+        ErrorKind::PermissionDenied => format!("no permission to write {what}"),
+        _ => format!("write {what}: {error}"),
+    })
+}
+
+/// Removed on every way out. After a rename it is not there any more.
+struct TemporaryFile(PathBuf);
+
+impl Drop for TemporaryFile {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
+/// The whole text, in the same folder: only there a rename is one step.
+fn write_beside(file: &Path, bytes: &[u8], is_there: bool) -> io::Result<TemporaryFile> {
+    let mut name = OsString::from(".");
+    name.push(file.file_name().unwrap_or_default());
+    name.push(format!(".terminus-{}.tmp", Uuid::new_v4()));
+    let mut options = File::options();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    if is_there {
+        // Nobody else reads it before it has the permissions of the file.
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    }
+    let temporary = TemporaryFile(file.with_file_name(name));
+    let mut written = options.open(&temporary.0)?;
+    written.write_all(bytes)?;
+    written.sync_all()?;
+    if is_there {
+        match fs::metadata(file) {
+            Ok(metadata) => written.set_permissions(metadata.permissions())?,
+            // The second comparison tells it.
+            Err(error) if is_gone(&error) => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(temporary)
 }
 
 /// What is on the disk now. Only files with another stamp are read. A file that
@@ -701,6 +897,430 @@ mod tests {
         assert_eq!(seen.version, None);
     }
 
+    /// The user has changed the text of the file that was read.
+    fn edited(read: &TextFile, text: &str) -> NewText {
+        NewText {
+            text: text.into(),
+            line_ending: read.line_ending,
+            has_bom: read.has_bom,
+            version: read.version.clone(),
+        }
+    }
+
+    fn without_version(text: &str) -> NewText {
+        NewText {
+            text: text.into(),
+            line_ending: LineEnding::Lf,
+            has_bom: false,
+            version: None,
+        }
+    }
+
+    fn on_disk(root: &Path, path: &str) -> Vec<u8> {
+        fs::read(root.join(path)).unwrap()
+    }
+
+    fn names_in(folder: &Path) -> Vec<String> {
+        let mut names: Vec<_> = fs::read_dir(folder)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// Its version and stamp are the ones of what lies on the disk.
+    fn assert_saved(root: &Path, path: &str, written: Result<Written, AppError>) {
+        let Written::Saved { version, stamp } = written.unwrap() else {
+            panic!("{path} is not saved");
+        };
+        let now = known(root, path);
+        assert_eq!((Some(stamp), Some(version)), (now.stamp, now.version));
+    }
+
+    /// It comes with the file as it is now.
+    fn assert_changed(root: &Path, path: &str, written: Result<Written, AppError>) {
+        let file = read_text(root, path).unwrap();
+        assert_eq!(written.unwrap(), Written::Changed { file });
+    }
+
+    fn assert_not_written(written: Result<Written, AppError>, message: &str) {
+        let error = written.expect_err(message);
+        assert!(matches!(error, AppError::FileOpFailed(_)), "{error:?}");
+        assert_eq!(error.to_string(), message);
+    }
+
+    #[test]
+    fn one_changed_line_changes_only_its_bytes() {
+        let dir = folder_with("a.txt", b"\xEF\xBB\xBFa\r\nb\r\n");
+        let read = read_text(dir.path(), "a.txt").unwrap();
+        let written = write_text(dir.path(), "a.txt", &edited(&read, "a\nc\n"));
+        assert_saved(dir.path(), "a.txt", written);
+        assert_eq!(on_disk(dir.path(), "a.txt"), b"\xEF\xBB\xBFa\r\nc\r\n");
+    }
+
+    #[test]
+    fn a_missing_last_newline_stays_missing() {
+        let dir = folder_with("a.txt", b"a\nb");
+        let read = read_text(dir.path(), "a.txt").unwrap();
+        let written = write_text(dir.path(), "a.txt", &edited(&read, "a\nc"));
+        assert_saved(dir.path(), "a.txt", written);
+        assert_eq!(on_disk(dir.path(), "a.txt"), b"a\nc");
+    }
+
+    #[test]
+    fn pasted_line_breaks_become_those_of_the_file() {
+        for (line_ending, bytes) in [
+            (LineEnding::Lf, &b"a\nb\nc\n\n"[..]),
+            (LineEnding::CrLf, b"a\r\nb\r\nc\r\n\r\n"),
+        ] {
+            let dir = tempdir().unwrap();
+            let new = NewText {
+                line_ending,
+                ..without_version("a\r\nb\rc\n\r")
+            };
+            assert_saved(dir.path(), "a.txt", write_text(dir.path(), "a.txt", &new));
+            assert_eq!(on_disk(dir.path(), "a.txt"), bytes);
+        }
+    }
+
+    #[test]
+    fn another_version_is_not_replaced() {
+        let dir = folder_with("a.txt", b"one");
+        let file = dir.path().join("a.txt");
+        let new = edited(&read_text(dir.path(), "a.txt").unwrap(), "mine");
+        // Also not when its size and time are the same: only the bytes tell.
+        let then = fs::metadata(&file).unwrap().modified().unwrap();
+        fs::write(&file, "two").unwrap();
+        let other = File::options().write(true).open(&file).unwrap();
+        other.set_modified(then).unwrap();
+
+        let written = write_text(dir.path(), "a.txt", &new);
+        assert_changed(dir.path(), "a.txt", written);
+        assert_eq!(on_disk(dir.path(), "a.txt"), b"two");
+    }
+
+    #[test]
+    fn what_is_no_text_any_more_is_not_replaced() {
+        let too_large = vec![b'a'; LIMIT + 1];
+        for (bytes, reason) in [
+            (&b"a\0b"[..], ReadOnly::NotText),
+            (&too_large, ReadOnly::TooLarge),
+        ] {
+            let dir = folder_with("a.txt", b"one");
+            let new = edited(&read_text(dir.path(), "a.txt").unwrap(), "mine");
+            fs::write(dir.path().join("a.txt"), bytes).unwrap();
+            for new in [new, without_version("mine")] {
+                let written = write_text(dir.path(), "a.txt", &new).unwrap();
+                let Written::Changed { file } = written else {
+                    panic!("{written:?}");
+                };
+                assert_eq!(file.read_only, Some(reason));
+                assert!(on_disk(dir.path(), "a.txt") == bytes);
+            }
+        }
+    }
+
+    #[test]
+    fn a_change_before_the_second_comparison_is_noticed() {
+        let dir = folder_with("a.txt", b"one");
+        let file = dir.path().join("a.txt");
+        let new = edited(&read_text(dir.path(), "a.txt").unwrap(), "mine");
+        let change = || fs::write(&file, "two").unwrap();
+        let written = write_text_while(dir.path(), "a.txt", &new, change, || {});
+        assert_changed(dir.path(), "a.txt", written);
+        assert_eq!(on_disk(dir.path(), "a.txt"), b"two");
+
+        let new = edited(&read_text(dir.path(), "a.txt").unwrap(), "mine");
+        let remove = || fs::remove_file(&file).unwrap();
+        let written = write_text_while(dir.path(), "a.txt", &new, remove, || {});
+        assert_eq!(written.unwrap(), Written::Deleted);
+        assert_eq!(names_in(dir.path()), [""; 0]);
+    }
+
+    #[test]
+    fn a_file_that_appears_at_the_last_moment_is_not_replaced() {
+        let dir = tempdir().unwrap();
+        let appear = || fs::write(dir.path().join("a.txt"), "theirs").unwrap();
+        let new = without_version("mine");
+        let written = write_text_while(dir.path(), "a.txt", &new, || {}, appear);
+        assert_changed(dir.path(), "a.txt", written);
+        assert_eq!(on_disk(dir.path(), "a.txt"), b"theirs");
+        assert_eq!(names_in(dir.path()), ["a.txt"]);
+    }
+
+    #[test]
+    fn a_removed_file_is_not_made_again() {
+        let dir = tempdir().unwrap();
+        fs::create_dir(dir.path().join("src")).unwrap();
+        fs::write(dir.path().join("src/a.txt"), "a").unwrap();
+        let new = edited(&read_text(dir.path(), "src/a.txt").unwrap(), "mine");
+
+        fs::remove_file(dir.path().join("src/a.txt")).unwrap();
+        let written = write_text(dir.path(), "src/a.txt", &new).unwrap();
+        assert_eq!(written, Written::Deleted);
+        assert_eq!(names_in(&dir.path().join("src")), [""; 0]);
+
+        fs::remove_dir(dir.path().join("src")).unwrap();
+        let written = write_text(dir.path(), "src/a.txt", &new).unwrap();
+        assert_eq!(written, Written::Deleted);
+        assert_eq!(names_in(dir.path()), [""; 0]);
+    }
+
+    #[test]
+    fn without_a_version_it_is_made_again() {
+        let dir = tempdir().unwrap();
+        let new = without_version("mine");
+        let written = write_text(dir.path(), "src/new/a.txt", &new);
+        assert_saved(dir.path(), "src/new/a.txt", written);
+        assert_eq!(on_disk(dir.path(), "src/new/a.txt"), b"mine");
+
+        fs::write(dir.path().join("src/new/a.txt"), "theirs").unwrap();
+        let written = write_text(dir.path(), "src/new/a.txt", &new);
+        assert_changed(dir.path(), "src/new/a.txt", written);
+        assert_eq!(on_disk(dir.path(), "src/new/a.txt"), b"theirs");
+    }
+
+    #[test]
+    fn a_removed_root_is_not_made_again() {
+        let dir = tempdir().unwrap();
+        let root = dir.path().join("project");
+        let written = write_text(&root, "src/a.txt", &without_version("mine"));
+        assert!(matches!(written, Err(AppError::FileOpFailed(_))));
+        assert_eq!(names_in(dir.path()), [""; 0]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_keeps_being_a_link() {
+        use std::os::unix::fs::symlink;
+        let dir = folder_with("a.txt", b"one");
+        let link = dir.path().join("src/link");
+        fs::create_dir(dir.path().join("src")).unwrap();
+        symlink("../a.txt", &link).unwrap();
+        let new = edited(&read_text(dir.path(), "src/link").unwrap(), "mine");
+        let written = write_text(dir.path(), "src/link", &new);
+        assert_saved(dir.path(), "src/link", written);
+        assert_eq!(on_disk(dir.path(), "a.txt"), b"mine");
+        assert_eq!(fs::read_link(&link).unwrap(), Path::new("../a.txt"));
+
+        // Its target is gone.
+        fs::remove_file(dir.path().join("a.txt")).unwrap();
+        let written = write_text(dir.path(), "src/link", &new).unwrap();
+        assert_eq!(written, Written::Deleted);
+        let written = write_text(dir.path(), "src/link", &without_version("again"));
+        assert_saved(dir.path(), "src/link", written);
+        assert_eq!(on_disk(dir.path(), "a.txt"), b"again");
+        assert_eq!(fs::read_link(&link).unwrap(), Path::new("../a.txt"));
+        assert_eq!(names_in(&dir.path().join("src")), ["link"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_that_leads_elsewhere_meanwhile_is_not_followed() {
+        use std::os::unix::fs::symlink;
+        let outside = folder_with("a.txt", b"one");
+        let dir = folder_with("a.txt", b"one");
+        fs::write(dir.path().join("b.txt"), "one").unwrap();
+        let link = dir.path().join("link");
+        let lead_to = |target: &Path| {
+            let _ = fs::remove_file(&link);
+            symlink(target, &link).unwrap();
+        };
+        lead_to(Path::new("a.txt"));
+        let new = edited(&read_text(dir.path(), "link").unwrap(), "mine");
+
+        let other = || lead_to(Path::new("b.txt"));
+        let written = write_text_while(dir.path(), "link", &new, other, || {});
+        assert_not_written(written, "link leads to another file now");
+
+        lead_to(Path::new("a.txt"));
+        let leave = || lead_to(&outside.path().join("a.txt"));
+        let written = write_text_while(dir.path(), "link", &new, leave, || {});
+        assert!(matches!(written, Err(AppError::FileDenied(_))));
+
+        for file in ["a.txt", "b.txt"] {
+            assert_eq!(on_disk(dir.path(), file), b"one");
+        }
+        assert_eq!(on_disk(outside.path(), "a.txt"), b"one");
+        assert_eq!(names_in(dir.path()), ["a.txt", "b.txt", "link"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn permissions_stay() {
+        use std::os::unix::fs::PermissionsExt;
+        for mode in [0o755, 0o600] {
+            let dir = folder_with("a.sh", b"one");
+            let file = dir.path().join("a.sh");
+            fs::set_permissions(&file, fs::Permissions::from_mode(mode)).unwrap();
+            let new = edited(&read_text(dir.path(), "a.sh").unwrap(), "mine");
+            assert_saved(dir.path(), "a.sh", write_text(dir.path(), "a.sh", &new));
+            let now = fs::metadata(&file).unwrap().permissions().mode();
+            assert_eq!(now & 0o777, mode);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_new_file_has_the_usual_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = folder_with("usual.txt", b"");
+        write_text(dir.path(), "a.txt", &without_version("mine")).unwrap();
+        let mode = |name| {
+            let metadata = fs::metadata(dir.path().join(name)).unwrap();
+            metadata.permissions().mode()
+        };
+        assert_eq!(mode("a.txt"), mode("usual.txt"));
+    }
+
+    #[test]
+    fn a_file_that_may_not_be_written_is_not_replaced() {
+        let dir = folder_with("a.txt", b"one");
+        let file = dir.path().join("a.txt");
+        let before = fs::metadata(&file).unwrap().permissions();
+        let mut read_only = before.clone();
+        read_only.set_readonly(true);
+        fs::set_permissions(&file, read_only).unwrap();
+        let new = edited(&read_text(dir.path(), "a.txt").unwrap(), "mine");
+        let written = write_text(dir.path(), "a.txt", &new);
+        assert_not_written(written, "no permission to write a.txt");
+        assert_eq!(on_disk(dir.path(), "a.txt"), b"one");
+        assert_eq!(names_in(dir.path()), ["a.txt"]);
+        // Windows removes nothing that is read only.
+        fs::set_permissions(&file, before).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_that_may_not_be_written_is_named() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = folder_with("a.txt", b"one");
+        let new = edited(&read_text(dir.path(), "a.txt").unwrap(), "mine");
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o555)).unwrap();
+        let written = write_text(dir.path(), "a.txt", &new);
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o755)).unwrap();
+        assert_not_written(written, "no permission to write in the folder of a.txt");
+        assert_eq!(on_disk(dir.path(), "a.txt"), b"one");
+    }
+
+    #[test]
+    fn only_a_file_is_replaced() {
+        let dir = tempdir().unwrap();
+        fs::create_dir(dir.path().join("src")).unwrap();
+        let with_version = NewText {
+            version: Some(version_of(b"").unwrap()),
+            ..without_version("mine")
+        };
+        for new in [&with_version, &without_version("mine")] {
+            let written = write_text(dir.path(), "src", new);
+            assert_not_written(written, "src is not a file");
+        }
+
+        #[cfg(unix)]
+        {
+            let pipe = dir.path().join("pipe");
+            let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+            assert!(made.unwrap().success());
+            // Opening it would wait for ever.
+            let (done, result) = std::sync::mpsc::channel();
+            let root = dir.path().to_path_buf();
+            std::thread::spawn(move || {
+                done.send(write_text(&root, "pipe", &with_version)).unwrap();
+            });
+            let wait = std::time::Duration::from_secs(10);
+            let written = result.recv_timeout(wait).expect("waits for the pipe");
+            assert_not_written(written, "pipe is not a file");
+        }
+    }
+
+    #[test]
+    fn nothing_is_left_behind() {
+        let dir = folder_with("a.txt", b"one");
+        let file = dir.path().join("a.txt");
+        let old = edited(&read_text(dir.path(), "a.txt").unwrap(), "mine");
+        assert_saved(dir.path(), "a.txt", write_text(dir.path(), "a.txt", &old));
+        assert_eq!(names_in(dir.path()), ["a.txt"]);
+
+        let written = write_text(dir.path(), "b.txt", &without_version("mine"));
+        assert_saved(dir.path(), "b.txt", written);
+        assert_eq!(names_in(dir.path()), ["a.txt", "b.txt"]);
+
+        assert_changed(dir.path(), "a.txt", write_text(dir.path(), "a.txt", &old));
+        let new = edited(&read_text(dir.path(), "a.txt").unwrap(), "more");
+        let change = || {
+            // It lies beside the file now.
+            assert_eq!(names_in(dir.path()).len(), 3);
+            fs::write(&file, "two").unwrap();
+        };
+        let written = write_text_while(dir.path(), "a.txt", &new, change, || {});
+        assert_changed(dir.path(), "a.txt", written);
+        assert_eq!(names_in(dir.path()), ["a.txt", "b.txt"]);
+
+        // A folder with something in it cannot be replaced.
+        let new = edited(&read_text(dir.path(), "a.txt").unwrap(), "more");
+        let block = || {
+            fs::remove_file(&file).unwrap();
+            fs::create_dir_all(file.join("in it")).unwrap();
+        };
+        let written = write_text_while(dir.path(), "a.txt", &new, || {}, block);
+        assert_not_written(written, "a.txt is not a file");
+        assert_eq!(names_in(dir.path()), ["a.txt", "b.txt"]);
+    }
+
+    #[test]
+    fn too_large_or_in_git_or_outside_is_denied() {
+        let dir = folder_with("x", b"secret");
+        let root = dir.path().join("project");
+        git2::Repository::init(&root).unwrap();
+        let config = on_disk(&root, ".git/config");
+        for path in [
+            "../x",
+            "../new",
+            "",
+            ".",
+            ".git/config",
+            ".git/hooks/new",
+            "sub/.git/new",
+        ] {
+            for bytes in [&b"secret"[..], &config] {
+                let with_version = NewText {
+                    version: Some(version_of(bytes).unwrap()),
+                    ..without_version("mine")
+                };
+                for new in [with_version, without_version("mine")] {
+                    let error = write_text(&root, path, &new).expect_err(path);
+                    assert!(matches!(error, AppError::FileDenied(_)), "{path}: {error}");
+                }
+            }
+        }
+        assert_eq!(on_disk(dir.path(), "x"), b"secret");
+        assert_eq!(on_disk(&root, ".git/config"), config);
+        assert_eq!(names_in(dir.path()), ["project", "x"]);
+        assert_eq!(names_in(&root), [".git"]);
+
+        // Every line break takes two bytes in the file.
+        let mut new = NewText {
+            line_ending: LineEnding::CrLf,
+            ..without_version(&"\n".repeat(LIMIT / 2))
+        };
+        new.text.push('a');
+        let written = write_text(&root, "a.txt", &new);
+        assert_not_written(written, "a.txt would be larger than 2 MiB");
+        new.text.pop();
+        assert_saved(&root, "a.txt", write_text(&root, "a.txt", &new));
+        assert_eq!(on_disk(&root, "a.txt").len(), LIMIT);
+    }
+
+    #[test]
+    fn a_text_that_could_not_be_opened_again_is_refused() {
+        let dir = folder_with("a.txt", b"one");
+        let new = edited(&read_text(dir.path(), "a.txt").unwrap(), "a\0b");
+        let written = write_text(dir.path(), "a.txt", &new);
+        assert_not_written(written, "a.txt would have a NUL character in its text");
+        assert_eq!(on_disk(dir.path(), "a.txt"), b"one");
+    }
+
     #[test]
     fn the_page_gets_camel_case() {
         let json = serde_json::to_value(read(b"a\r\nb\n")).unwrap();
@@ -708,5 +1328,21 @@ mod tests {
         assert_eq!(json["readOnly"], "mixedLineEndings");
         assert_eq!(json["hasBom"], false);
         assert_eq!(json["byteSize"], 5);
+
+        let saved = Written::Saved {
+            version: "a".into(),
+            stamp: "1:1".into(),
+        };
+        let json = serde_json::to_value(saved).unwrap();
+        let expected = serde_json::json!({ "kind": "saved", "version": "a", "stamp": "1:1" });
+        assert_eq!(json, expected);
+        let changed = Written::Changed { file: read(b"a") };
+        let json = serde_json::to_value(changed).unwrap();
+        assert_eq!(
+            (&json["kind"], &json["file"]["text"]),
+            (&"changed".into(), &"a".into())
+        );
+        let json = serde_json::to_value(Written::Deleted).unwrap();
+        assert_eq!(json, serde_json::json!({ "kind": "deleted" }));
     }
 }

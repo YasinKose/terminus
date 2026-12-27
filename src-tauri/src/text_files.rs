@@ -12,6 +12,7 @@ use std::path::{Component, Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use git2::{ObjectType, Oid};
+use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -19,6 +20,12 @@ use crate::{git, AppError};
 
 pub const MAX_TEXT_BYTES: u64 = 2 * 1024 * 1024;
 const BYTE_ORDER_MARK: &[u8] = b"\xEF\xBB\xBF";
+/// For a file that is written to again whenever it was compared.
+const MAX_COMPARISONS: usize = 5;
+
+/// One save after the other: of two that have seen the same version, only the
+/// first one may find it there.
+static SAVING: Mutex<()> = Mutex::new(());
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -223,19 +230,28 @@ fn read_deleted(root: &Path, path: &str, file: &Path) -> Result<TextFile, AppErr
     Ok(read)
 }
 
-/// The only place where a file of the project is written. It never replaces a
-/// version that the user has not seen, and never leaves half of a file.
+/// The only place where a file of the project is written. It never leaves half of
+/// a file, and replaces only the version that the user has seen. One moment
+/// cannot be closed: what another program writes between the last look at the
+/// file and the rename is lost.
 pub fn write_text(root: &Path, path: &str, new: &NewText) -> Result<Written, AppError> {
-    write_text_while(root, path, new, || {}, || {})
+    let _saving = SAVING.lock();
+    write_text_while(root, path, new, |_| {})
 }
 
-/// The tests change something right before the second comparison and after it.
+/// When the tests let another program do something.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Moment {
+    BeforeComparing,
+    AfterComparing,
+    BeforePlacing,
+}
+
 fn write_text_while(
     root: &Path,
     path: &str,
     new: &NewText,
-    before_comparing: impl FnOnce(),
-    after_comparing: impl FnOnce(),
+    mut meanwhile: impl FnMut(Moment),
 ) -> Result<Written, AppError> {
     let seen = new.version.as_deref();
     let folder = format!("in the folder of {path}");
@@ -260,18 +276,14 @@ fn write_text_while(
         .map(|metadata| stamp_of(&metadata))
         .map_err(|error| cannot_write(&folder, error))?;
 
-    before_comparing();
-    let file_now = resolve(root, path)?;
-    if let Some(other) = compare(path, &file_now, seen)? {
+    meanwhile(Moment::BeforeComparing);
+    let after_comparing = || meanwhile(Moment::AfterComparing);
+    if let Some(other) = compare_until_still(root, path, &file, seen, after_comparing)? {
         return Ok(other);
     }
-    if file_now != file {
-        let message = format!("{path} leads to another file now");
-        return Err(AppError::file_op_failed(message));
-    }
-    after_comparing();
-    // Nothing slow since the comparison: what others write in between is lost.
-    // Without a version not even that: a hard link is never made over a file.
+    meanwhile(Moment::BeforePlacing);
+    // Nothing between the last look at the file and this. Without a version
+    // nothing can be lost at all: a hard link is never made over a file.
     let placed = match seen {
         Some(_) => fs::rename(&temporary.0, &file),
         None => fs::hard_link(&temporary.0, &file),
@@ -280,6 +292,35 @@ fn write_text_while(
         return compare(path, &file, seen)?.ok_or_else(|| cannot_write(path, error));
     }
     Ok(Written::Saved { version, stamp })
+}
+
+/// Like `compare`, but what is written while the file is read and compared is
+/// noticed too: its stamp is another one then, and it is compared again.
+fn compare_until_still(
+    root: &Path,
+    path: &str,
+    file: &Path,
+    seen: Option<&str>,
+    mut after_comparing: impl FnMut(),
+) -> Result<Option<Written>, AppError> {
+    let stamp_now = || fs::metadata(file).ok().map(|metadata| stamp_of(&metadata));
+    for _ in 0..MAX_COMPARISONS {
+        let before = stamp_now();
+        let file_now = resolve(root, path)?;
+        if let Some(other) = compare(path, &file_now, seen)? {
+            return Ok(Some(other));
+        }
+        if file_now != file {
+            let message = format!("{path} leads to another file now");
+            return Err(AppError::file_op_failed(message));
+        }
+        after_comparing();
+        if stamp_now() == before {
+            return Ok(None);
+        }
+    }
+    // As if no version was seen: whatever is there is not replaced.
+    Ok(compare(path, file, None)?.or(Some(Written::Deleted)))
 }
 
 /// None when the file is still the version that the user has seen, or still
@@ -297,7 +338,14 @@ fn compare(path: &str, file: &Path, seen: Option<&str>) -> Result<Option<Written
     let bytes = read_bytes(file, &metadata).map_err(failed)?;
     if let (Some(bytes), Some(seen)) = (&bytes, seen) {
         if version_of(bytes)? == seen {
-            return Ok(None);
+            // The user could not change such a text.
+            return match TextFile::from_bytes(path, bytes).read_only {
+                None => Ok(None),
+                Some(ReadOnly::MixedLineEndings) => Err(AppError::file_op_failed(format!(
+                    "{path} has mixed line endings"
+                ))),
+                Some(_) => Err(AppError::file_op_failed(format!("{path} is not text"))),
+            };
         }
     }
     let file = TextFile::from_disk(path, file, &metadata, bytes.as_deref())?;
@@ -951,6 +999,24 @@ mod tests {
         assert_eq!(written.unwrap(), Written::Changed { file });
     }
 
+    /// Another program does it, the first time that this moment comes.
+    fn once_at(when: Moment, act: impl FnOnce()) -> impl FnMut(Moment) {
+        let mut act = Some(act);
+        move |moment| {
+            if moment == when {
+                if let Some(act) = act.take() {
+                    act();
+                }
+            }
+        }
+    }
+
+    fn set_time(file: &Path, seconds: u64) {
+        let time = UNIX_EPOCH + std::time::Duration::from_secs(seconds);
+        let file = File::options().write(true).open(file).unwrap();
+        file.set_modified(time).unwrap();
+    }
+
     fn assert_not_written(written: Result<Written, AppError>, message: &str) {
         let error = written.expect_err(message);
         assert!(matches!(error, AppError::FileOpFailed(_)), "{error:?}");
@@ -1034,15 +1100,112 @@ mod tests {
         let file = dir.path().join("a.txt");
         let new = edited(&read_text(dir.path(), "a.txt").unwrap(), "mine");
         let change = || fs::write(&file, "two").unwrap();
-        let written = write_text_while(dir.path(), "a.txt", &new, change, || {});
+        let change = once_at(Moment::BeforeComparing, change);
+        let written = write_text_while(dir.path(), "a.txt", &new, change);
         assert_changed(dir.path(), "a.txt", written);
         assert_eq!(on_disk(dir.path(), "a.txt"), b"two");
 
         let new = edited(&read_text(dir.path(), "a.txt").unwrap(), "mine");
         let remove = || fs::remove_file(&file).unwrap();
-        let written = write_text_while(dir.path(), "a.txt", &new, remove, || {});
+        let remove = once_at(Moment::BeforeComparing, remove);
+        let written = write_text_while(dir.path(), "a.txt", &new, remove);
         assert_eq!(written.unwrap(), Written::Deleted);
         assert_eq!(names_in(dir.path()), [""; 0]);
+    }
+
+    #[test]
+    fn a_change_after_the_second_comparison_is_noticed() {
+        // The first one has the same size, the other one could have the same time.
+        for theirs in ["two", "theirs"] {
+            let dir = folder_with("a.txt", b"one");
+            let file = dir.path().join("a.txt");
+            set_time(&file, 1);
+            let new = edited(&read_text(dir.path(), "a.txt").unwrap(), "mine");
+            let change = || fs::write(&file, theirs).unwrap();
+            let change = once_at(Moment::AfterComparing, change);
+            let written = write_text_while(dir.path(), "a.txt", &new, change);
+            assert_changed(dir.path(), "a.txt", written);
+            assert_eq!(on_disk(dir.path(), "a.txt"), theirs.as_bytes());
+            assert_eq!(names_in(dir.path()), ["a.txt"]);
+        }
+    }
+
+    #[test]
+    fn another_time_alone_is_no_change() {
+        let dir = folder_with("a.txt", b"one");
+        let file = dir.path().join("a.txt");
+        let new = edited(&read_text(dir.path(), "a.txt").unwrap(), "mine");
+        let touch = once_at(Moment::AfterComparing, || set_time(&file, 1));
+        let written = write_text_while(dir.path(), "a.txt", &new, touch);
+        assert_saved(dir.path(), "a.txt", written);
+        assert_eq!(on_disk(dir.path(), "a.txt"), b"mine");
+    }
+
+    #[test]
+    fn a_file_that_never_rests_is_not_replaced() {
+        let dir = folder_with("a.txt", b"one");
+        let file = dir.path().join("a.txt");
+        let new = edited(&read_text(dir.path(), "a.txt").unwrap(), "mine");
+        let mut seconds = 0;
+        let touch = |moment| {
+            if moment == Moment::AfterComparing {
+                seconds += 1;
+                assert!(seconds < 100, "it is compared for ever");
+                set_time(&file, seconds);
+            }
+        };
+        let written = write_text_while(dir.path(), "a.txt", &new, touch);
+        assert_changed(dir.path(), "a.txt", written);
+        assert_eq!(on_disk(dir.path(), "a.txt"), b"one");
+        assert_eq!(names_in(dir.path()), ["a.txt"]);
+    }
+
+    #[test]
+    fn only_one_of_many_saves_replaces_a_version() {
+        const SAVES: usize = 16;
+        let dir = folder_with("a.txt", b"one");
+        for round in 0..20 {
+            let read = read_text(dir.path(), "a.txt").unwrap();
+            let start = std::sync::Barrier::new(SAVES);
+            let save = &|number: usize| {
+                let new = edited(&read, &format!("{round} {number}"));
+                start.wait();
+                let written = write_text(dir.path(), "a.txt", &new).unwrap();
+                (new.text, written)
+            };
+            let all: Vec<_> = std::thread::scope(|scope| {
+                let started: Vec<_> = (0..SAVES)
+                    .map(|number| scope.spawn(move || save(number)))
+                    .collect();
+                let done = started.into_iter().map(|thread| thread.join().unwrap());
+                done.collect()
+            });
+            let (saved, others): (Vec<_>, Vec<_>) = all
+                .into_iter()
+                .partition(|(_, written)| matches!(written, Written::Saved { .. }));
+            assert_eq!(saved.len(), 1, "{saved:?}");
+            assert_eq!(on_disk(dir.path(), "a.txt"), saved[0].0.as_bytes());
+            for (_, written) in others {
+                assert!(matches!(written, Written::Changed { .. }), "{written:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn what_was_read_only_is_not_replaced() {
+        for (bytes, message) in [
+            (&b"a\0b"[..], "a.txt is not text"),
+            (b"\xff\xfe", "a.txt is not text"),
+            (b"a\r\nb\n", "a.txt has mixed line endings"),
+            (b"a\rb", "a.txt has mixed line endings"),
+        ] {
+            let dir = folder_with("a.txt", bytes);
+            let new = edited(&read_text(dir.path(), "a.txt").unwrap(), "mine");
+            assert!(new.version.is_some());
+            assert_not_written(write_text(dir.path(), "a.txt", &new), message);
+            assert_eq!(on_disk(dir.path(), "a.txt"), bytes);
+            assert_eq!(names_in(dir.path()), ["a.txt"]);
+        }
     }
 
     #[test]
@@ -1067,7 +1230,8 @@ mod tests {
                 let temporary = names.iter().find(|name| name.ends_with(".tmp"));
                 fs::write(dir.path().join(temporary.unwrap()), "theirs").unwrap();
             };
-            let written = write_text_while(dir.path(), path, &new, || {}, write);
+            let write = once_at(Moment::BeforePlacing, write);
+            let written = write_text_while(dir.path(), path, &new, write);
             let saved = saved_as(path, written);
             assert_eq!(saved.version, Some(version_of(b"mine").unwrap()));
             let seen = look_at_one(dir.path(), &saved);
@@ -1096,7 +1260,8 @@ mod tests {
         let dir = tempdir().unwrap();
         let appear = || fs::write(dir.path().join("a.txt"), "theirs").unwrap();
         let new = without_version("mine");
-        let written = write_text_while(dir.path(), "a.txt", &new, || {}, appear);
+        let appear = once_at(Moment::BeforePlacing, appear);
+        let written = write_text_while(dir.path(), "a.txt", &new, appear);
         assert_changed(dir.path(), "a.txt", written);
         assert_eq!(on_disk(dir.path(), "a.txt"), b"theirs");
         assert_eq!(names_in(dir.path()), ["a.txt"]);
@@ -1184,12 +1349,14 @@ mod tests {
         let new = edited(&read_text(dir.path(), "link").unwrap(), "mine");
 
         let other = || lead_to(Path::new("b.txt"));
-        let written = write_text_while(dir.path(), "link", &new, other, || {});
+        let other = once_at(Moment::BeforeComparing, other);
+        let written = write_text_while(dir.path(), "link", &new, other);
         assert_not_written(written, "link leads to another file now");
 
         lead_to(Path::new("a.txt"));
         let leave = || lead_to(&outside.path().join("a.txt"));
-        let written = write_text_while(dir.path(), "link", &new, leave, || {});
+        let leave = once_at(Moment::BeforeComparing, leave);
+        let written = write_text_while(dir.path(), "link", &new, leave);
         assert!(matches!(written, Err(AppError::FileDenied(_))));
 
         for file in ["a.txt", "b.txt"] {
@@ -1306,7 +1473,8 @@ mod tests {
             assert_eq!(names_in(dir.path()).len(), 3);
             fs::write(&file, "two").unwrap();
         };
-        let written = write_text_while(dir.path(), "a.txt", &new, change, || {});
+        let change = once_at(Moment::BeforeComparing, change);
+        let written = write_text_while(dir.path(), "a.txt", &new, change);
         assert_changed(dir.path(), "a.txt", written);
         assert_eq!(names_in(dir.path()), ["a.txt", "b.txt"]);
 
@@ -1316,7 +1484,8 @@ mod tests {
             fs::remove_file(&file).unwrap();
             fs::create_dir_all(file.join("in it")).unwrap();
         };
-        let written = write_text_while(dir.path(), "a.txt", &new, || {}, block);
+        let block = once_at(Moment::BeforePlacing, block);
+        let written = write_text_while(dir.path(), "a.txt", &new, block);
         assert_not_written(written, "a.txt is not a file");
         assert_eq!(names_in(dir.path()), ["a.txt", "b.txt"]);
     }

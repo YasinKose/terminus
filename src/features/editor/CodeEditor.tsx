@@ -80,8 +80,8 @@ const phrases = (t: TFunction) => ({
 });
 
 /** A makefile with spaces does not work. */
-function indentOf(state: EditorState): string {
-  const first = /^(\t| {2,})[ \t]*\S/m.exec(state.sliceDoc(0, 20_000));
+export function indentIn(text: string): string {
+  const first = /^(\t|  )[ \t]*\S/m.exec(text);
   return first?.[1] === "\t" ? "\t" : "  ";
 }
 
@@ -134,7 +134,7 @@ export function CodeEditor({
       language.of(description?.support ?? []),
       EditorState.allowMultipleSelections.of(true),
       EditorState.tabSize.of(2),
-      indentUnit.of(indentOf(state)),
+      indentUnit.of(indentIn(state.sliceDoc(0, 20_000))),
       EditorState.phrases.of(phrases(t)),
       EditorState.readOnly.of(isReadOnly),
       EditorView.editable.of(!isReadOnly),

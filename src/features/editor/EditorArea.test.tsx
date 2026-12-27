@@ -32,6 +32,7 @@ import type {
 import * as files from "@/lib/tauri/files";
 import { tauriSettingsApi } from "@/lib/tauri/settings";
 import { stubWorkspaceWidth } from "@/test/workspaceWidth";
+import { indentIn } from "./CodeEditor";
 import { stateOf } from "./documents";
 import { EditorArea } from "./EditorArea";
 import { resetEditorForTests, useEditorStore } from "./editorStore";
@@ -384,6 +385,11 @@ describe("the code", () => {
     api.read.mockResolvedValue(fileOf("a.txt", { text }));
     await show("a.txt");
     expect(view().state.facet(indentUnit)).toBe(unit);
+  });
+
+  it("looks only once at every blank of a very long line", () => {
+    expect(indentIn(" ".repeat(200_000))).toBe("  ");
+    expect(indentIn(`${"\t".repeat(200_000)}\n\ta`)).toBe("\t");
   });
 
   it.each([

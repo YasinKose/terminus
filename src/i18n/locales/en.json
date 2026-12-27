@@ -571,11 +571,16 @@
     "notSaved": {
       "title": "{{name}} was not saved",
       "changed": "The file was changed outside Terminus. Nothing was written; your text is still here.",
-      "deleted": "The file was deleted outside Terminus. Nothing was written; your text is still here."
+      "deleted": "The file was deleted outside Terminus. Nothing was written; your text is still here.",
+      "meanwhile": "The text was changed meanwhile and is not on the disk yet. Save it once more."
     },
-    "notClosed": {
-      "title": "{{name}} is not saved",
-      "body": "Save the file before you close it, or undo your changes."
+    "unsavedText": {
+      "title_one": "Save {{name}}?",
+      "title_other": "Save {{count}} files?",
+      "description": "Your changes are lost if you do not save them.",
+      "more": "and {{count}} more",
+      "discard": "Discard",
+      "slow": "Saving takes unusually long. If you cancel, nothing is closed and your text stays here."
     },
     "search": {
       "find": "Find",
@@ -767,7 +772,7 @@
     "wslNoAnswer": "The Linux in Windows (WSL) does not answer. Try again in a moment.",
     "unexpected": "Unexpected application error",
     "interceptWindowClose": "Could not intercept window close",
-    "closeChanged": "Something was opened in it meanwhile. Close it again to end that too.",
+    "closeChanged": "Something was opened in it or written meanwhile. Close it again to decide about that too.",
     "closeRequestedItem": "Could not close the requested item",
     "updateClosePreference": "Could not update close confirmation preference",
     "openProject": "Could not open project",

@@ -1,4 +1,8 @@
 import { create } from "zustand";
+import { unsavedTabs, useEditorStore } from "@/features/editor/editorStore";
+
+/** Only the text of these may be lost; another one needs a new answer. */
+type DiscardedTabs = string[];
 
 export type CloseRequest =
   | {
@@ -26,6 +30,7 @@ export type CloseRequest =
       name: string;
       terminalIds: string[];
       workspaceCount: number;
+      discarded?: DiscardedTabs;
     }
   | {
       kind: "application";
@@ -33,6 +38,7 @@ export type CloseRequest =
       terminalIds: string[];
       projectCount: number;
       workspaceCount: number;
+      discarded?: DiscardedTabs;
     };
 
 export type CloseRequestStoreState = {
@@ -48,11 +54,24 @@ export const useCloseRequestStore = create<CloseRequestStoreState>((set) => ({
   request: null,
   allowExit: false,
 
-  requestClose: (request) => set({ request }),
+  // One question at a time.
+  requestClose: (request) => {
+    if (!useEditorStore.getState().closingTab) set({ request });
+  },
   cancel: () => set({ request: null }),
   clear: () => set({ request: null }),
   setAllowExit: (allow) => set({ allowExit: allow }),
 }));
+
+/** Files whose text would be lost, and the user has not given it up. */
+export function textAtRisk(request: CloseRequest): string[] {
+  // Tabs belong to their project, not to a workspace.
+  if (request.kind !== "project" && request.kind !== "application") return [];
+  const { discarded = [] } = request;
+  const unsaved =
+    request.kind === "project" ? unsavedTabs(request.projectId) : unsavedTabs();
+  return unsaved.filter((id) => !discarded.includes(id));
+}
 
 export function resetCloseRequestStoreForTests(): void {
   useCloseRequestStore.setState({ request: null, allowExit: false });

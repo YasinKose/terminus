@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   resetTerminalStoreForTests,
   useTerminalStore,
@@ -13,6 +13,11 @@ import {
   signalAttention,
   useAttentionStore,
 } from "@/features/notifications/attention";
+import {
+  resetEditorForTests,
+  unsavedTabs,
+  useEditorStore,
+} from "@/features/editor/editorStore";
 import { openTerminal } from "@/features/notifications/openTerminal";
 import { useProjectStore } from "@/features/projects/projectStore";
 import {
@@ -30,6 +35,12 @@ import {
   terminalsIn,
 } from "@/features/workspaces/layout";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
+import {
+  openUnsaved,
+  stubEditorApi,
+  textOf,
+  writeMine,
+} from "@/test/unsavedFiles";
 import {
   resetCloseRequestStoreForTests,
   useCloseRequestStore,
@@ -600,6 +611,140 @@ describe("closing what the user agreed to", () => {
       await closing;
       expect(removeWorkspace).not.toHaveBeenCalled();
       expect(useUiStore.getState().closingWorkspaces).toEqual([]);
+    });
+  });
+
+  describe("with files that are open", () => {
+    const project = {
+      kind: "project",
+      projectId: "p1",
+      name: "Shop",
+      terminalIds: ["t-1"],
+      workspaceCount: 1,
+    } as const satisfies CloseRequest;
+    const application = {
+      kind: "application",
+      terminalIds: ["t-1"],
+      projectCount: 1,
+      workspaceCount: 1,
+    } as const satisfies CloseRequest;
+    const removeProject = vi.fn(async () => undefined);
+    const destroyWindow = vi.fn(async () => undefined);
+    const all = { ...deps, destroyWindow };
+    const request = () => useCloseRequestStore.getState().request;
+    const paths = () => useEditorStore.getState().tabs.map(({ path }) => path);
+
+    beforeEach(() => {
+      resetEditorForTests();
+      stubEditorApi();
+      removeProject.mockReset().mockResolvedValue(undefined);
+      destroyWindow.mockReset().mockResolvedValue(undefined);
+      useProjectStore.setState({ removeProject });
+      useTerminalStore.getState().ensureSession("t-1", "p1");
+    });
+    afterEach(resetEditorForTests);
+
+    it("closes those of a project once it is gone, whatever is still read", async () => {
+      const discarded = await openUnsaved("p1", "a.ts");
+      await openUnsaved("p2", "post.md");
+      let read = () => {};
+      stubEditorApi({
+        read: (_, path) =>
+          new Promise((resolve) => {
+            read = () =>
+              resolve({
+                path,
+                text: "late",
+                version: "v1",
+                stamp: "s1",
+                lineEnding: "lf",
+                hasBom: false,
+                byteSize: 4,
+                readOnly: null,
+              });
+          }),
+      });
+      const opening = useEditorStore
+        .getState()
+        .openFile({ projectId: "p1", root: "/p1" }, "slow.ts");
+      removeProject.mockImplementation(async () => {
+        expect(paths()).toEqual(["a.ts", "post.md", "slow.ts"]);
+        return undefined;
+      });
+      await executeClose({ ...project, discarded }, deps);
+      expect(removeProject).toHaveBeenCalledOnce();
+      expect(paths()).toEqual(["post.md"]);
+      read();
+      await opening;
+      expect(paths()).toEqual(["post.md"]);
+      expect(useEditorStore.getState().selected.p1).toBeUndefined();
+    });
+
+    it("keeps them when the project cannot be closed", async () => {
+      const discarded = await openUnsaved("p1", "a.ts");
+      removeProject.mockRejectedValue(new Error("disk full"));
+      await expect(
+        executeClose({ ...project, discarded }, deps),
+      ).rejects.toThrow("disk full");
+      expect(textOf(discarded[0]!)).toMatch(/mine$/);
+    });
+
+    it.each([project, application])(
+      "ends nothing of a $kind while text could be lost that nobody gave up",
+      async (next) => {
+        const [given] = await openUnsaved("p1", "a.ts", "b.ts");
+        const asked = { ...next, discarded: [given!] };
+        await executeClose(asked, all);
+        expect(fakePtyApi.closePty).not.toHaveBeenCalled();
+        expect(removeProject).not.toHaveBeenCalled();
+        expect(destroyWindow).not.toHaveBeenCalled();
+        expect(useUiStore.getState().quitting).toBe(false);
+        // The question comes again. It is a new one, also with the same words.
+        expect(request()).toEqual(asked);
+        expect(request()).not.toBe(asked);
+        expect(paths()).toEqual(["a.ts", "b.ts"]);
+      },
+    );
+
+    it.each([project, application])(
+      "asks again when something is written while the programs of a $kind end",
+      async (next) => {
+        await useEditorStore
+          .getState()
+          .openFile({ projectId: "p1", root: "/p1" }, "a.ts");
+        const { id } = useEditorStore.getState().tabs[0]!;
+        vi.mocked(fakePtyApi.closePty).mockImplementationOnce(async () =>
+          writeMine(id),
+        );
+        await executeClose(next, all);
+        expect(fakePtyApi.closePty).toHaveBeenCalledOnce();
+        expect(removeProject).not.toHaveBeenCalled();
+        expect(destroyWindow).not.toHaveBeenCalled();
+        expect(useCloseRequestStore.getState().allowExit).toBe(false);
+        expect(unsavedTabs()).toEqual([id]);
+        expect(request()?.kind).toBe(next.kind);
+        expect(status("t-1")).toBe("exited");
+        expect(useUiStore.getState()).toMatchObject({
+          quitting: false,
+          closingWorkspaces: [],
+        });
+      },
+    );
+
+    it("does not take the place of the question about a tab", async () => {
+      const [id] = await openUnsaved("p1", "a.ts");
+      useEditorStore.setState({ closingTab: id! });
+      await expect(executeClose(project, deps)).rejects.toThrow(
+        "Something was opened in it",
+      );
+      expect(request()).toBeNull();
+    });
+
+    it("asks nothing about them for a workspace", async () => {
+      const [id] = await openUnsaved("p1", "a.ts");
+      await executeClose(workspaceRequest(["t-1"]), deps);
+      expect(removeWorkspace).toHaveBeenCalledOnce();
+      expect(unsavedTabs()).toEqual([id]);
     });
   });
 

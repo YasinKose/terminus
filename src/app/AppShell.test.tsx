@@ -11,6 +11,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "@/app/App";
 import { AppShell } from "@/app/AppShell";
+import { CloseHost } from "@/app/CloseHost";
 import {
   setProjectStoreWorkspaceBridge,
   useProjectStore,
@@ -52,6 +53,7 @@ import {
   useCloseRequestStore,
 } from "@/stores/closeRequestStore";
 import { stubTerminal } from "@/test/terminalRuntime";
+import { openUnsaved, stubEditorApi } from "@/test/unsavedFiles";
 import { stubWorkspaceWidth } from "@/test/workspaceWidth";
 
 vi.mock("@/features/terminal/TerminalPane", () => ({
@@ -1027,6 +1029,117 @@ describe("App shell", () => {
         await keys("{Meta>}w{/Meta}");
         expect(tabs()).toEqual(["app.ts"]);
         expect(closing()).toMatchObject({ kind: "terminal", sessionId: "t1" });
+      });
+
+      describe("after the question about text that is not saved", () => {
+        const question = () => screen.findByTestId("unsaved-dialog");
+        const press = async (name: string) => {
+          await question();
+          await userEvent.click(screen.getByRole("button", { name }));
+          await waitFor(() =>
+            expect(screen.queryByRole("alertdialog")).toBeNull(),
+          );
+          // The hand-over after a dialog comes later, and changes nothing.
+          await act(() => new Promise((done) => setTimeout(done, 10)));
+        };
+
+        async function showUnsaved(width: number, ...paths: string[]) {
+          await showShell(width);
+          render(<CloseHost />);
+          stubEditorApi();
+          await act(() => openUnsaved("p1", ...paths));
+          await waitFor(() => expect(code()).not.toBeNull());
+          await userEvent.click(screen.getAllByRole("tab").at(-1)!);
+          await hasCode();
+        }
+
+        it.each([
+          ["beside the terminals", 1400],
+          ["over the terminals", 464],
+        ])("go to the next file, then to the area %s", async (_, width) => {
+          await showUnsaved(width, "a.ts", "b.ts");
+          await keys("{Meta>}w{/Meta}");
+          expect(screen.getByRole("alertdialog")).toHaveAccessibleName(
+            "Save b.ts?",
+          );
+          await press("Cancel");
+          expect(tabs()).toHaveLength(2);
+          expect(code()).toHaveFocus();
+
+          await keys("{Meta>}w{/Meta}");
+          await press("Discard");
+          expect(tabs()).toEqual(["a.ts, not saved"]);
+          expect(code()).toHaveFocus();
+          expect(code()).toHaveTextContent(/^text of a.tsmine$/);
+
+          await keys("{Meta>}w{/Meta}");
+          await press("Discard");
+          expect(tabs()).toEqual([]);
+          expect(editor()).toHaveFocus();
+          expect(closing()).toBeNull();
+          await keys("{Meta>}w{/Meta}");
+          expect(editor()).toBeNull();
+          expect(terminals()).toHaveFocus();
+        });
+
+        it("go to the next file from the palette as well", async () => {
+          await showUnsaved(1400, "a.ts", "b.ts");
+          await keys("{Meta>}k{/Meta}");
+          await userEvent.type(await palette(), "close pane{Enter}");
+          await press("Discard");
+          expect(tabs()).toEqual(["a.ts, not saved"]);
+          expect(code()).toHaveFocus();
+        });
+
+        it("go to the next tab after Delete, then to the area", async () => {
+          await showUnsaved(1400, "a.ts", "b.ts");
+          act(() => screen.getByRole("tab", { name: /^b/ }).focus());
+          await keys("{Delete}");
+          await press("Discard");
+          expect(screen.getByRole("tab", { name: /^a/ })).toHaveFocus();
+          await keys("{Delete}");
+          await press("Discard");
+          expect(editor()).toHaveFocus();
+        });
+
+        it("go on from the button of the tab, or stay in the terminal", async () => {
+          await showUnsaved(1400, "a.ts", "b.ts");
+          const close = (name: string) =>
+            screen.getByRole("button", { name: `Close ${name}` });
+          act(() => close("b.ts").focus());
+          await keys("{Enter}");
+          await press("Discard");
+          expect(code()).toHaveFocus();
+
+          act(() => {
+            terminals().tabIndex = -1;
+            terminals().focus();
+          });
+          await userEvent.click(close("a.ts"));
+          await press("Discard");
+          expect(tabs()).toEqual([]);
+          expect(terminals()).toHaveFocus();
+        });
+
+        it("go to the file that could not be saved, in another project", async () => {
+          await showUnsaved(464, "a.ts");
+          await act(() => useProjectStore.getState().selectProject("p2"));
+          act(() => useEditorStore.getState().setOpen(false));
+          stubEditorApi({ write: async () => ({ kind: "deleted" }) });
+          act(() =>
+            useCloseRequestStore.getState().requestClose({
+              kind: "application",
+              terminalIds: [],
+              projectCount: 2,
+              workspaceCount: 3,
+            }),
+          );
+          await press("Save");
+          expect(closing()).toBeNull();
+          expect(useProjectStore.getState().activeProjectId).toBe("p1");
+          expect(tabs()).toEqual(["a.ts, not saved"]);
+          expect(code()).toHaveFocus();
+        });
       });
 
       it("close the file from the palette, and stay in the area", async () => {

@@ -1,12 +1,15 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { CloseApplicationDialog } from "@/app/CloseApplicationDialog";
+import { closeAskedTab } from "@/features/editor/editorActions";
+import { useEditorStore } from "@/features/editor/editorStore";
+import { UnsavedDialog } from "@/features/editor/UnsavedDialog";
 import { CloseProjectDialog } from "@/features/projects/CloseProjectDialog";
 import { useSettingsStore } from "@/features/settings/settingsStore";
 import { CloseTerminalDialog } from "@/features/terminal/CloseTerminalDialog";
 import { CloseWorkspaceDialog } from "@/features/workspaces/CloseWorkspaceDialog";
 import { reportError } from "@/lib/errors";
 import { executeClose, stopTerminal } from "@/stores/executeClose";
-import { useCloseRequestStore } from "@/stores/closeRequestStore";
+import { textAtRisk, useCloseRequestStore } from "@/stores/closeRequestStore";
 import { useTranslation } from "react-i18next";
 
 export type CloseHostProps = {
@@ -17,6 +20,10 @@ export function CloseHost({ destroyWindow }: CloseHostProps) {
   const { t } = useTranslation();
   const request = useCloseRequestStore((s) => s.request);
   const cancel = useCloseRequestStore((s) => s.cancel);
+  const closingTab = useEditorStore((s) => s.closingTab);
+  // Only when a question is made: it must not become another one in the moment
+  // of the click.
+  const unsaved = useMemo(() => (request ? textAtRisk(request) : []), [request]);
   const confirmTerminalClose = useSettingsStore(
     (s) => s.confirmTerminalClose,
   );
@@ -60,6 +67,16 @@ export function CloseHost({ destroyWindow }: CloseHostProps) {
     [runClose, setConfirmWorkspaceClose, t],
   );
 
+  /** Asks the next thing, or once more about text that was changed since. */
+  const handleSettled = useCallback((discarded: string[]) => {
+    const { request: current, requestClose } = useCloseRequestStore.getState();
+    if (current?.kind !== "project" && current?.kind !== "application") return;
+    requestClose({
+      ...current,
+      discarded: [...(current.discarded ?? []), ...discarded],
+    });
+  }, []);
+
   const handleStop = useCallback(() => {
     const { request: current, clear } = useCloseRequestStore.getState();
     if (current?.kind !== "terminal") return;
@@ -86,9 +103,32 @@ export function CloseHost({ destroyWindow }: CloseHostProps) {
     }
     executingRequestRef.current = request;
     runClose(request);
-  }, [bypassConfirmation, request, runClose]);
+    // As after a dialog: a request that stays is a question that is open.
+    cancel();
+  }, [bypassConfirmation, cancel, request, runClose]);
 
+  if (closingTab) {
+    return (
+      <UnsavedDialog
+        key={closingTab}
+        tabIds={[closingTab]}
+        onSettled={closeAskedTab}
+        onCancel={() => useEditorStore.setState({ closingTab: null })}
+      />
+    );
+  }
   if (!request || bypassConfirmation) return null;
+  if (unsaved.length > 0) {
+    return (
+      <UnsavedDialog
+        // An answer that is still on its way must not count for another one.
+        key={[request.kind, ...unsaved].join(" ")}
+        tabIds={unsaved}
+        onSettled={handleSettled}
+        onCancel={cancel}
+      />
+    );
+  }
 
   switch (request.kind) {
     case "terminal":

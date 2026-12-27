@@ -18,6 +18,7 @@ import {
   hidesTerminals,
   resetEditorForTests,
   revealTerminals,
+  unsavedTabs,
   useEditorStore,
   type EditorTab,
 } from "./editorStore";
@@ -258,6 +259,48 @@ describe("tabs", () => {
     expect(store()).toBe(before);
     store().noteEdit(id, false);
     expect(tabFor("a.ts").isDirty).toBe(false);
+  });
+});
+
+describe("text that is not saved", () => {
+  it("is known for all projects, or for one", async () => {
+    const [a, , post] = [
+      await open("a.ts"),
+      await open("b.ts"),
+      await open("post.md", blog),
+    ];
+    expect(unsavedTabs()).toEqual([]);
+    type(a!, "x");
+    type(post!, "y");
+    expect(unsavedTabs()).toEqual([a, post]);
+    expect(unsavedTabs("shop")).toEqual([a]);
+    expect(unsavedTabs("other")).toEqual([]);
+  });
+
+  it("counts while it is written", async () => {
+    const id = await open("a.ts");
+    type(id, "x");
+    const writing = deferred<Written>();
+    api.write.mockReturnValue(writing.promise);
+    const saving = store().save(id);
+    expect(unsavedTabs()).toEqual([id]);
+    writing.resolve(saved(2));
+    await saving;
+    expect(unsavedTabs()).toEqual([]);
+  });
+
+  it("is no question any more once its tab is gone", async () => {
+    const [a, b] = [await open("a.ts"), await open("b.ts")];
+    useEditorStore.setState({ closingTab: a });
+    store().dropTab(b);
+    store().dropProject("blog");
+    expect(store().closingTab).toBe(a);
+    store().dropTab(a);
+    expect(store().closingTab).toBeNull();
+
+    useEditorStore.setState({ closingTab: await open("c.ts") });
+    store().dropProject("shop");
+    expect(store().closingTab).toBeNull();
   });
 });
 

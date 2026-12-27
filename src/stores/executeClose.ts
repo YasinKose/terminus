@@ -5,6 +5,7 @@ import {
   freezeSessions,
   lookOnceMore,
 } from "@/features/claude/resume";
+import { useEditorStore } from "@/features/editor/editorStore";
 import { findLiveSession } from "@/features/terminal/liveSession";
 import { getDefaultTerminalRuntimeRegistryIfInitialized } from "@/features/terminal/runtime";
 import { forgetTerminal } from "@/features/notifications/attention";
@@ -34,7 +35,7 @@ import { errorCode, errorMessage } from "@/lib/errors";
 import type { WorkspaceView } from "@/lib/tauri/contracts";
 import { tauriPtyApi, type PtyApi } from "@/lib/tauri/pty";
 import type { CloseRequest } from "./closeRequestStore";
-import { useCloseRequestStore } from "./closeRequestStore";
+import { textAtRisk, useCloseRequestStore } from "./closeRequestStore";
 
 export type WindowExitApi = {
   destroy: () => Promise<void>;
@@ -80,11 +81,13 @@ function letGo(sessionId: string, registry: FindRegistry): void {
 /**
  * Ends every terminal of some workspaces, then removes them. Panes are off
  * meanwhile and nothing can be moved in or out, while other workspaces go on.
- * Returns false when a terminal is there that the user did not agree to end.
+ * Returns false when a terminal is there that the user did not agree to end, or
+ * text that they have not given up.
  */
 async function closeWorkspaces(
   listIds: () => string[],
   agreed: string[],
+  losesText: () => boolean,
   remove: () => Promise<void>,
   ptyApi: PtyApi,
   registry: FindRegistry,
@@ -99,6 +102,7 @@ async function closeWorkspaces(
   // After the changes that are being saved, as one may be adding a terminal.
   const ids = await changeLayout(async () => {
     const found = listIds();
+    if (losesText()) return null;
     if (listTerminals(found).some((id) => !agreed.includes(id))) return null;
     ui.startClosing(found);
     return found;
@@ -115,6 +119,8 @@ async function closeWorkspaces(
       // A project can have got another workspace since.
       const left = listTerminals(listIds());
       if (left.some((id) => !ended.includes(id))) return false;
+      // The user could go on writing until now.
+      if (losesText()) return false;
       await remove();
       return true;
     });
@@ -139,8 +145,11 @@ async function closeWorkspaces(
 /** Asks about the same thing again, unless the user is being asked another. */
 function askAgain(request: CloseRequest, changed: CloseRequest): void {
   const { request: open, requestClose } = useCloseRequestStore.getState();
+  const isTabAsked = useEditorStore.getState().closingTab !== null;
   // A click that is meant for that one must not end something else.
-  if (open && open !== request) throw new Error(i18n.t("errors.closeChanged"));
+  if (isTabAsked || (open && open !== request)) {
+    throw new Error(i18n.t("errors.closeChanged"));
+  }
   requestClose(changed);
 }
 
@@ -280,9 +289,13 @@ async function stop(
   letGo(sessionId, registry);
 }
 
-/** Returns false when a shell runs that the user did not agree to end. */
+/**
+ * Returns false when a shell runs that the user did not agree to end, or text
+ * would be lost that they have not given up.
+ */
 async function closeApplication(
   agreed: string[],
+  losesText: () => boolean,
   ptyApi: PtyApi,
   registry: FindRegistry,
   destroyWindow: () => Promise<void>,
@@ -301,7 +314,8 @@ async function closeApplication(
     await closesSettled();
     // Ending the programs must not look like the user ended them.
     await freezeSessions();
-    if (runningTerminals(sessions()).some((id) => !agreed.includes(id))) {
+    const runs = runningTerminals(sessions());
+    if (losesText() || runs.some((id) => !agreed.includes(id))) {
       stay();
       return false;
     }
@@ -310,6 +324,12 @@ async function closeApplication(
       ended.push(id);
     }
     await closesSettled();
+    // The user could go on writing until now.
+    if (losesText()) {
+      ended.forEach(keepEnded);
+      stay();
+      return false;
+    }
     useCloseRequestStore.getState().setAllowExit(true);
     await destroyWindow();
   } catch (error) {
@@ -353,6 +373,7 @@ async function close(
   const ptyApi = deps.ptyApi ?? tauriPtyApi;
   const registry = () =>
     deps.registry ?? getDefaultTerminalRuntimeRegistryIfInitialized();
+  const losesText = () => textAtRisk(request).length > 0;
 
   switch (request.kind) {
     case "terminal": {
@@ -378,6 +399,7 @@ async function close(
       const closed = await closeWorkspaces(
         () => [workspaceId],
         request.terminalIds,
+        losesText,
         // It can be gone together with its project by then.
         async () => {
           if (store().getWorkspace(workspaceId)) {
@@ -403,6 +425,7 @@ async function close(
       const closed = await closeWorkspaces(
         () => workspacesOf(projectId).map(({ id }) => id),
         request.terminalIds,
+        losesText,
         () => useProjectStore.getState().removeProject(projectId),
         ptyApi,
         registry,
@@ -416,11 +439,13 @@ async function close(
         });
         return;
       }
+      useEditorStore.getState().dropProject(projectId);
       break;
     }
     case "application": {
       const quit = await closeApplication(
         request.terminalIds,
+        losesText,
         ptyApi,
         registry,
         async () => deps.destroyWindow?.(),

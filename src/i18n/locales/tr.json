@@ -571,11 +571,16 @@
     "notSaved": {
       "title": "{{name}} kaydedilmedi",
       "changed": "Dosya Terminus dışında değiştirildi. Hiçbir şey yazılmadı; metniniz burada duruyor.",
-      "deleted": "Dosya Terminus dışında silindi. Hiçbir şey yazılmadı; metniniz burada duruyor."
+      "deleted": "Dosya Terminus dışında silindi. Hiçbir şey yazılmadı; metniniz burada duruyor.",
+      "meanwhile": "Metin bu sırada değişti ve henüz diskte değil. Yeniden kaydedin."
     },
-    "notClosed": {
-      "title": "{{name}} kaydedilmedi",
-      "body": "Kapatmadan önce dosyayı kaydedin ya da değişikliklerinizi geri alın."
+    "unsavedText": {
+      "title_one": "{{name}} kaydedilsin mi?",
+      "title_other": "{{count}} dosya kaydedilsin mi?",
+      "description": "Kaydetmezseniz değişiklikleriniz kaybolur.",
+      "more": "ve {{count}} dosya daha",
+      "discard": "Kaydetme",
+      "slow": "Kaydetme beklenenden uzun sürüyor. İptal ederseniz hiçbir şey kapanmaz, metniniz burada kalır."
     },
     "search": {
       "find": "Bul",
@@ -767,7 +772,7 @@
     "wslNoAnswer": "Windows içindeki Linux (WSL) yanıt vermiyor. Biraz sonra yeniden deneyin.",
     "unexpected": "Beklenmeyen uygulama hatası",
     "interceptWindowClose": "Pencere kapatma işlemi yakalanamadı",
-    "closeChanged": "Bu sırada içinde yeni bir terminal açıldı. Onu da kapatmak için yeniden kapatın.",
+    "closeChanged": "Bu sırada içinde yeni bir terminal açıldı ya da bir şey yazıldı. Buna da karar vermek için yeniden kapatın.",
     "closeRequestedItem": "İstenen öğe kapatılamadı",
     "updateClosePreference": "Kapatma onayı tercihi güncellenemedi",
     "openProject": "Proje açılamadı",

@@ -1,0 +1,155 @@
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useTranslation } from "react-i18next";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import { useProjectStore } from "@/features/projects/projectStore";
+import { fileName, useEditorStore } from "./editorStore";
+import { saveAll } from "./saveTab";
+
+const SHOWN_FILES = 8;
+/** A disk that does not answer must not keep the user here. */
+const PATIENCE_MS = 5_000;
+
+type UnsavedDialogProps = {
+  tabIds: string[];
+  /** With the files whose text the user gives up; none after Save. */
+  onSettled: (discarded: string[]) => void;
+  /** Also when something could not be saved. */
+  onCancel: () => void;
+};
+
+/** One that chose in a menu, and is still held down, must not save as well. */
+function dropRepeatedPress(event: KeyboardEvent): void {
+  const presses = event.key === "Enter" || event.key === " ";
+  if (event.repeat && presses) event.preventDefault();
+}
+
+/** Asks before text is lost that is not on the disk. Closes nothing itself. */
+export function UnsavedDialog({
+  tabIds,
+  onSettled,
+  onCancel,
+}: UnsavedDialogProps) {
+  const { t } = useTranslation();
+  // As they are when it asks: one that is saved meanwhile stays in the list.
+  const [tabs] = useState(() =>
+    useEditorStore.getState().tabs.filter(({ id }) => tabIds.includes(id)),
+  );
+  const projects = useProjectStore((s) => s.projects);
+  const [phase, setPhase] = useState<"asking" | "saving" | "slow">("asking");
+  const saving = useRef<AbortController | null>(null);
+  const saveRef = useRef<HTMLButtonElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+
+  const hasProjects = new Set(tabs.map(({ projectId }) => projectId)).size > 1;
+  const nameOf = (projectId: string) =>
+    projects.find(({ id }) => id === projectId)?.displayName;
+
+  useEffect(() => () => saving.current?.abort(), []);
+  useEffect(() => {
+    if (phase === "slow") cancelRef.current?.focus();
+    if (phase !== "saving") return;
+    const timer = window.setTimeout(() => setPhase("slow"), PATIENCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [phase]);
+
+  const save = async () => {
+    const { signal } = (saving.current = new AbortController());
+    setPhase("saving");
+    const isSaved = await saveAll(tabIds, signal);
+    if (signal.aborted) return;
+    setPhase("asking");
+    if (isSaved) onSettled([]);
+    else onCancel();
+  };
+
+  return (
+    <AlertDialog
+      open
+      onOpenChange={(open) => {
+        if (open || phase === "saving") return;
+        saving.current?.abort();
+        onCancel();
+      }}
+    >
+      <AlertDialogContent
+        data-testid="unsaved-dialog"
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          saveRef.current?.focus();
+        }}
+        onKeyDownCapture={dropRepeatedPress}
+      >
+        <AlertDialogHeader>
+          <AlertDialogTitle className="min-w-0 break-words">
+            {t("editor.unsavedText.title", {
+              count: tabs.length,
+              name: fileName(tabs[0]?.path ?? ""),
+            })}
+          </AlertDialogTitle>
+          <AlertDialogDescription asChild>
+            <div className="w-full min-w-0 space-y-2.5">
+              <p>{t("editor.unsavedText.description")}</p>
+              <ul className="max-h-56 overflow-y-auto rounded-lg border border-border/80 bg-surface-sunken/70 px-3 py-2 font-mono text-xs leading-5 text-foreground">
+                {tabs.slice(0, SHOWN_FILES).map(({ id, path, projectId }) => (
+                  <li key={id} className="flex items-baseline gap-3">
+                    <span className="min-w-0 flex-1 break-all" translate="no">
+                      {path}
+                    </span>
+                    {hasProjects ? (
+                      <span
+                        className="max-w-32 shrink-0 truncate font-sans text-muted-foreground"
+                        translate="no"
+                      >
+                        {nameOf(projectId)}
+                      </span>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+              {tabs.length > SHOWN_FILES ? (
+                <p>
+                  {t("editor.unsavedText.more", {
+                    count: tabs.length - SHOWN_FILES,
+                  })}
+                </p>
+              ) : null}
+              {phase === "slow" ? (
+                <p role="status" className="text-status-warning">
+                  {t("editor.unsavedText.slow")}
+                </p>
+              ) : null}
+            </div>
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <Button
+            variant="destructive"
+            disabled={phase !== "asking"}
+            onClick={() => onSettled(tabIds)}
+          >
+            {t("editor.unsavedText.discard")}
+          </Button>
+          <AlertDialogCancel ref={cancelRef} disabled={phase === "saving"}>
+            {t("common.actions.cancel")}
+          </AlertDialogCancel>
+          <Button
+            ref={saveRef}
+            disabled={phase !== "asking"}
+            onClick={() => void save()}
+          >
+            {t(phase === "asking" ? "common.actions.save" : "common.states.saving")}
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}

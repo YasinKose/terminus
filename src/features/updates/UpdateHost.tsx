@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   AlertDialog,
@@ -10,6 +10,8 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { unsavedTabs } from "@/features/editor/editorStore";
+import { UnsavedDialog } from "@/features/editor/UnsavedDialog";
 import { useSettingsStore } from "@/features/settings/settingsStore";
 import {
   runningTerminals,
@@ -34,11 +36,34 @@ export function UpdateHost() {
     (s) => runningTerminals(s.sessions).length,
   );
 
+  /** Files that are asked about, and those whose text the user gave up. */
+  const [question, setQuestion] = useState<{
+    tabIds: string[];
+    discarded: string[];
+  } | null>(null);
+
+  /** Terminus starts again after it, so no other text may be there. */
+  const installWithout = (discarded: string[]) => {
+    const tabIds = unsavedTabs().filter((id) => !discarded.includes(id));
+    setQuestion(tabIds.length > 0 ? { tabIds, discarded } : null);
+    if (tabIds.length === 0) void install();
+  };
+
   useEffect(() => {
     if (automatic && useUpdateStore.getState().phase === "idle") void check();
   }, [automatic, check]);
 
   if (!update || !dialogOpen) return null;
+  if (question) {
+    return (
+      <UnsavedDialog
+        key={question.tabIds.join(" ")}
+        tabIds={question.tabIds}
+        onSettled={(more) => installWithout([...question.discarded, ...more])}
+        onCancel={() => setQuestion(null)}
+      />
+    );
+  }
 
   const { version, installable } = update;
   const busy = phase === "downloading" || phase === "installing";
@@ -89,7 +114,7 @@ export function UpdateHost() {
               {t("updates.dialog.openPage")}
             </Button>
           ) : phase === "ready" || phase === "installing" ? (
-            <Button disabled={busy} onClick={() => void install()}>
+            <Button disabled={busy} onClick={() => installWithout([])}>
               {t("updates.dialog.install")}
             </Button>
           ) : (

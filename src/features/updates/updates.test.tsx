@@ -1,8 +1,12 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { toast } from "sonner";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resetEditorForTests } from "@/features/editor/editorStore";
+import { useProjectStore } from "@/features/projects/projectStore";
 import { useSettingsStore } from "@/features/settings/settingsStore";
 import { useTerminalStore } from "@/features/terminal/terminalStore";
 import type { DownloadProgress, UpdatesApi } from "@/lib/tauri/updates";
+import { openUnsaved, stubEditorApi, textOf } from "@/test/unsavedFiles";
 import { UpdateHost } from "./UpdateHost";
 import { UpdateSettings } from "./UpdateSettings";
 import { resetUpdateStoreForTests, useUpdateStore } from "./updateStore";
@@ -69,6 +73,94 @@ describe("updates", () => {
     await waitFor(() => expect(api.install).toHaveBeenCalledTimes(1));
     act(() => useUpdateStore.getState().setDialogOpen(false));
     expect(screen.getByTestId("update-dialog")).toBeInTheDocument();
+  });
+
+  describe("with text that is not saved", () => {
+    const write = vi.fn();
+    const press = (name: string) =>
+      fireEvent.click(screen.getByRole("button", { name }));
+    const question = () => screen.queryByTestId("unsaved-dialog");
+
+    /** Up to the button that installs. */
+    async function prepare() {
+      const api = createApi();
+      await useUpdateStore.getState().check();
+      await useUpdateStore.getState().download();
+      render(<UpdateHost />);
+      const [id] = await openUnsaved("shop", "a.ts");
+      return { api, id: id! };
+    }
+
+    beforeEach(() => {
+      resetEditorForTests();
+      write
+        .mockReset()
+        .mockResolvedValue({ kind: "saved", version: "v2", stamp: "s2" });
+      stubEditorApi({ write });
+      useProjectStore.setState({ activeProjectId: "shop" });
+    });
+    afterEach(() => useProjectStore.setState({ activeProjectId: null }));
+
+    it("asks first, and installs nothing after Cancel", async () => {
+      const { api, id } = await prepare();
+      press("Install and restart");
+      expect(question()).toBeVisible();
+      expect(screen.getByRole("listitem")).toHaveTextContent("a.ts");
+      press("Cancel");
+      expect(question()).toBeNull();
+      expect(screen.getByTestId("update-dialog")).toBeVisible();
+      expect(useUpdateStore.getState().phase).toBe("ready");
+      expect(api.install).not.toHaveBeenCalled();
+      expect(textOf(id)).toMatch(/mine$/);
+      press("Install and restart");
+      expect(question()).toBeVisible();
+    });
+
+    it.each(["Save", "Discard"])("installs after %s", async (answer) => {
+      const { api } = await prepare();
+      press("Install and restart");
+      press(answer);
+      await waitFor(() => expect(api.install).toHaveBeenCalledOnce());
+      expect(write).toHaveBeenCalledTimes(answer === "Save" ? 1 : 0);
+      expect(question()).toBeNull();
+    });
+
+    it("keeps the text when installing fails after Discard", async () => {
+      const { api, id } = await prepare();
+      api.install.mockRejectedValueOnce({ message: "read-only folder" });
+      press("Install and restart");
+      press("Discard");
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "read-only folder",
+      );
+      expect(textOf(id)).toMatch(/mine$/);
+      press("Install and restart");
+      expect(question()).toBeVisible();
+    });
+
+    it("installs nothing when a save fails", async () => {
+      vi.spyOn(toast, "error").mockReset().mockReturnValue("");
+      const { api } = await prepare();
+      write.mockRejectedValue(new Error("disk full"));
+      press("Install and restart");
+      press("Save");
+      await waitFor(() => expect(question()).toBeNull());
+      expect(toast.error).toHaveBeenCalledOnce();
+      expect(screen.getByTestId("update-dialog")).toBeVisible();
+      expect(api.install).not.toHaveBeenCalled();
+    });
+
+    it("asks about what was changed since as well", async () => {
+      const { api } = await prepare();
+      press("Install and restart");
+      await act(() => openUnsaved("shop", "b.ts"));
+      expect(screen.getAllByRole("listitem")).toHaveLength(1);
+      press("Discard");
+      expect(screen.getByRole("listitem")).toHaveTextContent("b.ts");
+      expect(api.install).not.toHaveBeenCalled();
+      press("Discard");
+      await waitFor(() => expect(api.install).toHaveBeenCalledOnce());
+    });
   });
 
   it("keeps the update available and says why when a download fails", async () => {

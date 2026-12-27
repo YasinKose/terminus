@@ -12,6 +12,7 @@ import { useProjectStore } from "@/features/projects/projectStore";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import { FileDropHost } from "@/features/terminal/FileDropHost";
 import { NotificationHost } from "@/features/notifications/NotificationHost";
+import { useUiStore } from "@/features/ui/uiStore";
 import { UpdateHost } from "@/features/updates/UpdateHost";
 import { RecoveryScreen } from "@/features/settings/RecoveryScreen";
 import { useRecoveryStore } from "@/features/settings/recoveryStore";
@@ -65,6 +66,14 @@ export function App({
             return;
           }
           event.preventDefault();
+          const { request } = useCloseRequestStore.getState();
+          // It is asked already, or closes: Cancel would come too late then.
+          if (
+            request?.kind === "application" ||
+            useUiStore.getState().quitting
+          ) {
+            return;
+          }
           const workspaces = useWorkspaceStore.getState().workspaces;
           useCloseRequestStore.getState().requestClose({
             kind: "application",

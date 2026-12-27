@@ -1,4 +1,3 @@
-import { toast } from "sonner";
 import { create } from "zustand";
 import i18n from "@/i18n";
 import { errorMessage } from "@/lib/errors";
@@ -50,6 +49,8 @@ export type EditorStoreState = {
   tabs: EditorTab[];
   /** Tab that is shown, per project. */
   selected: Record<string, string | null>;
+  /** The user is asked whether its text is saved before it closes. */
+  closingTab: string | null;
   setApi: (api: EditorApi) => void;
   hydrate: (settings: Record<string, unknown>) => void;
   setOpen: (isOpen: boolean) => void;
@@ -86,7 +87,7 @@ let lastId = 0;
 const saving = new Map<string, Promise<boolean>>();
 const fileKey = ({ root, path }: EditorTab) => JSON.stringify([root, path]);
 
-const tabOf = (id: string): EditorTab | undefined =>
+export const tabOf = (id: string): EditorTab | undefined =>
   useEditorStore.getState().tabs.find((tab) => tab.id === id);
 
 /** What the user calls the file: its path without the folders. */
@@ -171,6 +172,7 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
   openedLast: "editor",
   tabs: [],
   selected: {},
+  closingTab: null,
 
   setApi: (next) => {
     api = next;
@@ -255,12 +257,14 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
     documents?.dropDocument(id);
     set((s) => {
       const tabs = s.tabs.filter((other) => other.id !== id);
-      if (s.selected[tab.projectId] !== id) return { tabs };
+      const closingTab = s.closingTab === id ? null : s.closingTab;
+      if (s.selected[tab.projectId] !== id) return { tabs, closingTab };
       const row = s.tabs.filter((other) => other.projectId === tab.projectId);
       const place = row.findIndex((other) => other.id === id);
       const neighbour = row[place + 1] ?? row[place - 1];
       return {
         tabs,
+        closingTab,
         selected: { ...s.selected, [tab.projectId]: neighbour?.id ?? null },
       };
     });
@@ -273,7 +277,8 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
     set((s) => {
       const { [projectId]: _gone, ...selected } = s.selected;
       const tabs = s.tabs.filter((tab) => tab.projectId !== projectId);
-      return { tabs, selected };
+      const isAsked = tabs.some((tab) => tab.id === s.closingTab);
+      return { tabs, selected, closingTab: isAsked ? s.closingTab : null };
     });
   },
 
@@ -313,18 +318,13 @@ export function hasUnsavedText({ isDirty, isSaving }: EditorTab): boolean {
   return isDirty || isSaving;
 }
 
-/** Closes a tab, but never one with a text that is not on the disk. */
-export function requestCloseTab(id: string): void {
-  const tab = tabOf(id);
-  if (!tab) return;
-  if (!hasUnsavedText(tab)) {
-    useEditorStore.getState().dropTab(id);
-    return;
-  }
-  toast.error(i18n.t("editor.notClosed.title", { name: fileName(tab.path) }), {
-    id: `${id}-close`,
-    description: i18n.t("editor.notClosed.body"),
-  });
+/** The tabs of a project, or of all, whose text would be lost. */
+export function unsavedTabs(projectId?: string): string[] {
+  return useEditorStore
+    .getState()
+    .tabs.filter((tab) => projectId === undefined || tab.projectId === projectId)
+    .filter(hasUnsavedText)
+    .map(({ id }) => id);
 }
 
 export function hidesTerminals(): boolean {

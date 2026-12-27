@@ -232,14 +232,13 @@ describe("with the editor", () => {
   });
 
   it("keeps a tab with unsaved text, and the keyboard in it", async () => {
-    vi.spyOn(toast, "error").mockReturnValue("");
     await open("a.ts");
     act(() => store().noteEdit(store().tabs[0]!.id, true));
     goToCode();
     act(commands().closePane);
     expect(paths()).toEqual(["a.ts"]);
     expect(code()).toHaveFocus();
-    expect(toast.error).toHaveBeenCalledOnce();
+    expect(store().closingTab).toBe(store().tabs[0]!.id);
     expect(request()).toBeNull();
   });
 

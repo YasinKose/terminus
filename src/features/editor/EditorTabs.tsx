@@ -2,15 +2,14 @@ import { useEffect, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { CircleIcon, XIcon } from "@/components/icons";
 import { cn } from "@/lib/utils/cn";
-import { closeTab } from "./editorActions";
+import { closeTab, closeTabInRow } from "./editorActions";
 import {
   fileName,
   hasUnsavedText,
-  requestCloseTab,
   useEditorStore,
   type EditorTab,
 } from "./editorStore";
-import { focusArea, focusEditor, focusTab, tabElementId } from "./focusCode";
+import { focusEditor, focusTab, tabElementId } from "./focusCode";
 
 type EditorTabsProps = {
   tabs: EditorTab[];
@@ -35,11 +34,7 @@ export function EditorTabs({ tabs, selectedId, panelId }: EditorTabsProps) {
     if (event.key === "Delete") {
       event.preventDefault();
       // Held down it would close one after the other.
-      if (event.repeat) return;
-      requestCloseTab(tab.id);
-      const next = useEditorStore.getState().selected[tab.projectId];
-      if (next) focusTab(next);
-      else focusArea();
+      if (!event.repeat) closeTabInRow(tab.id);
       return;
     }
     const next = {

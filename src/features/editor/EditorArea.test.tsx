@@ -263,16 +263,13 @@ describe("tabs", () => {
     expect(screen.getByText(/Choose a file in Source control/)).toBeVisible();
   });
 
-  it("stay while their text is not saved, and say so", async () => {
+  it("stay while their text is not saved, and are asked about", async () => {
     await show("a.ts");
     type("x");
     await userEvent.click(screen.getByRole("button", { name: "Close a.ts" }));
     expect(names()).toEqual(["a.ts, not saved"]);
     expect(shownText()).toBe("text of a.ts\nx");
-    expect(toastError).toHaveBeenCalledExactlyOnceWith(
-      "a.ts is not saved",
-      expect.objectContaining({ description: expect.any(String) }),
-    );
+    expect(store().closingTab).toBe(idOf("a.ts"));
   });
 
   it("keep the one that is shown in sight", async () => {

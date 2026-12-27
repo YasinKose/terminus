@@ -25,12 +25,13 @@ import {
   WorkbenchPanel,
   WorkbenchSectionHeader,
 } from "@/components/workbench/WorkbenchPanel";
+import { revealTerminals } from "@/features/editor/editorStore";
 import { useSnippetStore } from "@/features/snippets/snippetStore";
 import { findTerminal } from "@/features/notifications/findTerminal";
 import { shownTerminal } from "@/features/notifications/goToTerminal";
-import { useSourcePreviewStore } from "@/features/source-preview/sourcePreviewStore";
 import { focusTerminal } from "@/features/terminal/focusTerminal";
 import { useTerminalStore } from "@/features/terminal/terminalStore";
+import { usePanelHoldsWork } from "@/features/ui/usePanelHoldsWork";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import { dropHeldKey } from "@/lib/utils/dropHeldKey";
 import type { Snippet } from "@/lib/tauri/snippets";
@@ -71,6 +72,9 @@ export function SnippetsPanel({ projectId, open, onClose }: SnippetsPanelProps) 
   const [editBody, setEditBody] = useState("");
   const [editDescription, setEditDescription] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<Snippet | null>(null);
+  usePanelHoldsWork(
+    Boolean(open && (draftName || draftBody || editing || deleteTarget)),
+  );
 
   const workspaces = useWorkspaceStore((state) => state.workspaces);
   const activeWorkspaceId = useWorkspaceStore(
@@ -105,7 +109,7 @@ export function SnippetsPanel({ projectId, open, onClose }: SnippetsPanelProps) 
   const send = async (toSession: typeof runInSession, body: string) => {
     // Held down it would press the button again, or run what was written.
     dropHeldKey({ key: "Enter", code: "" });
-    useSourcePreviewStore.getState().close();
+    revealTerminals();
     const shown = shownTerminal();
     const found = shown && findTerminal(workspaces, shown);
     // What another project has does not belong into this one.
@@ -121,7 +125,7 @@ export function SnippetsPanel({ projectId, open, onClose }: SnippetsPanelProps) 
   const run = (body: string) => void send(runInSession, body);
   const runInNew = (workspaceId: string, body: string) => {
     dropHeldKey({ key: "Enter", code: "" });
-    useSourcePreviewStore.getState().close();
+    revealTerminals();
     void runInNewTerminal(workspaceId, body);
   };
   const runButton = (name: string, body: string) => (

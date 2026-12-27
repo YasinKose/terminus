@@ -7,9 +7,9 @@ use tauri::{AppHandle, State};
 
 use crate::claude::{last_work_places, session_of_process, work_places, Place, WorkPlaces};
 use crate::git::{
-    checkout_branch, commit, create_branch, diff_file, family_at, list_branches, locate, read_file,
+    checkout_branch, commit, create_branch, diff_file, family_at, list_branches, locate,
     resolve_project_path, stage_paths, stash_list, stash_pop, stash_push, status, unstage_paths,
-    worktree_at, worktrees, GitBranchInfo, GitDiffResult, GitFileDocument, GitPlace, GitStashInfo,
+    worktree_at, worktrees, GitBranchInfo, GitDiffResult, GitPlace, GitStashInfo,
     GitStatusSnapshot, GitWorktree,
 };
 use crate::platform::HOME;
@@ -39,13 +39,6 @@ pub struct GitDiffInput {
     pub root: String,
     pub path: String,
     pub staged: bool,
-}
-
-#[derive(Debug, Clone, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GitFileInput {
-    pub root: String,
-    pub path: String,
 }
 
 #[derive(Debug, Clone, serde::Deserialize)]
@@ -248,15 +241,6 @@ pub fn git_diff_file(
 ) -> Result<GitDiffResult, AppError> {
     let root = state.git_roots().known(&input.root)?;
     diff_file(&root, &input.path, input.staged)
-}
-
-#[tauri::command(async)]
-pub fn git_read_file(
-    state: State<'_, SharedAppState>,
-    input: GitFileInput,
-) -> Result<GitFileDocument, AppError> {
-    let root = state.git_roots().known(&input.root)?;
-    read_file(&root, &input.path)
 }
 
 #[tauri::command(async)]

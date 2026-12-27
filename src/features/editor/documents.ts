@@ -10,6 +10,9 @@ import {
 import { EditorView } from "@codemirror/view";
 import type { TextFile } from "@/lib/tauri/editor";
 
+/** Brings a view back to the place that `EditorView.scrollSnapshot` noted. */
+type Scroll = ReturnType<EditorView["scrollSnapshot"]>;
+
 /**
  * The text of the open files. It stays out of the store, and brings CodeMirror
  * along: import it only where the editor is loaded already.
@@ -24,6 +27,8 @@ type OpenDocument = {
   base: Text;
   /** What somebody else wrote, until the user has decided about it. */
   outside: TextFile | null;
+  /** Where the user was when another tab was shown, or none. */
+  scroll: Scroll | null;
 };
 
 const documents = new Map<string, OpenDocument>();
@@ -134,6 +139,7 @@ export function openDocument(
     attached: null,
     base: doc,
     outside: null,
+    scroll: null,
   });
 }
 
@@ -227,6 +233,15 @@ export function noteOutside(tabId: string, file: TextFile | null): void {
 
 export function outsideOf(tabId: string): TextFile | null {
   return documents.get(tabId)?.outside ?? null;
+}
+
+export function noteScroll(tabId: string, scroll: Scroll): void {
+  const document = documents.get(tabId);
+  if (document) document.scroll = scroll;
+}
+
+export function scrollOf(tabId: string): Scroll | null {
+  return documents.get(tabId)?.scroll ?? null;
 }
 
 export function dropDocument(tabId: string): void {

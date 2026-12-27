@@ -13,13 +13,14 @@ import { useCommandActions } from "@/features/command-palette/useCommandActions"
 import { ProjectSidebar } from "@/features/projects/ProjectSidebar";
 import { TerminalSwitcher } from "@/features/navigation/TerminalSwitcher";
 import { findTerminal } from "@/features/notifications/findTerminal";
+import { revealTerminals, useEditorStore } from "@/features/editor/editorStore";
+import { focusCode } from "@/features/editor/focusCode";
 import { openProjectFolder } from "@/features/projects/openProjectFolder";
 import { useProjectStore } from "@/features/projects/projectStore";
 import { AgentQuestions } from "@/features/agents/AgentQuestions";
 import { SettingsSheet } from "@/features/settings/SettingsSheet";
 import { ShortcutHost } from "@/features/settings/ShortcutHost";
 import { useSettingsStore } from "@/features/settings/settingsStore";
-import { useSourcePreviewStore } from "@/features/source-preview/sourcePreviewStore";
 import { TerminalFinder } from "@/features/terminal-finder/TerminalFinder";
 import { TerminalsSearchDialog } from "@/features/terminal-search/TerminalsSearchDialog";
 import { useUiStore } from "@/features/ui/uiStore";
@@ -64,9 +65,9 @@ const TmuxPanel = lazy(() =>
     default: module.TmuxPanel,
   })),
 );
-const SourcePreviewWorkspace = lazy(() =>
-  import("@/features/source-preview/SourcePreviewWorkspace").then((module) => ({
-    default: module.SourcePreviewWorkspace,
+const EditorArea = lazy(() =>
+  import("@/features/editor/EditorArea").then((module) => ({
+    default: module.EditorArea,
   })),
 );
 
@@ -96,10 +97,9 @@ export function AppShell({
   const setSidebarWidth = useUiStore((s) => s.setSidebarWidth);
   const sidePanel = useUiStore((s) => s.sidePanel);
   const setSidePanel = useUiStore((s) => s.setSidePanel);
-  const sourceActive = useSourcePreviewStore((s) => s.active);
-  const sourceProjectId = useSourcePreviewStore((s) => s.projectId);
-  const openSource = useSourcePreviewStore((s) => s.open);
-  const closeSource = useSourcePreviewStore((s) => s.close);
+  const editorOpen = useEditorStore((s) => s.isOpen);
+  const editorCovers = useEditorStore((s) => s.isOpen && s.covers);
+  const openFile = useEditorStore((s) => s.openFile);
   const zenMode = useSettingsStore((s) => s.zenMode);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [terminalsSearchOpen, setTerminalsSearchOpen] = useState(false);
@@ -130,20 +130,11 @@ export function AppShell({
   const selectedSessionId =
     workspaces.find((workspace) => workspace.id === activeWorkspaceId)
       ?.activePaneId ?? null;
-  const sourceOpen =
-    sourceActive &&
-    sourceProjectId !== null &&
-    sourceProjectId === activeProjectId;
-  const sourceVisible = sourceOpen && !previewed;
+  // Not during a preview: the terminal that is looked at is behind the editor.
+  const terminalsHidden = editorCovers && previewedId === null;
 
-  useEffect(() => {
-    if (sourceActive && sourceProjectId !== activeProjectId) {
-      closeSource();
-    }
-  }, [activeProjectId, closeSource, sourceActive, sourceProjectId]);
-
-  // Its terminals would stay behind the file.
-  useEffect(() => closeSource(), [activeWorkspaceId, closeSource]);
+  // Its terminals would stay behind the editor.
+  useEffect(() => revealTerminals(), [activeWorkspaceId]);
 
   useKeyboardHome();
 
@@ -161,10 +152,10 @@ export function AppShell({
 
   const handleSelectWorkspace = useCallback(
     async (projectId: string, workspaceId: string) => {
-      closeSource();
+      revealTerminals();
       await selectWorkspace(projectId, workspaceId);
     },
-    [closeSource, selectWorkspace],
+    [selectWorkspace],
   );
 
   const handleRenameWorkspace = useCallback(
@@ -180,7 +171,7 @@ export function AppShell({
   );
 
   const handleCreateWorkspace = useCallback(async (projectId: string) => {
-    closeSource();
+    revealTerminals();
     const existing = listForProject(projectId);
     const id = crypto.randomUUID();
     const position =
@@ -199,13 +190,7 @@ export function AppShell({
     };
     const saved = await saveWorkspace(record);
     await selectWorkspace(projectId, saved.id);
-  }, [
-    closeSource,
-    listForProject,
-    saveWorkspace,
-    selectWorkspace,
-    t,
-  ]);
+  }, [listForProject, saveWorkspace, selectWorkspace, t]);
 
   const handleCloseWorkspace = useCallback(
     (workspaceId: string) => {
@@ -283,7 +268,7 @@ export function AppShell({
                 runAction(t("errors.openProject"), handleOpenProject);
               }}
               onSelectProject={(id) => {
-                closeSource();
+                revealTerminals();
                 runAction(t("errors.selectProject"), () => selectProject(id));
               }}
               onCloseProject={handleCloseProject}
@@ -323,35 +308,29 @@ export function AppShell({
                   tabIndex={-1}
                   className="@container/workbench relative flex min-h-0 flex-1 outline-none"
                 >
-                  <div className="relative min-h-0 min-w-0 flex-1">
-                    <div
-                      className={cn(
-                        "absolute inset-0",
-                        sourceVisible && "invisible pointer-events-none",
-                      )}
-                      aria-hidden={sourceVisible || undefined}
-                      inert={sourceVisible || undefined}
-                    >
-                      <WorkspaceArea
-                        projectId={shownProjectId}
-                        workspaces={projectWorkspaces}
-                        activeWorkspaceId={shownWorkspaceId}
-                        previewed={previewed}
-                      />
-                    </div>
-                    {sourceOpen ? (
+                  {/* An editor over the terminals leaves the panel free. */}
+                  <div className="relative flex min-h-0 min-w-0 flex-1">
+                    <div className="relative min-w-0 flex-1">
                       <div
                         className={cn(
                           "absolute inset-0",
-                          !sourceVisible && "invisible pointer-events-none",
+                          terminalsHidden && "invisible pointer-events-none",
                         )}
-                        aria-hidden={!sourceVisible || undefined}
-                        inert={!sourceVisible || undefined}
+                        aria-hidden={terminalsHidden || undefined}
+                        inert={terminalsHidden || undefined}
                       >
-                        <Suspense fallback={<SourcePreviewFallback />}>
-                          <SourcePreviewWorkspace />
-                        </Suspense>
+                        <WorkspaceArea
+                          projectId={shownProjectId}
+                          workspaces={projectWorkspaces}
+                          activeWorkspaceId={shownWorkspaceId}
+                          previewed={previewed}
+                        />
                       </div>
+                    </div>
+                    {editorOpen && activeProjectId ? (
+                      <Suspense fallback={null}>
+                        <EditorArea projectId={activeProjectId} />
+                      </Suspense>
                     ) : null}
                   </div>
                   {sidePanel && activeProjectId ? (
@@ -363,12 +342,12 @@ export function AppShell({
                           open
                           onClose={() => setSidePanel(null)}
                           onOpenSource={(root, file) => {
-                            void openSource(
-                              activeProjectId,
-                              root,
+                            void openFile(
+                              { projectId: activeProjectId, root },
                               file.path,
                               file.status,
                             );
+                            focusCode();
                           }}
                         />
                       ) : null}
@@ -465,31 +444,5 @@ function SidePanelFallback() {
       </div>
       <span className="sr-only">{t("app.shell.loadingPanel")}</span>
     </aside>
-  );
-}
-
-function SourcePreviewFallback() {
-  const { t } = useTranslation();
-
-  return (
-    <div
-      className="grid h-full grid-rows-[3.5rem_1fr_1.75rem] overflow-hidden bg-background"
-      aria-label={t("app.shell.loadingSourcePreview")}
-      role="status"
-    >
-      <div className="flex items-center gap-2.5 border-b border-border/80 bg-chrome px-4">
-        <span className="size-8 animate-pulse rounded-lg bg-primary/15 motion-reduce:animate-none" />
-        <span className="h-2.5 w-36 animate-pulse rounded-full bg-muted motion-reduce:animate-none" />
-      </div>
-      <div className="grid grid-cols-[3.25rem_1fr]">
-        <div className="border-r border-border/60 bg-surface-sunken/70" />
-        <div className="space-y-3 p-6">
-          <span className="block h-2 w-3/4 animate-pulse rounded bg-muted motion-reduce:animate-none" />
-          <span className="block h-2 w-1/2 animate-pulse rounded bg-muted motion-reduce:animate-none" />
-          <span className="block h-2 w-5/6 animate-pulse rounded bg-muted motion-reduce:animate-none" />
-        </div>
-      </div>
-      <div className="border-t border-border/70 bg-chrome" />
-    </div>
   );
 }

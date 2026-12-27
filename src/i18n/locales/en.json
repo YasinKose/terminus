@@ -50,8 +50,7 @@
       "chooseProject": "Choose a project",
       "chooseProjectDescription": "Select a project from the sidebar or open a local folder to create a new workspace.",
       "loadingWorkbenchPanel": "Loading workbench panel",
-      "loadingPanel": "Loading panel…",
-      "loadingSourcePreview": "Loading source preview"
+      "loadingPanel": "Loading panel…"
     }
   },
   "titlebar": {
@@ -545,23 +544,70 @@
     "hide": "Hide; what runs in it goes on"
   },
   "editor": {
+    "region": "Editor",
+    "close": "Close the editor",
+    "resize": "Resize the editor",
+    "tabs": "Open files",
+    "closeTab": "Close {{name}}",
+    "unsaved": "not saved",
+    "empty": "Choose a file in Source control to open it here.",
+    "loading": "Loading {{name}}",
+    "notRead": "{{name}} could not be read",
+    "code": "Text of {{path}}",
+    "plainText": "Plain text",
+    "openInMyEditor": "Open in my editor",
+    "readOnly": {
+      "short": "Read only",
+      "tooLarge": "This file is larger than 2 MiB, too large to show here.",
+      "notText": "This is not a UTF-8 text file, so it cannot be shown here.",
+      "mixedLineEndings": "This file mixes different line endings. Saving would change all of them, so you can only read it here.",
+      "noPermission": "You have no permission to change this file.",
+      "deleted": "This file was deleted. You see it as it was in the last commit."
+    },
+    "notSaved": {
+      "title": "{{name}} was not saved",
+      "changed": "The file was changed outside Terminus. Nothing was written; your text is still here.",
+      "deleted": "The file was deleted outside Terminus. Nothing was written; your text is still here."
+    },
+    "notClosed": {
+      "title": "{{name}} is not saved",
+      "body": "Save the file before you close it, or undo your changes."
+    },
+    "search": {
+      "find": "Find",
+      "replaceWith": "Replace with",
+      "next": "Next",
+      "previous": "Previous",
+      "all": "All",
+      "matchCase": "Match case",
+      "regexp": "Regular expression",
+      "byWord": "Whole word",
+      "replace": "Replace",
+      "replaceAll": "Replace all",
+      "close": "Close the search",
+      "currentMatch": "Current match",
+      "onLine": "on line",
+      "replacedOnLine": "replaced match on line $",
+      "replacedMatches": "replaced $ matches"
+    },
+    "goToLine": {
+      "title": "Go to line",
+      "go": "Go"
+    },
+    "fold": {
+      "fold": "Fold line",
+      "unfold": "Unfold",
+      "folded": "Folded lines",
+      "unfolded": "Unfolded lines",
+      "to": "to",
+      "code": "folded code"
+    },
+    "controlCharacter": "Control character",
+    "selectionDeleted": "Selection deleted",
     "problems": {
       "keepsChanging": "This file is being changed right now. Nothing was saved; try again in a moment.",
       "notShown": "What is in this file now cannot be shown here: it is too large or not a text file. Nothing was saved."
     }
-  },
-  "sourcePreview": {
-    "region": "Source preview",
-    "readOnly": "Read only",
-    "close": "Close source preview",
-    "loading": "Loading source file",
-    "plainText": "Plain text",
-    "sourceCode": "Source code: {{path}}",
-    "errorTitle": "Could not preview file",
-    "errorHelp": "Choose a UTF-8 text file smaller than 2 MiB from Source control.",
-    "headSnapshot": "HEAD snapshot",
-    "workingTree": "Working tree",
-    "sourceLens": "Source lens"
   },
   "workbench": {
     "refresh": "Refresh {{label}}",

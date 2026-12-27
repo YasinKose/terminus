@@ -1,0 +1,724 @@
+import { undo } from "@codemirror/commands";
+import {
+  indentUnit,
+  language,
+  type LanguageSupport,
+} from "@codemirror/language";
+import { languages } from "@codemirror/language-data";
+import { openSearchPanel } from "@codemirror/search";
+import { EditorView } from "@codemirror/view";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { StrictMode } from "react";
+import { toast } from "sonner";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { useProjectStore } from "@/features/projects/projectStore";
+import { useUiStore } from "@/features/ui/uiStore";
+import type {
+  EditorApi,
+  EditorPlace,
+  ReadOnlyReason,
+  TextFile,
+  Written,
+} from "@/lib/tauri/editor";
+import * as files from "@/lib/tauri/files";
+import { tauriSettingsApi } from "@/lib/tauri/settings";
+import { stubWorkspaceWidth } from "@/test/workspaceWidth";
+import { stateOf } from "./documents";
+import { EditorArea } from "./EditorArea";
+import { resetEditorForTests, useEditorStore } from "./editorStore";
+import { focusCode } from "./focusCode";
+
+const shop: EditorPlace = { projectId: "shop", root: "/shop" };
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((onValue, onError) => {
+    resolve = onValue;
+    reject = onError;
+  });
+  return { promise, resolve, reject };
+}
+
+function fileOf(path: string, more: Partial<TextFile> = {}): TextFile {
+  return {
+    path,
+    text: `text of ${path}\n`,
+    version: "v1",
+    stamp: "s1",
+    lineEnding: "lf",
+    hasBom: false,
+    byteSize: 10,
+    readOnly: null,
+    ...more,
+  };
+}
+
+const saved: Written = { kind: "saved", version: "v2", stamp: "s2" };
+
+const api = {
+  list: vi.fn<EditorApi["list"]>(),
+  read: vi.fn<EditorApi["read"]>(),
+  write: vi.fn<EditorApi["write"]>(),
+  look: vi.fn<EditorApi["look"]>(),
+};
+let resizeTo: (width: number) => void;
+let saveSetting: ReturnType<typeof vi.spyOn>;
+let toastError: ReturnType<typeof vi.spyOn>;
+
+const store = () => useEditorStore.getState();
+
+function idOf(path: string): string {
+  const tab = store().tabs.find((tab) => tab.path === path);
+  if (!tab) throw new Error(`no tab for ${path}`);
+  return tab.id;
+}
+
+const area = () => (
+  <TooltipProvider>
+    <main id="workspace-main">
+      <button type="button">elsewhere</button>
+      <EditorArea projectId="shop" />
+    </main>
+  </TooltipProvider>
+);
+
+async function open(...paths: string[]): Promise<void> {
+  for (const path of paths) await act(() => store().openFile(shop, path));
+}
+
+async function show(...paths: string[]) {
+  await open(...paths);
+  return render(area());
+}
+
+function view(): EditorView {
+  const code = document.querySelector<HTMLElement>("[data-editor-code]");
+  const found = code && EditorView.findFromDOM(code);
+  if (!found) throw new Error("no code is shown");
+  return found;
+}
+
+/** Lines of 20 px in a view of 400 px, for a CodeMirror that has to scroll. */
+function stubCodeLayout(): void {
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(400);
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
+    function (this: Element) {
+      const isContent = this.classList.contains("cm-content");
+      const isLine = this.classList.contains("cm-line");
+      const top = isContent ? -(this.parentElement?.scrollTop ?? 0) : 0;
+      const height = isContent ? 10_000 : isLine ? 20 : 400;
+      return new DOMRect(0, top, 400, height);
+    },
+  );
+}
+
+/** After CodeMirror has measured what it shows. */
+const placed = () =>
+  act(async () => {
+    await new Promise((done) => requestAnimationFrame(done));
+    await new Promise((done) => requestAnimationFrame(done));
+  });
+
+const shownText = () => view().state.doc.toString();
+
+/** At the end of the text. */
+function type(text: string): void {
+  const { length } = view().state.doc;
+  act(() =>
+    view().dispatch({
+      changes: { from: length, insert: text },
+      selection: { anchor: length + text.length },
+      userEvent: "input.type",
+    }),
+  );
+}
+
+const tab = (name: string | RegExp) => screen.getByRole("tab", { name });
+const names = () =>
+  screen.queryAllByRole("tab").map((element) => element.textContent);
+const footer = () => document.querySelector("footer")!;
+const saveKeys = () =>
+  fireEvent.keyDown(view().contentDOM, {
+    key: "s",
+    code: "KeyS",
+    ctrlKey: true,
+  });
+
+beforeEach(() => {
+  resetEditorForTests();
+  for (const mock of Object.values(api)) mock.mockReset();
+  api.read.mockImplementation(async (_, path) => fileOf(path));
+  store().setApi(api);
+  useUiStore.setState({
+    sidePanel: null,
+    gitPanelOpen: false,
+    panelHoldsWork: false,
+    previewed: null,
+  });
+  useProjectStore.setState({ activeProjectId: "shop" });
+  resizeTo = stubWorkspaceWidth(1000);
+  saveSetting = vi
+    .spyOn(tauriSettingsApi, "saveSetting")
+    .mockResolvedValue(undefined);
+  toastError = vi.spyOn(toast, "error").mockReturnValue("");
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("tabs", () => {
+  it("are a list of tabs with the code as their panel", async () => {
+    await show("src/a.ts", "b.ts");
+    const list = screen.getByRole("tablist", { name: "Open files" });
+    expect(within(list).getAllByRole("tab")).toHaveLength(2);
+    expect(tab("a.ts")).toHaveAttribute("aria-selected", "false");
+    expect(tab("b.ts")).toHaveAttribute("aria-selected", "true");
+    // One stop for the Tab key, the others with the arrows.
+    expect(tab("a.ts")).toHaveAttribute("tabindex", "-1");
+    expect(tab("b.ts")).toHaveAttribute("tabindex", "0");
+    expect(screen.getByRole("tabpanel", { name: "b.ts" })).toContainElement(
+      view().dom,
+    );
+    expect(tab("a.ts")).toHaveAttribute("title", "src/a.ts");
+  });
+
+  it("show one text after the other in the same view", async () => {
+    await show("a.ts", "b.ts");
+    const { dom } = view();
+    expect(shownText()).toBe("text of b.ts\n");
+    type("mine");
+
+    await userEvent.click(tab("a.ts"));
+    expect(view().dom).toBe(dom);
+    expect(shownText()).toBe("text of a.ts\n");
+    // What was done in the other one cannot be undone here.
+    act(() => void undo(view()));
+    expect(shownText()).toBe("text of a.ts\n");
+
+    await userEvent.click(tab(/^b\.ts/));
+    expect(shownText()).toBe("text of b.ts\nmine");
+    act(() => void undo(view()));
+    expect(shownText()).toBe("text of b.ts\n");
+  });
+
+  it("say which text is not saved", async () => {
+    await show("a.ts");
+    type("x");
+    expect(tab("a.ts, not saved")).toBeInTheDocument();
+    act(() => void undo(view()));
+    expect(tab("a.ts")).toBeInTheDocument();
+  });
+
+  it("move with the arrows, Home, and End, and keep the keyboard", async () => {
+    await show("a.ts", "b.ts", "c.ts");
+    act(() => tab("c.ts").focus());
+    for (const [key, name] of [
+      ["ArrowRight", "a.ts"],
+      ["ArrowLeft", "c.ts"],
+      ["ArrowLeft", "b.ts"],
+      ["Home", "a.ts"],
+      ["End", "c.ts"],
+    ] as const) {
+      await userEvent.keyboard(`{${key}}`);
+      expect(tab(name)).toHaveFocus();
+      expect(tab(name)).toHaveAttribute("aria-selected", "true");
+    }
+    expect(shownText()).toBe("text of c.ts\n");
+  });
+
+  it("give the keyboard to the code when they are clicked", async () => {
+    await show("a.ts", "b.ts");
+    await userEvent.click(tab("a.ts"));
+    expect(view().contentDOM).toHaveFocus();
+    expect(shownText()).toBe("text of a.ts\n");
+  });
+
+  it("close with their button and with Delete", async () => {
+    await show("a.ts", "b.ts", "c.ts");
+    await userEvent.click(screen.getByRole("button", { name: "Close a.ts" }));
+    expect(names()).toEqual(["b.ts", "c.ts"]);
+    act(() => tab("c.ts").focus());
+    await userEvent.keyboard("{Delete}");
+    expect(names()).toEqual(["b.ts"]);
+    expect(tab("b.ts")).toHaveFocus();
+    expect(shownText()).toBe("text of b.ts\n");
+    await userEvent.keyboard("{Delete}");
+    expect(names()).toEqual([]);
+    expect(screen.getByText(/Choose a file in Source control/)).toBeVisible();
+  });
+
+  it("stay while their text is not saved, and say so", async () => {
+    await show("a.ts");
+    type("x");
+    await userEvent.click(screen.getByRole("button", { name: "Close a.ts" }));
+    expect(names()).toEqual(["a.ts, not saved"]);
+    expect(shownText()).toBe("text of a.ts\nx");
+    expect(toastError).toHaveBeenCalledExactlyOnceWith(
+      "a.ts is not saved",
+      expect.objectContaining({ description: expect.any(String) }),
+    );
+  });
+
+  it("keep the one that is shown in sight", async () => {
+    const inSight: (string | null)[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      inSight.push(this.textContent);
+    };
+    try {
+      await show("a.ts", "b.ts");
+      expect(inSight.at(-1)).toBe("b.ts");
+      act(() => store().selectTab(idOf("a.ts")));
+      expect(inSight.at(-1)).toBe("a.ts");
+    } finally {
+      Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+    }
+  });
+
+  it("belong to their project", async () => {
+    await show("a.ts");
+    await act(() =>
+      store().openFile({ projectId: "blog", root: "/blog" }, "post.md"),
+    );
+    expect(names()).toEqual(["a.ts"]);
+    expect(shownText()).toBe("text of a.ts\n");
+  });
+});
+
+describe("the code", () => {
+  it("keeps the text over closing and opening the area", async () => {
+    const { unmount } = await show("a.ts");
+    type("mine");
+    unmount();
+    expect(stateOf(idOf("a.ts"))?.doc.toString()).toBe("text of a.ts\nmine");
+    render(area());
+    expect(shownText()).toBe("text of a.ts\nmine");
+    act(() => void undo(view()));
+    expect(shownText()).toBe("text of a.ts\n");
+  });
+
+  it("keeps the place where the user read", async () => {
+    api.read.mockImplementation(async (_, path) =>
+      fileOf(path, { text: "line\n".repeat(500) }),
+    );
+    stubCodeLayout();
+    const top = () => {
+      const { scrollDOM, state } = view();
+      const { from } = view().lineBlockAtHeight(scrollDOM.scrollTop + 8);
+      return state.doc.lineAt(from).number;
+    };
+    const { unmount } = await show("a.ts", "b.ts");
+    await placed();
+    view().scrollDOM.scrollTop = 1200;
+    const inB = top();
+    await userEvent.click(tab("a.ts"));
+    await placed();
+    expect(top()).toBe(1);
+    view().scrollDOM.scrollTop = 300;
+    const inA = top();
+    expect([1 < inA, inA < inB]).toEqual([true, true]);
+    await userEvent.click(tab("b.ts"));
+    await placed();
+    expect(top()).toBe(inB);
+
+    unmount();
+    render(area());
+    await placed();
+    expect(top()).toBe(inB);
+    // Gone again before it was measured: that place is not the one of a.ts.
+    act(() => store().selectTab(idOf("a.ts")));
+    act(() => store().selectTab(idOf("b.ts")));
+    act(() => store().selectTab(idOf("a.ts")));
+    await placed();
+    expect(top()).toBe(inA);
+  });
+
+  it("never gets the language of another tab, however late it comes", async () => {
+    const python = languages.find(({ name }) => name === "Python")!;
+    const support = await python.load();
+    const late = deferred<LanguageSupport>();
+    python.support = undefined;
+    vi.spyOn(python, "load").mockReturnValue(late.promise);
+    await show("notes.unknown", "a.py");
+    await userEvent.click(tab("notes.unknown"));
+    await act(async () => late.resolve(support));
+    expect(view().state.facet(language)).toBeNull();
+
+    await userEvent.click(tab("a.py"));
+    await waitFor(() =>
+      expect(view().state.facet(language)).toBe(support.language),
+    );
+  });
+
+  it("indents with two spaces, or with tabs where the file does", async () => {
+    api.read.mockImplementation(async (_, path) =>
+      fileOf(path, {
+        text: path === "Makefile" ? "all:\n\tpnpm build\n" : "a {\n  b\n}\n",
+      }),
+    );
+    await show("a.css", "Makefile");
+    expect(view().state.facet(indentUnit)).toBe("\t");
+    await userEvent.click(tab("a.css"));
+    expect(view().state.facet(indentUnit)).toBe("  ");
+    expect(view().state.tabSize).toBe(2);
+  });
+
+  it("names path, language, and place in the footer", async () => {
+    await show("src/a.ts");
+    expect(footer()).toHaveTextContent("src/a.ts");
+    expect(footer()).toHaveTextContent("TypeScript");
+    expect(within(footer()).getByText("1:1")).toBeVisible();
+    type("ab");
+    expect(within(footer()).getByText("2:3")).toBeVisible();
+    await open("docker/Dockerfile", "notes.unknown");
+    expect(footer()).toHaveTextContent("Plain text");
+    await userEvent.click(tab("Dockerfile"));
+    expect(footer()).toHaveTextContent("docker/Dockerfile");
+    expect(footer()).toHaveTextContent("1:1");
+    await userEvent.click(tab(/^a\.ts/));
+    expect(within(footer()).getByText("2:3")).toBeVisible();
+  });
+
+  it("waits for a file, and shows why it could not be read", async () => {
+    const reading = deferred<TextFile>();
+    api.read.mockReturnValueOnce(reading.promise);
+    void store().openFile(shop, "a.ts");
+    render(area());
+    expect(screen.getByRole("status")).toHaveTextContent("Loading a.ts");
+    await act(async () => reading.reject(new Error("no such place")));
+    expect(screen.getByText("a.ts could not be read")).toBeVisible();
+    expect(screen.getByText("no such place")).toBeVisible();
+
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(shownText()).toBe("text of a.ts\n");
+    expect(names()).toEqual(["a.ts"]);
+  });
+});
+
+describe("a file that cannot be changed", () => {
+  const reasons: [ReadOnlyReason, RegExp][] = [
+    ["tooLarge", /larger than 2 MiB/],
+    ["notText", /not a UTF-8 text file/],
+    ["mixedLineEndings", /line endings/],
+    ["noPermission", /no permission/],
+    ["deleted", /was deleted/],
+  ];
+
+  it.each(reasons)("says why: %s", async (readOnly, reason) => {
+    const openFile = vi.spyOn(files, "openFile").mockReturnValue();
+    api.read.mockResolvedValue(fileOf("src/a.ts", { readOnly }));
+    await show("src/a.ts");
+    expect(screen.getByText(reason)).toBeVisible();
+    expect(footer()).toHaveTextContent("Read only");
+    const button = screen.queryByRole("button", { name: "Open in my editor" });
+    if (readOnly === "deleted") {
+      // It is not on the disk.
+      expect(button).toBeNull();
+      return;
+    }
+    await userEvent.click(button!);
+    expect(openFile).toHaveBeenCalledExactlyOnceWith({
+      path: "/shop/src/a.ts",
+    });
+  });
+
+  it("cannot be opened elsewhere when it is a deleted one that is too large", async () => {
+    api.read.mockResolvedValue(
+      fileOf("a.ts", { text: "", readOnly: "tooLarge", stamp: null }),
+    );
+    await show("a.ts");
+    expect(screen.getByText(/larger than 2 MiB/)).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Open in my editor" }),
+    ).toBeNull();
+  });
+
+  it("names its place as Windows does", async () => {
+    const openFile = vi.spyOn(files, "openFile").mockReturnValue();
+    api.read.mockResolvedValue(fileOf("src/a.ts", { readOnly: "notText" }));
+    await act(() =>
+      store().openFile({ projectId: "shop", root: "C:\\shop" }, "src/a.ts"),
+    );
+    render(area());
+    await userEvent.click(
+      screen.getByRole("button", { name: "Open in my editor" }),
+    );
+    expect(openFile).toHaveBeenCalledWith({ path: "C:\\shop\\src\\a.ts" });
+  });
+
+  it("can be read and gets the keyboard, but no text", async () => {
+    api.read.mockResolvedValue(fileOf("a.ts", { readOnly: "noPermission" }));
+    await show("a.ts");
+    expect(view().state.readOnly).toBe(true);
+    expect(view().contentDOM).toHaveAttribute("contenteditable", "false");
+    act(() => focusCode());
+    expect(view().contentDOM).toHaveFocus();
+    saveKeys();
+    expect(api.write).not.toHaveBeenCalled();
+
+    // The next tab can be changed again.
+    api.read.mockResolvedValue(fileOf("b.ts"));
+    await open("b.ts");
+    expect(view().state.readOnly).toBe(false);
+    expect(view().contentDOM).toHaveAttribute("contenteditable", "true");
+  });
+
+  it("has no code when there is no text to show", async () => {
+    api.read.mockResolvedValue(
+      fileOf("a.png", { text: "", readOnly: "notText" }),
+    );
+    await show("a.png");
+    expect(document.querySelector(".cm-editor")).toBeNull();
+  });
+});
+
+describe("saving", () => {
+  it("writes the text with the keys, and says nothing", async () => {
+    api.write.mockResolvedValue(saved);
+    await show("a.ts");
+    type("x");
+    saveKeys();
+    await waitFor(() => expect(tab("a.ts")).toBeInTheDocument());
+    expect(api.write).toHaveBeenCalledExactlyOnceWith(
+      shop,
+      "a.ts",
+      expect.objectContaining({ text: "text of a.ts\nx", version: "v1" }),
+    );
+    expect(toastError).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      "changed",
+      { kind: "changed", file: fileOf("a.ts", { version: "v9" }) },
+      /changed outside.*Nothing was written/,
+    ],
+    ["deleted", { kind: "deleted" }, /deleted outside.*Nothing was written/],
+  ] as [string, Written, RegExp][])(
+    "says that the file was %s, and keeps the text",
+    async (_, written, description) => {
+      api.write.mockResolvedValue(written);
+      await show("a.ts");
+      type("x");
+      saveKeys();
+      await waitFor(() => expect(toastError).toHaveBeenCalledOnce());
+      expect(toastError).toHaveBeenCalledWith(
+        "a.ts was not saved",
+        expect.objectContaining({
+          description: expect.stringMatching(description),
+        }),
+      );
+      expect(shownText()).toBe("text of a.ts\nx");
+      expect(tab("a.ts, not saved")).toBeInTheDocument();
+    },
+  );
+
+  it("says what went wrong, also after a file that was changed outside", async () => {
+    api.write.mockResolvedValueOnce({ kind: "deleted" });
+    api.write.mockRejectedValueOnce(new Error("disk full"));
+    api.write.mockResolvedValueOnce({ kind: "deleted" });
+    await show("a.ts");
+    type("x");
+    const descriptions = () =>
+      vi
+        .mocked(toast.error)
+        .mock.calls.map(([, options]) => options?.description);
+    for (const count of [1, 2, 3]) {
+      saveKeys();
+      await waitFor(() => expect(toastError).toHaveBeenCalledTimes(count));
+    }
+    expect(descriptions()).toEqual([
+      expect.stringMatching(/deleted outside/),
+      "disk full",
+      expect.stringMatching(/deleted outside/),
+    ]);
+  });
+
+  it("also works from the field that searches the text", async () => {
+    api.write.mockResolvedValue(saved);
+    await show("a.ts");
+    type("x");
+    fireEvent.keyDown(view().contentDOM, {
+      key: "f",
+      code: "KeyF",
+      ctrlKey: true,
+    });
+    const field = screen.getByRole("textbox", { name: "Find" });
+    expect(screen.getByRole("textbox", { name: "Replace with" })).toBeVisible();
+    fireEvent.keyDown(field, { key: "s", code: "KeyS", ctrlKey: true });
+    await waitFor(() => expect(tab("a.ts")).toBeInTheDocument());
+    expect(api.write).toHaveBeenCalledOnce();
+  });
+
+  it("says nothing when more was typed meanwhile", async () => {
+    const writing = deferred<Written>();
+    api.write.mockReturnValue(writing.promise);
+    await show("a.ts");
+    type("x");
+    saveKeys();
+    type("y");
+    await act(async () => writing.resolve(saved));
+    expect(tab("a.ts, not saved")).toBeInTheDocument();
+    expect(toastError).not.toHaveBeenCalled();
+  });
+});
+
+describe("the keyboard", () => {
+  it("goes to a file as soon as it is shown", async () => {
+    const reading = deferred<TextFile>();
+    await show("a.ts");
+    api.read.mockReturnValueOnce(reading.promise);
+    screen.getByRole("button", { name: "elsewhere" }).focus();
+    act(() => {
+      void store().openFile(shop, "b.ts");
+      focusCode();
+    });
+    // Not to the text of the other file, which is still there.
+    expect(screen.getByRole("button", { name: "elsewhere" })).toHaveFocus();
+    await act(async () => reading.resolve(fileOf("b.ts")));
+    expect(shownText()).toBe("text of b.ts\n");
+    expect(view().contentDOM).toHaveFocus();
+  });
+
+  it("goes there too when React runs every effect twice", async () => {
+    await open("a.ts");
+    act(() => focusCode());
+    render(<StrictMode>{area()}</StrictMode>);
+    await waitFor(() => expect(view().contentDOM).toHaveFocus());
+    type("mine");
+    expect(stateOf(idOf("a.ts"))?.doc.toString()).toBe("text of a.ts\nmine");
+    resizeTo(464);
+    expect(store().covers).toBe(true);
+  });
+
+  it("goes from the search field to the code of the next tab", async () => {
+    await show("a.ts", "b.ts");
+    act(() => void openSearchPanel(view()));
+    act(() => screen.getByRole("textbox", { name: "Find" }).focus());
+    act(() => store().selectTab(idOf("a.ts")));
+    expect(shownText()).toBe("text of a.ts\n");
+    expect(view().contentDOM).toHaveFocus();
+  });
+
+  it("stays where the user has gone meanwhile", async () => {
+    const reading = deferred<TextFile>();
+    api.read.mockReturnValueOnce(reading.promise);
+    render(area());
+    act(() => {
+      void store().openFile(shop, "a.ts");
+      focusCode();
+    });
+    screen.getByRole("button", { name: "elsewhere" }).focus();
+    await act(async () => reading.resolve(fileOf("a.ts")));
+    expect(shownText()).toBe("text of a.ts\n");
+    expect(screen.getByRole("button", { name: "elsewhere" })).toHaveFocus();
+  });
+
+  it("stays where it is when only the area is opened", async () => {
+    await show("a.ts");
+    expect(document.body).toHaveFocus();
+  });
+});
+
+describe("the width", () => {
+  const region = () => screen.getByRole("region", { name: "Editor" });
+  const divider = () =>
+    screen.getByRole("separator", { name: "Resize the editor" });
+
+  it("is half of the space at first", async () => {
+    await show("a.ts");
+    expect(region()).toHaveStyle({ width: "500px" });
+    resizeTo(1200);
+    expect(region()).toHaveStyle({ width: "600px" });
+  });
+
+  it("follows the pointer, and is saved when that is released", async () => {
+    await show("a.ts");
+    const pointer = { pointerId: 1, button: 0 };
+    fireEvent.pointerDown(divider(), { ...pointer, clientX: 500 });
+    fireEvent.pointerMove(divider(), { ...pointer, clientX: 450 });
+    expect(region()).toHaveStyle({ width: "550px" });
+    fireEvent.pointerMove(divider(), { ...pointer, clientX: 400 });
+    expect(region()).toHaveStyle({ width: "600px" });
+    expect(saveSetting).not.toHaveBeenCalled();
+    fireEvent.pointerUp(divider(), pointer);
+    expect(saveSetting).toHaveBeenCalledExactlyOnceWith("editor.share", 0.6);
+    expect(region()).toHaveStyle({ width: "600px" });
+    fireEvent.pointerMove(divider(), { ...pointer, clientX: 300 });
+    expect(region()).toHaveStyle({ width: "600px" });
+  });
+
+  it("leaves room for the terminals and for the code", async () => {
+    await show("a.ts");
+    const pointer = { pointerId: 1, button: 0 };
+    fireEvent.pointerDown(divider(), { ...pointer, clientX: 500 });
+    fireEvent.pointerMove(divider(), { ...pointer, clientX: 10 });
+    expect(region()).toHaveStyle({ width: "680px" });
+    fireEvent.pointerMove(divider(), { ...pointer, clientX: 990 });
+    expect(region()).toHaveStyle({ width: "360px" });
+    fireEvent.pointerUp(divider(), pointer);
+    expect(saveSetting).toHaveBeenCalledExactlyOnceWith("editor.share", 0.36);
+  });
+
+  it("is not saved for a click", async () => {
+    await show("a.ts");
+    fireEvent.pointerDown(divider(), { pointerId: 1, button: 0, clientX: 500 });
+    fireEvent.pointerUp(divider(), { pointerId: 1 });
+    expect(saveSetting).not.toHaveBeenCalled();
+    expect(store().share).toBeNull();
+  });
+
+  it("follows the arrow keys", async () => {
+    await show("a.ts");
+    act(() => divider().focus());
+    fireEvent.keyDown(divider(), { key: "ArrowLeft" });
+    fireEvent.keyDown(divider(), { key: "ArrowLeft", repeat: true });
+    expect(region()).toHaveStyle({ width: "516px" });
+    expect(divider()).toHaveAttribute("aria-valuenow", "516");
+    expect(saveSetting).not.toHaveBeenCalled();
+    fireEvent.keyUp(divider(), { key: "ArrowLeft" });
+    expect(saveSetting).toHaveBeenCalledExactlyOnceWith("editor.share", 0.516);
+    fireEvent.keyDown(divider(), { key: "ArrowRight" });
+    fireEvent.keyUp(divider(), { key: "ArrowRight" });
+    expect(region()).toHaveStyle({ width: "508px" });
+  });
+
+  it("has no divider while it covers the terminals", async () => {
+    await show("a.ts");
+    const { dom } = view();
+    resizeTo(464);
+    expect(store().covers).toBe(true);
+    expect(screen.queryByRole("separator")).toBeNull();
+    resizeTo(1000);
+    expect(store().covers).toBe(false);
+    expect(region()).toHaveStyle({ width: "500px" });
+    expect(view().dom).toBe(dom);
+  });
+
+  it("does not change while the window has no size", async () => {
+    await show("a.ts");
+    resizeTo(0);
+    expect(store()).toMatchObject({ isOpen: true, covers: false });
+    expect(region()).toHaveStyle({ width: "500px" });
+  });
+});
+
+it("closes with its button, and keeps the tabs", async () => {
+  await show("a.ts");
+  await userEvent.click(
+    screen.getByRole("button", { name: "Close the editor" }),
+  );
+  expect(store().isOpen).toBe(false);
+  expect(store().tabs).toHaveLength(1);
+});

@@ -1,4 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import {
+  resetEditorForTests,
+  useEditorStore,
+} from "@/features/editor/editorStore";
 import { useUiStore } from "./uiStore";
 
 describe("uiStore focusedPanes", () => {
@@ -40,5 +44,46 @@ describe("uiStore focusedPanes", () => {
     useUiStore.getState().clearFocusedPanes(["ws-1"]);
     expect(useUiStore.getState().focusedPanes["ws-1"]).toBeUndefined();
     expect(useUiStore.getState().focusedPanes["ws-2"]).toBe("pane-b");
+  });
+});
+
+describe("side panels and the editor", () => {
+  const openedLast = () => useEditorStore.getState().openedLast;
+
+  beforeEach(() => {
+    resetEditorForTests();
+    useUiStore.setState({ sidePanel: null, gitPanelOpen: false });
+  });
+
+  it("notes that a panel was opened last, however it was opened", () => {
+    const ui = useUiStore.getState();
+    for (const open of [
+      () => ui.setSidePanel("git"),
+      () => ui.toggleSidePanel("tasks"),
+      () => ui.setGitPanelOpen(true),
+      () => ui.toggleSnippetsPanel(),
+    ]) {
+      useEditorStore.getState().setOpen(true);
+      expect(openedLast()).toBe("editor");
+      open();
+      expect(openedLast()).toBe("panel");
+    }
+  });
+
+  it("does not take closing one for opening it", () => {
+    const ui = useUiStore.getState();
+    ui.setSidePanel("git");
+    useEditorStore.getState().setOpen(true);
+    ui.setSidePanel(null);
+    ui.setGitPanelOpen(false);
+    expect(openedLast()).toBe("editor");
+    ui.toggleGitPanel();
+    useEditorStore.getState().setOpen(true);
+    ui.toggleGitPanel();
+    expect(useUiStore.getState()).toMatchObject({
+      sidePanel: null,
+      gitPanelOpen: false,
+    });
+    expect(openedLast()).toBe("editor");
   });
 });

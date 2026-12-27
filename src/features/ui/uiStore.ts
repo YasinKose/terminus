@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { useEditorStore } from "@/features/editor/editorStore";
 
 export type SidePanelId = "git" | "snippets" | "tasks" | "tmux" | null;
 
@@ -24,6 +25,9 @@ export interface UiStoreState {
   toggleSnippetsPanel: () => void;
   toggleTasksPanel: () => void;
   toggleTmuxPanel: () => void;
+  /** Closing the side panel would lose what the user has begun in it. */
+  panelHoldsWork: boolean;
+  setPanelHoldsWork: (holdsWork: boolean) => void;
   /** Pane whose search bar is open. */
   terminalSearch: { sessionId: string; requestId: number } | null;
   openTerminalSearch: (sessionId: string) => void;
@@ -80,22 +84,24 @@ export const useUiStore = create<UiStoreState>((set, get) => ({
   toggleSidebar: () =>
     set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
   sidePanel: null,
-  setSidePanel: (panel) => set({ sidePanel: panel, gitPanelOpen: panel === "git" }),
-  toggleSidePanel: (panel) => {
-    const current = get().sidePanel;
-    const next = current === panel ? null : panel;
-    set({ sidePanel: next, gitPanelOpen: next === "git" });
+  setSidePanel: (panel) => {
+    // First: when there is no room for both, the editor asks who came last.
+    if (panel) useEditorStore.setState({ openedLast: "panel" });
+    set({ sidePanel: panel, gitPanelOpen: panel === "git" });
   },
+  toggleSidePanel: (panel) =>
+    get().setSidePanel(get().sidePanel === panel ? null : panel),
   gitPanelOpen: false,
-  setGitPanelOpen: (open) =>
-    set({
-      gitPanelOpen: open,
-      sidePanel: open ? "git" : get().sidePanel === "git" ? null : get().sidePanel,
-    }),
+  setGitPanelOpen: (open) => {
+    if (open) get().setSidePanel("git");
+    else if (get().sidePanel === "git") get().setSidePanel(null);
+  },
   toggleGitPanel: () => get().toggleSidePanel("git"),
   toggleSnippetsPanel: () => get().toggleSidePanel("snippets"),
   toggleTasksPanel: () => get().toggleSidePanel("tasks"),
   toggleTmuxPanel: () => get().toggleSidePanel("tmux"),
+  panelHoldsWork: false,
+  setPanelHoldsWork: (holdsWork) => set({ panelHoldsWork: holdsWork }),
   terminalSearch: null,
   openTerminalSearch: (sessionId) =>
     set((s) => ({

@@ -2,12 +2,15 @@ import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OverlayMark, useOverlays } from "@/components/ui/overlay-mark";
 import {
+  resetEditorForTests,
+  useEditorStore,
+} from "@/features/editor/editorStore";
+import {
   recentTerminals,
   resetRecentTerminalsForTests,
 } from "@/features/navigation/recentTerminals";
 import { useProjectStore } from "@/features/projects/projectStore";
 import { useSettingsStore } from "@/features/settings/settingsStore";
-import { useSourcePreviewStore } from "@/features/source-preview/sourcePreviewStore";
 import { useTerminalStore } from "@/features/terminal/terminalStore";
 import { useUiStore } from "@/features/ui/uiStore";
 import { activatePane, changeLayout } from "@/features/workspaces/layout";
@@ -51,7 +54,7 @@ beforeEach(() => {
     notifyBlocked: true,
     notifyFinished: true,
   });
-  useSourcePreviewStore.setState({ active: false });
+  resetEditorForTests();
   useUiStore.setState({ focusedPanes: {} });
   const base = { position: 0, createdAt: 0, updatedAt: 0, initialized: true };
   useProjectStore.setState({
@@ -137,8 +140,8 @@ describe("when to notify", () => {
       "a",
     ],
     [
-      "a pane behind the source preview",
-      () => useSourcePreviewStore.setState({ active: true }),
+      "a pane behind the editor",
+      () => useEditorStore.setState({ isOpen: true, covers: true }),
       "a",
     ],
     [
@@ -150,6 +153,16 @@ describe("when to notify", () => {
     arrange();
     signalAttention(sessionId, "finished");
     expect(notify).toHaveBeenCalledTimes(1);
+  });
+
+  it("stays quiet about the selected pane beside the editor", () => {
+    useEditorStore.setState({ isOpen: true, covers: false });
+    signalAttention("a", "finished");
+    // It says nothing any more once it is closed.
+    useEditorStore.setState({ isOpen: false, covers: true });
+    signalAttention("a", "blocked");
+    expect(notify).not.toHaveBeenCalled();
+    expect(waiting()).toEqual({});
   });
 
   it("always notifies when asked to, without marking a watched pane", () => {
@@ -606,6 +619,21 @@ describe("openTerminal", () => {
     );
     expect(useUiStore.getState().focusedPanes.w1).toBeNull();
     expect(useSettingsStore.getState().settingsOpen).toBe(false);
+  });
+
+  it.each([
+    [true, "hides an editor that covers it"],
+    [false, "leaves an editor beside it open"],
+  ])("covers: %s, %s", async (covers) => {
+    const selectWorkspace = vi.fn(async () => undefined);
+    useProjectStore.setState({ selectWorkspace });
+    useWorkspaceStore.setState({
+      saveWorkspace: vi.fn(async (record: unknown) => record as never),
+    });
+    useEditorStore.setState({ isOpen: true, covers });
+    await openTerminal("b");
+    expect(selectWorkspace).toHaveBeenCalledOnce();
+    expect(useEditorStore.getState().isOpen).toBe(!covers);
   });
 
   it("ignores a terminal that was closed meanwhile", async () => {

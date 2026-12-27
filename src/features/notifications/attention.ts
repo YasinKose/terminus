@@ -7,9 +7,9 @@ import {
   type TerminalNotification,
 } from "@/lib/tauri/notifications";
 import { reportError } from "@/lib/errors";
+import { hidesTerminals } from "@/features/editor/editorStore";
 import { useProjectStore } from "@/features/projects/projectStore";
 import { useSettingsStore } from "@/features/settings/settingsStore";
-import { useSourcePreviewStore } from "@/features/source-preview/sourcePreviewStore";
 import { useTerminalStore } from "@/features/terminal/terminalStore";
 import { currentSessionTitle } from "@/features/sessions/sessionTitle";
 import { useUiStore } from "@/features/ui/uiStore";
@@ -92,7 +92,7 @@ export function getWatchedPane(): string | null {
 export function getPaneInFront(): string | null {
   if (!useAttentionStore.getState().windowActive) return null;
   if (useSettingsStore.getState().settingsOpen) return null;
-  if (useSourcePreviewStore.getState().active) return null;
+  if (hidesTerminals()) return null;
   const { activeWorkspaceId, workspaces } = useWorkspaceStore.getState();
   const workspace = workspaces.find(({ id }) => id === activeWorkspaceId);
   if (!workspace?.activePaneId) return null;

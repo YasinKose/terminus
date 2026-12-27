@@ -10,6 +10,10 @@ import {
   useProjectStore,
 } from "./projectStore";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
+import {
+  resetEditorForTests,
+  useEditorStore,
+} from "@/features/editor/editorStore";
 import { useRecoveryStore } from "@/features/settings/recoveryStore";
 import type { RecoveryApi } from "@/lib/tauri/recovery";
 
@@ -197,7 +201,7 @@ describe("projectStore", () => {
     const api = createMockApi({
       projects: [p1, p2],
       workspaces: [w1, w2],
-      settings: { "selection.activeProjectId": "p2" },
+      settings: { "selection.activeProjectId": "p2", "editor.share": 0.3 },
     });
     useProjectStore.getState().setApi(api);
     useRecoveryStore.getState().setApi(recoveryFromApi(api));
@@ -213,6 +217,8 @@ describe("projectStore", () => {
 
     expect(useProjectStore.getState().activeProjectId).toBe("p2");
     expect(useWorkspaceStore.getState().activeWorkspaceId).toBe("w2");
+    expect(useEditorStore.getState().share).toBe(0.3);
+    resetEditorForTests();
     expect(
       useWorkspaceStore.getState().getWorkspace("w2")?.initialized,
     ).toBe(true);

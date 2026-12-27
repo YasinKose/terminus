@@ -8,6 +8,7 @@ import { SnippetsPanel } from "@/features/snippets/SnippetsPanel";
 import { useSnippetStore } from "@/features/snippets/snippetStore";
 import { TasksPanel } from "@/features/tasks/TasksPanel";
 import { useTaskStore } from "@/features/tasks/taskStore";
+import { useUiStore } from "@/features/ui/uiStore";
 import type { GitApi, GitDiffResult } from "@/lib/tauri/git";
 import type { SnippetsApi } from "@/lib/tauri/snippets";
 import type { TasksApi } from "@/lib/tauri/tasks";
@@ -281,6 +282,40 @@ describe("v0.2 workbench panels", () => {
       await screen.findByRole("heading", { name: "Review" }),
     ).toBeVisible();
     expect(api.saveBoard).toHaveBeenCalled();
+  });
+
+  it("says while tasks have something that would be lost with the panel", async () => {
+    const holdsWork = () => useUiStore.getState().panelHoldsWork;
+    const task = { id: "task-1", title: "Ship it" };
+    useTaskStore.getState().setApi({
+      loadBoard: async () => ({
+        columns: [{ id: "todo", title: "To Do", tasks: [task] }],
+      }),
+      saveBoard: async () => {},
+    });
+    const user = userEvent.setup();
+    const view = renderPanel(
+      <TasksPanel projectId="project-1" open onClose={vi.fn()} />,
+    );
+    await screen.findByRole("button", { name: "Ship it" });
+    expect(holdsWork()).toBe(false);
+
+    await user.type(screen.getByLabelText("New task title"), "a");
+    expect(holdsWork()).toBe(true);
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(holdsWork()).toBe(false));
+
+    await user.click(screen.getByRole("button", { name: "Add column" }));
+    expect(holdsWork()).toBe(false);
+    await user.type(screen.getByLabelText("New column name"), "b");
+    expect(holdsWork()).toBe(true);
+    await user.keyboard("{Escape}");
+    expect(holdsWork()).toBe(false);
+
+    await user.click(screen.getByRole("button", { name: "Ship it" }));
+    expect(holdsWork()).toBe(true);
+    view.unmount();
+    expect(holdsWork()).toBe(false);
   });
 
   it("closes a project-scoped task editor when the project changes", async () => {

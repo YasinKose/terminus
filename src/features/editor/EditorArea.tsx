@@ -1,0 +1,199 @@
+import { useId, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { ToolbarIconButton } from "@/components/chrome/ToolbarIconButton";
+import { XIcon } from "@/components/icons";
+import { Spinner } from "@/components/Spinner";
+import { Button } from "@/components/ui/button";
+import { useUiStore } from "@/features/ui/uiStore";
+import type { ReadOnlyReason } from "@/lib/tauri/editor";
+import { openFile as openInUsersEditor } from "@/lib/tauri/files";
+import { cn } from "@/lib/utils/cn";
+import { CodeEditor, languageOf } from "./CodeEditor";
+import { EditorDivider } from "./EditorDivider";
+import { fileName, useEditorStore, type EditorTab } from "./editorStore";
+import { EditorTabs, tabElementId } from "./EditorTabs";
+import { focusCode } from "./focusCode";
+import { useRoom } from "./useRoom";
+
+/** Beside the terminals, or over them when there is no room for both. */
+export function EditorArea({ projectId }: { projectId: string }) {
+  const { t } = useTranslation();
+  const panelId = useId();
+  const allTabs = useEditorStore((s) => s.tabs);
+  const tabs = useMemo(
+    () => allTabs.filter((tab) => tab.projectId === projectId),
+    [allTabs, projectId],
+  );
+  const selectedId = useEditorStore((s) => s.selected[projectId] ?? null);
+  const selected = tabs.find((tab) => tab.id === selectedId) ?? null;
+  const setOpen = useEditorStore((s) => s.setOpen);
+  const { covers, width, minWidth, maxWidth, setWidth, keepWidth } = useRoom();
+  // The terminal that the user looks at is behind it.
+  const isHidden = useUiStore((s) => s.previewed !== null) && covers;
+
+  return (
+    <section
+      aria-label={t("editor.region")}
+      data-editor
+      className={cn(
+        "z-10 flex min-h-0 flex-col bg-background",
+        covers
+          ? "absolute inset-0"
+          : "relative shrink-0 border-l border-border/90",
+        isHidden && "pointer-events-none invisible",
+      )}
+      style={covers ? undefined : { width }}
+      aria-hidden={isHidden || undefined}
+      inert={isHidden || undefined}
+    >
+      {covers ? null : (
+        <EditorDivider
+          width={width}
+          minWidth={minWidth}
+          maxWidth={maxWidth}
+          onResize={setWidth}
+          onDone={keepWidth}
+        />
+      )}
+      <header className="flex h-11 shrink-0 items-center gap-1 border-b border-border/80 bg-chrome px-2.5">
+        {tabs.length > 0 ? (
+          <EditorTabs tabs={tabs} selectedId={selectedId} panelId={panelId} />
+        ) : (
+          <div className="flex-1" />
+        )}
+        <ToolbarIconButton
+          label={t("editor.close")}
+          onClick={() => setOpen(false)}
+        >
+          <XIcon className="size-4" aria-hidden />
+        </ToolbarIconButton>
+      </header>
+      {selected ? (
+        <div
+          role="tabpanel"
+          id={panelId}
+          aria-labelledby={tabElementId(selected.id)}
+          className="flex min-h-0 flex-1 flex-col"
+        >
+          <TabContent tab={selected} />
+        </div>
+      ) : (
+        <p className="m-auto max-w-[17rem] p-6 text-center text-xs leading-5 text-pretty text-muted-foreground">
+          {t("editor.empty")}
+        </p>
+      )}
+    </section>
+  );
+}
+
+function TabContent({ tab }: { tab: EditorTab }) {
+  const { t } = useTranslation();
+  const [place, setPlace] = useState("");
+  const { id, path, phase, problem, file } = tab;
+  const reason = file?.readOnly ?? null;
+  const hasCode =
+    phase === "ready" && reason !== "tooLarge" && reason !== "notText";
+
+  return (
+    <>
+      {reason ? <ReadOnlyNotice tab={tab} reason={reason} /> : null}
+      <div className="min-h-0 flex-1 bg-surface-sunken/45">
+        {hasCode ? (
+          <CodeEditor
+            tabId={id}
+            path={path}
+            isReadOnly={reason !== null}
+            onPlace={setPlace}
+          />
+        ) : phase === "failed" ? (
+          <ReadProblem tab={tab} problem={problem} />
+        ) : phase === "loading" ? (
+          <div role="status" className="grid h-full place-items-center">
+            <Spinner />
+            <span className="sr-only">
+              {t("editor.loading", { name: fileName(path) })}
+            </span>
+          </div>
+        ) : null}
+      </div>
+      <footer className="flex h-7 shrink-0 items-center gap-3 border-t border-border/70 bg-chrome px-3 font-mono text-[10px] whitespace-nowrap text-muted-foreground">
+        <span className="min-w-0 flex-1 truncate" title={path} translate="no">
+          {path}
+        </span>
+        {reason ? <span>{t("editor.readOnly.short")}</span> : null}
+        <span translate="no">
+          {languageOf(path)?.name ?? t("editor.plainText")}
+        </span>
+        {hasCode ? <span className="tabular-nums">{place}</span> : null}
+      </footer>
+    </>
+  );
+}
+
+function ReadOnlyNotice({
+  tab,
+  reason,
+}: {
+  tab: EditorTab;
+  reason: ReadOnlyReason;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className="flex shrink-0 items-center gap-2 border-b border-border/70 bg-surface-raised/30 px-3 py-1.5 text-[11px] leading-4 text-muted-foreground">
+      <span className="min-w-0 flex-1">{t(`editor.readOnly.${reason}`)}</span>
+      {/* Nothing is on the disk that could be opened. */}
+      {reason === "deleted" || tab.stamp === null ? null : (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="h-6 shrink-0 px-2 text-[11px]"
+          onClick={() => openInUsersEditor({ path: absolutePath(tab) })}
+        >
+          {t("editor.openInMyEditor")}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function ReadProblem({
+  tab,
+  problem,
+}: {
+  tab: EditorTab;
+  problem: string | null;
+}) {
+  const { t } = useTranslation();
+  const { projectId, root, path } = tab;
+  return (
+    <div className="flex h-full flex-col items-center justify-center p-6 text-center">
+      <h3 className="text-sm font-semibold tracking-[-0.01em]">
+        {t("editor.notRead", { name: fileName(path) })}
+      </h3>
+      <p className="mt-1.5 max-w-[17rem] text-xs leading-5 text-pretty text-muted-foreground">
+        {problem}
+      </p>
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        className="mt-3 text-xs"
+        onClick={() => {
+          void useEditorStore.getState().openFile({ projectId, root }, path);
+          focusCode();
+        }}
+      >
+        {t("common.actions.retry")}
+      </Button>
+    </div>
+  );
+}
+
+/** As the system of the user writes it: the path of a tab always has "/". */
+function absolutePath({ root, path }: EditorTab): string {
+  const isWindows = /^([a-z]:|\\\\)/i.test(root);
+  const parts = isWindows ? path.replaceAll("/", "\\") : path;
+  const separator = isWindows ? "\\" : "/";
+  return /[/\\]$/.test(root) ? root + parts : root + separator + parts;
+}

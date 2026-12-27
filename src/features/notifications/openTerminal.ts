@@ -1,6 +1,6 @@
+import { revealTerminals } from "@/features/editor/editorStore";
 import { useProjectStore } from "@/features/projects/projectStore";
 import { useSettingsStore } from "@/features/settings/settingsStore";
-import { useSourcePreviewStore } from "@/features/source-preview/sourcePreviewStore";
 import { focusTerminal } from "@/features/terminal/focusTerminal";
 import { useUiStore } from "@/features/ui/uiStore";
 import { parseRoot } from "@/features/panes/parseRoot";
@@ -70,7 +70,7 @@ export async function openTerminal(
     if (!found || superseded()) return;
 
     useSettingsStore.getState().setSettingsOpen(false);
-    useSourcePreviewStore.getState().close();
+    revealTerminals();
     const { id, projectId } = found.workspace;
     const opened = useProjectStore.getState().selectWorkspace(projectId, id);
     selection = lastSelection();

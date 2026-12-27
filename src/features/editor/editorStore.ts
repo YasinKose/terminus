@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import { create } from "zustand";
 import i18n from "@/i18n";
 import { errorMessage } from "@/lib/errors";
@@ -87,6 +88,10 @@ const fileKey = ({ root, path }: EditorTab) => JSON.stringify([root, path]);
 
 const tabOf = (id: string): EditorTab | undefined =>
   useEditorStore.getState().tabs.find((tab) => tab.id === id);
+
+/** What the user calls the file: its path without the folders. */
+export const fileName = (path: string): string =>
+  path.slice(path.lastIndexOf("/") + 1);
 
 /** Does nothing for a tab that is gone. */
 function change(id: string, next: Partial<EditorTab>): void {
@@ -306,6 +311,20 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
  */
 export function hasUnsavedText({ isDirty, isSaving }: EditorTab): boolean {
   return isDirty || isSaving;
+}
+
+/** Closes a tab, but never one with a text that is not on the disk. */
+export function requestCloseTab(id: string): void {
+  const tab = tabOf(id);
+  if (!tab) return;
+  if (!hasUnsavedText(tab)) {
+    useEditorStore.getState().dropTab(id);
+    return;
+  }
+  toast.error(i18n.t("editor.notClosed.title", { name: fileName(tab.path) }), {
+    id: `${id}-close`,
+    description: i18n.t("editor.notClosed.body"),
+  });
 }
 
 export function hidesTerminals(): boolean {

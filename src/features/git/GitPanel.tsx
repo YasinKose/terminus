@@ -26,6 +26,7 @@ import {
 } from "@/features/git/gitStore";
 import { WorktreePicker } from "@/features/git/WorktreePicker";
 import { useWorkState } from "@/features/sessions/useWorkState";
+import { usePanelHoldsWork } from "@/features/ui/usePanelHoldsWork";
 import type { GitFileEntry } from "@/lib/tauri/git";
 import { cn } from "@/lib/utils/cn";
 import {
@@ -157,6 +158,8 @@ export function GitPanel({
 
   const [newBranch, setNewBranch] = useState("");
   const [creatingBranch, setCreatingBranch] = useState(false);
+  // Not the commit message: that is still there when the panel comes back.
+  usePanelHoldsWork(open && newBranch !== "");
 
   const panelRef = useRef<HTMLElement>(null);
   const { state: workState } = useWorkState(sessionId ?? "");

@@ -1,5 +1,6 @@
 import { useCallback, useMemo } from "react";
 import { toast } from "sonner";
+import { hidesTerminals, revealTerminals } from "@/features/editor/editorStore";
 import { useAttentionStore } from "@/features/notifications/attention";
 import { findTerminal } from "@/features/notifications/findTerminal";
 import { shownTerminal } from "@/features/notifications/goToTerminal";
@@ -19,7 +20,6 @@ import {
   requestCloseSession,
   showSession,
 } from "@/features/sessions/sessionActions";
-import { useSourcePreviewStore } from "@/features/source-preview/sourcePreviewStore";
 import { focusTerminal } from "@/features/terminal/focusTerminal";
 import { getDefaultTerminalRuntimeRegistryIfInitialized } from "@/features/terminal/runtime";
 import { isStopped } from "@/features/terminal/stopped";
@@ -108,10 +108,9 @@ export function useCommandActions(options: {
   );
 
   const closePane = useCallback(() => {
-    // The terminal behind an open file is not what the user means.
-    const { active, close } = useSourcePreviewStore.getState();
-    if (active && !useUiStore.getState().previewed) {
-      close();
+    // The terminal behind the editor is not what the user means.
+    if (hidesTerminals() && !useUiStore.getState().previewed) {
+      revealTerminals();
       return;
     }
     const paneId = shownTerminal();

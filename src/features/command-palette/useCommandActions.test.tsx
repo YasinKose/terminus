@@ -1,12 +1,15 @@
 import { renderHook } from "@testing-library/react";
 import { toast } from "sonner";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import {
+  resetEditorForTests,
+  useEditorStore,
+} from "@/features/editor/editorStore";
 import { createTerminalLeaf, type TerminalLeaf } from "@/features/panes/model";
 import {
   resetSessionMemoryForTests,
   useSessionMemory,
 } from "@/features/sessions/sessionMemory";
-import { useSourcePreviewStore } from "@/features/source-preview/sourcePreviewStore";
 import { resetTerminalStoreForTests } from "@/features/terminal/terminalStore";
 import { useUiStore } from "@/features/ui/uiStore";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
@@ -49,7 +52,8 @@ beforeEach(() => {
   resetTerminalStoreForTests();
   resetSessionMemoryForTests();
   resetCloseRequestStoreForTests();
-  useUiStore.setState({ terminalSearch: null });
+  resetEditorForTests();
+  useUiStore.setState({ terminalSearch: null, previewed: null });
 });
 afterEach(() => {
   useWorkspaceStore.setState({ workspaces: [], activeWorkspaceId: null });
@@ -58,15 +62,15 @@ afterEach(() => {
 const request = () => useCloseRequestStore.getState().request;
 
 it.each(["newTerminal", "splitHorizontal", "splitVertical"] as const)(
-  "shows the terminals instead of a file for %s",
+  "shows the terminals instead of an editor over them for %s",
   async (command) => {
-    useSourcePreviewStore.setState({ active: true, projectId: "p1" });
+    useEditorStore.setState({ isOpen: true, covers: true });
     const actions = commands();
     let isCovered = true;
     const saveWorkspace = vi
       .spyOn(useWorkspaceStore.getState(), "saveWorkspace")
       .mockImplementation(async (record) => {
-        isCovered = useSourcePreviewStore.getState().active;
+        isCovered = useEditorStore.getState().isOpen;
         return { ...record, initialized: true };
       });
     await actions[command]();
@@ -77,7 +81,22 @@ it.each(["newTerminal", "splitHorizontal", "splitVertical"] as const)(
   },
 );
 
-it("leaves a file alone that covers another workspace by then", async () => {
+it.each(["newTerminal", "splitHorizontal", "splitVertical"] as const)(
+  "leaves an editor beside the terminals open for %s",
+  async (command) => {
+    useEditorStore.setState({ isOpen: true, covers: false });
+    const actions = commands();
+    const saveWorkspace = vi
+      .spyOn(useWorkspaceStore.getState(), "saveWorkspace")
+      .mockImplementation(async (record) => ({ ...record, initialized: true }));
+    await actions[command]();
+    expect(saveWorkspace).toHaveBeenCalledOnce();
+    expect(useEditorStore.getState().isOpen).toBe(true);
+    saveWorkspace.mockRestore();
+  },
+);
+
+it("leaves an editor alone that covers another workspace by then", async () => {
   const actions = commands();
   const saveWorkspace = vi
     .spyOn(useWorkspaceStore.getState(), "saveWorkspace")
@@ -85,22 +104,32 @@ it("leaves a file alone that covers another workspace by then", async () => {
   const adding = actions.newTerminal();
   // The user goes on while the folder is looked up.
   useWorkspaceStore.setState({ activeWorkspaceId: "w2" });
-  useSourcePreviewStore.setState({ active: true, projectId: "p1" });
+  useEditorStore.setState({ isOpen: true, covers: true });
   await adding;
   expect(saveWorkspace).toHaveBeenCalledOnce();
-  expect(useSourcePreviewStore.getState().active).toBe(true);
+  expect(useEditorStore.getState().isOpen).toBe(true);
   saveWorkspace.mockRestore();
-  useSourcePreviewStore.getState().close();
 });
 
-it("closes the open file and not the terminal behind it", () => {
-  useSourcePreviewStore.setState({ active: true, projectId: "p1" });
+it("hides the editor and does not close the terminal behind it", () => {
+  useEditorStore.setState({ isOpen: true, covers: true });
   const { closePane } = commands();
   closePane();
-  expect(useSourcePreviewStore.getState().active).toBe(false);
+  expect(useEditorStore.getState().isOpen).toBe(false);
   expect(request()).toBeNull();
   closePane();
   expect(request()).toMatchObject({ kind: "terminal", sessionId: "t1" });
+});
+
+it.each([
+  ["beside the editor", { covers: false, previewed: null }],
+  ["that is looked at in place of the editor", { covers: true, previewed: "t1" }],
+])("closes the terminal %s", (_, { covers, previewed }) => {
+  useEditorStore.setState({ isOpen: true, covers });
+  useUiStore.setState({ previewed });
+  commands().closePane();
+  expect(request()).toMatchObject({ kind: "terminal", sessionId: "t1" });
+  expect(useEditorStore.getState().isOpen).toBe(true);
 });
 
 it("asks before it stops a terminal", () => {

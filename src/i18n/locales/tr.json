@@ -50,8 +50,7 @@
       "chooseProject": "Bir proje seçin",
       "chooseProjectDescription": "Kenar çubuğundan bir proje seçin veya yeni çalışma alanı oluşturmak için yerel bir klasör açın.",
       "loadingWorkbenchPanel": "Çalışma paneli yükleniyor",
-      "loadingPanel": "Panel yükleniyor…",
-      "loadingSourcePreview": "Kaynak önizlemesi yükleniyor"
+      "loadingPanel": "Panel yükleniyor…"
     }
   },
   "titlebar": {
@@ -545,23 +544,70 @@
     "hide": "Gizle; içinde çalışanlar devam eder"
   },
   "editor": {
+    "region": "Düzenleyici",
+    "close": "Düzenleyiciyi kapat",
+    "resize": "Düzenleyiciyi yeniden boyutlandır",
+    "tabs": "Açık dosyalar",
+    "closeTab": "{{name}} dosyasını kapat",
+    "unsaved": "kaydedilmedi",
+    "empty": "Burada açmak için Kaynak kontrolünde bir dosya seçin.",
+    "loading": "{{name}} yükleniyor",
+    "notRead": "{{name}} okunamadı",
+    "code": "{{path}} dosyasının metni",
+    "plainText": "Düz metin",
+    "openInMyEditor": "Kendi düzenleyicimde aç",
+    "readOnly": {
+      "short": "Salt okunur",
+      "tooLarge": "Bu dosya 2 MiB’tan büyük, burada gösterilemeyecek kadar büyük.",
+      "notText": "Bu bir UTF-8 metin dosyası değil, bu yüzden burada gösterilemiyor.",
+      "mixedLineEndings": "Bu dosyada farklı satır sonları karışık. Kaydetmek hepsini değiştirirdi, bu yüzden burada yalnızca okuyabilirsiniz.",
+      "noPermission": "Bu dosyayı değiştirme izniniz yok.",
+      "deleted": "Bu dosya silindi. Son commit’teki hâlini görüyorsunuz."
+    },
+    "notSaved": {
+      "title": "{{name}} kaydedilmedi",
+      "changed": "Dosya Terminus dışında değiştirildi. Hiçbir şey yazılmadı; metniniz burada duruyor.",
+      "deleted": "Dosya Terminus dışında silindi. Hiçbir şey yazılmadı; metniniz burada duruyor."
+    },
+    "notClosed": {
+      "title": "{{name}} kaydedilmedi",
+      "body": "Kapatmadan önce dosyayı kaydedin ya da değişikliklerinizi geri alın."
+    },
+    "search": {
+      "find": "Bul",
+      "replaceWith": "Şununla değiştir",
+      "next": "Sonraki",
+      "previous": "Önceki",
+      "all": "Tümü",
+      "matchCase": "Büyük/küçük harf duyarlı",
+      "regexp": "Düzenli ifade",
+      "byWord": "Tam sözcük",
+      "replace": "Değiştir",
+      "replaceAll": "Tümünü değiştir",
+      "close": "Aramayı kapat",
+      "currentMatch": "Geçerli eşleşme",
+      "onLine": "satır",
+      "replacedOnLine": "$. satırdaki eşleşme değiştirildi",
+      "replacedMatches": "$ eşleşme değiştirildi"
+    },
+    "goToLine": {
+      "title": "Satıra git",
+      "go": "Git"
+    },
+    "fold": {
+      "fold": "Satırı katla",
+      "unfold": "Aç",
+      "folded": "Katlanan satırlar",
+      "unfolded": "Açılan satırlar",
+      "to": "–",
+      "code": "katlanmış kod"
+    },
+    "controlCharacter": "Denetim karakteri",
+    "selectionDeleted": "Seçim silindi",
     "problems": {
       "keepsChanging": "Bu dosya tam şu anda değiştiriliyor. Hiçbir şey kaydedilmedi; biraz sonra yeniden deneyin.",
       "notShown": "Bu dosyanın şimdiki içeriği burada gösterilemiyor: çok büyük ya da bir metin dosyası değil. Hiçbir şey kaydedilmedi."
     }
-  },
-  "sourcePreview": {
-    "region": "Kaynak önizlemesi",
-    "readOnly": "Salt okunur",
-    "close": "Kaynak önizlemesini kapat",
-    "loading": "Kaynak dosyası yükleniyor",
-    "plainText": "Düz metin",
-    "sourceCode": "Kaynak kodu: {{path}}",
-    "errorTitle": "Dosya önizlenemedi",
-    "errorHelp": "Kaynak kontrolünden 2 MiB'den küçük bir UTF-8 metin dosyası seçin.",
-    "headSnapshot": "HEAD anlık görüntüsü",
-    "workingTree": "Çalışma ağacı",
-    "sourceLens": "Kaynak görünümü"
   },
   "workbench": {
     "refresh": "{{label}} yenile",

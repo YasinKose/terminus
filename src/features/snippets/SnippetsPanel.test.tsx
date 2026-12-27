@@ -17,7 +17,7 @@ import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import { reportError } from "@/lib/errors";
 import type { CommandApi } from "@/lib/tauri/pty";
 import { addTerminal } from "@/features/sessions/sessionActions";
-import { useSourcePreviewStore } from "@/features/source-preview/sourcePreviewStore";
+import { useEditorStore } from "@/features/editor/editorStore";
 import * as liveSession from "@/features/terminal/liveSession";
 import type { LiveSession } from "@/features/terminal/liveSession";
 import { useTerminalStore } from "@/features/terminal/terminalStore";
@@ -230,12 +230,20 @@ it("writes nothing where the shell has ended", async () => {
   expect(reportError).toHaveBeenCalledOnce();
 });
 
-it.each(["Run Build", /^Build/])("%s shows the terminal in front of a file", async (name) => {
-  show();
-  useSourcePreviewStore.setState({ active: true, projectId: "p1" });
-  await userEvent.click(await button(name));
-  expect(useSourcePreviewStore.getState().active).toBe(false);
-});
+it.each([
+  ["Run Build", true],
+  ["Run Build", false],
+  [/^Build/, true],
+  [/^Build/, false],
+] as const)(
+  "%s hides an editor over the terminal, and none beside it (%s)",
+  async (name, covers) => {
+    show();
+    useEditorStore.setState({ isOpen: true, covers });
+    await userEvent.click(await button(name));
+    expect(useEditorStore.getState().isOpen).toBe(!covers);
+  },
+);
 
 it("runs lines one after the other in a shell that knows no pastes", async () => {
   modes.bracketedPaste = false;
@@ -337,12 +345,15 @@ describe("in a new terminal", () => {
     expect(runInPty).not.toHaveBeenCalled();
   });
 
-  it("puts the terminal in front of a file", async () => {
-    show();
-    useSourcePreviewStore.setState({ active: true, projectId: "p1" });
-    await choose("Run in a new terminal");
-    expect(useSourcePreviewStore.getState().active).toBe(false);
-  });
+  it.each([true, false])(
+    "hides an editor only when it covers the terminals: %s",
+    async (covers) => {
+      show();
+      useEditorStore.setState({ isOpen: true, covers });
+      await choose("Run in a new terminal");
+      expect(useEditorStore.getState().isOpen).toBe(!covers);
+    },
+  );
 
   it("needs a workspace of this project", async () => {
     show("p2");
@@ -380,6 +391,27 @@ it.each(["Enter", " "])("%j held down on the arrow chooses nothing", async (key)
   await act(async () => undefined);
   expect(screen.getByRole("menu")).toBeVisible();
   expect(writePty).not.toHaveBeenCalled();
+});
+
+it("says that something would be lost while the form has text", async () => {
+  const holdsWork = () => useUiStore.getState().panelHoldsWork;
+  show();
+  const name = await screen.findByLabelText("Name");
+  expect(holdsWork()).toBe(false);
+  await userEvent.type(name, "a");
+  expect(holdsWork()).toBe(true);
+  await userEvent.clear(name);
+  expect(holdsWork()).toBe(false);
+  await userEvent.type(screen.getByLabelText("Terminal input"), "ls");
+  expect(holdsWork()).toBe(true);
+  act(() => useSnippetStore.setState({ draftName: "", draftBody: "" }));
+  expect(holdsWork()).toBe(false);
+
+  // What is changed in the window is lost with the panel too.
+  await userEvent.click(await button("Edit Build"));
+  expect(holdsWork()).toBe(true);
+  cleanup();
+  expect(holdsWork()).toBe(false);
 });
 
 it("does not take the keyboard from where the user went meanwhile", async () => {

@@ -9,6 +9,7 @@ import {
   type WorkspaceStoreApi,
 } from "@/features/workspaces/workspaceStore";
 import { useAppearanceStore } from "@/features/appearance/appearanceStore";
+import { useEditorStore } from "@/features/editor/editorStore";
 import { useProfileStore } from "@/features/profiles/profileStore";
 import { useSettingsStore } from "@/features/settings/settingsStore";
 import { parseRoot } from "@/features/panes/parseRoot";
@@ -68,6 +69,7 @@ const applyBootstrapState = async (
   useProfileStore.getState().hydrate(state.profiles);
   useSettingsStore.getState().hydrateFromBootstrap(state.settings);
   useAppearanceStore.getState().hydrateFromBootstrap(state.settings);
+  useEditorStore.getState().hydrate(state.settings);
   useSessionMemory
     .getState()
     .hydrate(

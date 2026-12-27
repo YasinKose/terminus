@@ -26,6 +26,7 @@ import {
   WorkbenchSectionHeader,
 } from "@/components/workbench/WorkbenchPanel";
 import { useTaskStore } from "@/features/tasks/taskStore";
+import { usePanelHoldsWork } from "@/features/ui/usePanelHoldsWork";
 import type { TaskCard } from "@/lib/tauri/tasks";
 import {
   ArrowLeftIcon,
@@ -77,6 +78,16 @@ export function TasksPanel({ projectId, open, onClose }: TasksPanelProps) {
   const [editTitle, setEditTitle] = useState("");
   const [editDescription, setEditDescription] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget>(null);
+  usePanelHoldsWork(
+    Boolean(
+      open &&
+        (draftTitle ||
+          columnDraft ||
+          renamingColumn ||
+          editingTask ||
+          deleteTarget),
+    ),
+  );
 
   useEffect(() => {
     setColumnDraft("");

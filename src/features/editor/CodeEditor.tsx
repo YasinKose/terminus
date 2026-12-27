@@ -1,0 +1,231 @@
+import { useLayoutEffect, useRef } from "react";
+import {
+  defaultKeymap,
+  historyKeymap,
+  indentWithTab,
+} from "@codemirror/commands";
+import {
+  bracketMatching,
+  foldGutter,
+  foldKeymap,
+  indentUnit,
+  LanguageDescription,
+} from "@codemirror/language";
+import { languages } from "@codemirror/language-data";
+import {
+  highlightSelectionMatches,
+  search,
+  searchKeymap,
+} from "@codemirror/search";
+import {
+  Compartment,
+  EditorState,
+  StateEffect,
+  type Extension,
+} from "@codemirror/state";
+import {
+  drawSelection,
+  EditorView,
+  highlightSpecialChars,
+  keymap,
+  lineNumbers,
+} from "@codemirror/view";
+import type { TFunction } from "i18next";
+import { useTranslation } from "react-i18next";
+import {
+  attachView,
+  differsFromBase,
+  noteScroll,
+  scrollOf,
+  stateOf,
+} from "./documents";
+import { fileName, useEditorStore } from "./editorStore";
+import { editorTheme } from "./editorTheme";
+import { noteShownCode } from "./focusCode";
+import { saveTab } from "./saveTab";
+
+/** Null for a file whose language nobody knows. */
+export const languageOf = (path: string): LanguageDescription | null =>
+  LanguageDescription.matchFilename(languages, fileName(path));
+
+/** What CodeMirror says itself, by its English words. */
+const phrases = (t: TFunction) => ({
+  Find: t("editor.search.find"),
+  Replace: t("editor.search.replaceWith"),
+  next: t("editor.search.next"),
+  previous: t("editor.search.previous"),
+  all: t("editor.search.all"),
+  "match case": t("editor.search.matchCase"),
+  regexp: t("editor.search.regexp"),
+  "by word": t("editor.search.byWord"),
+  replace: t("editor.search.replace"),
+  "replace all": t("editor.search.replaceAll"),
+  close: t("editor.search.close"),
+  "current match": t("editor.search.currentMatch"),
+  "on line": t("editor.search.onLine"),
+  "replaced match on line $": t("editor.search.replacedOnLine"),
+  "replaced $ matches": t("editor.search.replacedMatches"),
+  "Go to line": t("editor.goToLine.title"),
+  go: t("editor.goToLine.go"),
+  "Fold line": t("editor.fold.fold"),
+  "Unfold line": t("editor.fold.unfold"),
+  "Folded lines": t("editor.fold.folded"),
+  "Unfolded lines": t("editor.fold.unfolded"),
+  to: t("editor.fold.to"),
+  "folded code": t("editor.fold.code"),
+  unfold: t("editor.fold.unfold"),
+  "Control character": t("editor.controlCharacter"),
+  "Selection deleted": t("editor.selectionDeleted"),
+});
+
+/** A makefile with spaces does not work. */
+function indentOf(state: EditorState): string {
+  const first = /^(\t| {2,})\S/m.exec(state.sliceDoc(0, 20_000));
+  return first?.[1] === "\t" ? "\t" : "  ";
+}
+
+function placeOf({ doc, selection }: EditorState): string {
+  const { head } = selection.main;
+  const line = doc.lineAt(head);
+  return `${line.number}:${head - line.from + 1}`;
+}
+
+type CodeEditorProps = {
+  tabId: string;
+  path: string;
+  isReadOnly: boolean;
+  /** Line and column of the cursor. */
+  onPlace: (place: string) => void;
+};
+
+/**
+ * One view, which shows one tab after the other. The texts are in
+ * `documents.ts` and outlive it.
+ */
+export function CodeEditor({
+  tabId,
+  path,
+  isReadOnly,
+  onPlace,
+}: CodeEditorProps) {
+  const { t } = useTranslation();
+  const hostRef = useRef<HTMLDivElement>(null);
+  const viewRef = useRef<EditorView | null>(null);
+
+  useLayoutEffect(() => {
+    const state = stateOf(tabId);
+    if (!state || !hostRef.current) return;
+    const view = (viewRef.current ??= new EditorView({
+      parent: hostRef.current,
+    }));
+
+    const language = new Compartment();
+    const description = languageOf(path);
+    const extensions: Extension = [
+      editorTheme,
+      lineNumbers(),
+      foldGutter(),
+      highlightSpecialChars(),
+      drawSelection(),
+      bracketMatching(),
+      highlightSelectionMatches(),
+      search({ top: true }),
+      language.of(description?.support ?? []),
+      EditorState.allowMultipleSelections.of(true),
+      EditorState.tabSize.of(2),
+      indentUnit.of(indentOf(state)),
+      EditorState.phrases.of(phrases(t)),
+      EditorState.readOnly.of(isReadOnly),
+      EditorView.editable.of(!isReadOnly),
+      EditorView.contentAttributes.of({
+        "aria-label": t("editor.code", { path }),
+        spellcheck: "false",
+        translate: "no",
+        // One that cannot be changed would not get the keyboard at all.
+        ...(isReadOnly ? { tabindex: "0" } : {}),
+      }),
+      keymap.of([
+        {
+          key: "Mod-s",
+          scope: "editor search-panel",
+          preventDefault: true,
+          run: () => {
+            void saveTab(tabId);
+            return true;
+          },
+        },
+        ...searchKeymap,
+        ...historyKeymap,
+        ...foldKeymap,
+        ...defaultKeymap,
+        indentWithTab,
+      ]),
+      EditorView.updateListener.of(({ docChanged, selectionSet, state }) => {
+        if (docChanged) {
+          useEditorStore.getState().noteEdit(tabId, differsFromBase(tabId));
+        }
+        if (docChanged || selectionSet) onPlace(placeOf(state));
+      }),
+    ];
+    // The search field of the tab before goes. Left with the keyboard, it would
+    // still note its text while the view is changing.
+    if (view.dom.contains(document.activeElement)) view.focus();
+    view.setState(
+      state.update({ effects: StateEffect.reconfigure.of(extensions) }).state,
+    );
+    const detach = attachView(tabId, view);
+    onPlace(placeOf(view.state));
+
+    // Until it was measured, the view is where the tab before it was.
+    let isPlaced = false;
+    const scroll = scrollOf(tabId);
+    if (scroll) {
+      view.dispatch({ effects: scroll });
+    } else {
+      view.scrollDOM.scrollTop = 0;
+      view.scrollDOM.scrollLeft = 0;
+    }
+    view.requestMeasure({
+      read: () => {
+        isPlaced = true;
+      },
+    });
+
+    let isShown = true;
+    if (description && !description.support) {
+      description.load().then(
+        (support) => {
+          if (isShown) {
+            view.dispatch({ effects: language.reconfigure(support) });
+          }
+        },
+        (error) => console.warn("could not load the language", path, error),
+      );
+    }
+    const forget = noteShownCode({ tabId, focus: () => view.focus() });
+
+    return () => {
+      isShown = false;
+      forget();
+      if (isPlaced) noteScroll(tabId, view.scrollSnapshot());
+      detach();
+    };
+  }, [tabId, path, isReadOnly, onPlace, t]);
+
+  // Below the other one: the text is noted before the view goes.
+  useLayoutEffect(
+    () => () => {
+      viewRef.current?.destroy();
+      viewRef.current = null;
+    },
+    [],
+  );
+
+  return (
+    <div
+      ref={hostRef}
+      data-editor-code
+      className="h-full min-h-0 overflow-hidden"
+    />
+  );
+}

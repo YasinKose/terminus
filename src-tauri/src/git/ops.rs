@@ -1,5 +1,3 @@
-use std::fs;
-use std::io::ErrorKind;
 use std::path::Path;
 
 use git2::{
@@ -10,13 +8,11 @@ use git2::{
 
 use super::path::{open_repo_at, safe_rel_path};
 use super::types::{
-    GitBranchInfo, GitDiffResult, GitFileDocument, GitFileEntry, GitFileSource, GitStashInfo,
-    GitStatusSnapshot, GitWorktree,
+    GitBranchInfo, GitDiffResult, GitFileEntry, GitStashInfo, GitStatusSnapshot, GitWorktree,
 };
 use super::worktrees::{branch_of, is_taken, root_of, worktrees};
 use crate::AppError;
 
-const MAX_SOURCE_FILE_BYTES: u64 = 2 * 1024 * 1024;
 /// The newest stash. The older ones are only in its log.
 const STASH: &str = "refs/stash";
 
@@ -266,68 +262,6 @@ pub fn diff_file(
         staged,
         patch,
     })
-}
-
-fn decode_source(
-    path: &str,
-    bytes: Vec<u8>,
-    source: GitFileSource,
-) -> Result<GitFileDocument, AppError> {
-    if bytes.len() as u64 > MAX_SOURCE_FILE_BYTES {
-        return Err(AppError::git_op_failed(format!(
-            "source file exceeds the 2 MiB preview limit: {path}"
-        )));
-    }
-    if bytes.contains(&0) {
-        return Err(AppError::git_op_failed(format!(
-            "source preview requires a UTF-8 text file: {path}"
-        )));
-    }
-    let byte_size = bytes.len();
-    let content = String::from_utf8(bytes).map_err(|_| {
-        AppError::git_op_failed(format!("source preview requires a UTF-8 text file: {path}"))
-    })?;
-    Ok(GitFileDocument {
-        path: path.to_string(),
-        content,
-        byte_size,
-        source,
-    })
-}
-
-pub fn read_file(project_root: &Path, pathspec: &str) -> Result<GitFileDocument, AppError> {
-    open_repo_at(project_root)?;
-    let rel = safe_rel_path(project_root, pathspec)?;
-    let rel_str = rel.to_string_lossy().replace('\\', "/");
-    let absolute = project_root.join(&rel);
-
-    match fs::metadata(&absolute) {
-        Ok(metadata) => {
-            if !metadata.is_file() {
-                return Err(AppError::git_op_failed(format!(
-                    "source path is not a file: {rel_str}"
-                )));
-            }
-            if metadata.len() > MAX_SOURCE_FILE_BYTES {
-                return Err(AppError::git_op_failed(format!(
-                    "source file exceeds the 2 MiB preview limit: {rel_str}"
-                )));
-            }
-            let bytes = fs::read(&absolute).map_err(|error| {
-                AppError::git_op_failed(format!("read source file {rel_str}: {error}"))
-            })?;
-            return decode_source(&rel_str, bytes, GitFileSource::Worktree);
-        }
-        Err(error) if error.kind() == ErrorKind::NotFound => {}
-        Err(error) => {
-            return Err(AppError::git_op_failed(format!(
-                "inspect source file {rel_str}: {error}"
-            )));
-        }
-    }
-
-    let bytes = read_head(project_root, &rel)?;
-    decode_source(&rel_str, bytes, GitFileSource::Head)
 }
 
 /// A file as it is in the last commit. The caller has checked the path, which is
@@ -992,41 +926,5 @@ mod tests {
         assert!(diff.patch.contains("bracket file"));
         assert!(!diff.patch.contains("plain file"));
         assert!(!diff.patch.contains("foo1.txt"));
-    }
-
-    #[test]
-    fn source_file_reads_the_worktree_version() {
-        let (_dir, path) = init_repo();
-        fs::write(path.join("README.md"), "working copy\n").expect("write");
-
-        let source = read_file(&path, "README.md").expect("read source");
-
-        assert_eq!(source.path, "README.md");
-        assert_eq!(source.content, "working copy\n");
-        assert_eq!(source.source, GitFileSource::Worktree);
-        assert_eq!(source.byte_size, 13);
-    }
-
-    #[test]
-    fn source_file_falls_back_to_head_for_a_deleted_worktree_file() {
-        let (_dir, path) = init_repo();
-        fs::remove_file(path.join("README.md")).expect("delete");
-
-        let source = read_file(&path, "README.md").expect("read from head");
-
-        assert_eq!(source.content, "hello\n");
-        assert_eq!(source.source, GitFileSource::Head);
-    }
-
-    #[test]
-    fn source_file_rejects_binary_content_and_path_escape() {
-        let (_dir, path) = init_repo();
-        fs::write(path.join("binary.dat"), [0, 159, 146, 150]).expect("write binary");
-
-        let binary = read_file(&path, "binary.dat").expect_err("binary rejected");
-        assert!(binary.to_string().contains("UTF-8"));
-
-        let escaped = read_file(&path, "../secret.txt").expect_err("escape rejected");
-        assert!(matches!(escaped, AppError::GitPathDenied(_)));
     }
 }

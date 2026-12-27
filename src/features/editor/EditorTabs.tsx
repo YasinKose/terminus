@@ -1,0 +1,134 @@
+import { useEffect, type KeyboardEvent } from "react";
+import { useTranslation } from "react-i18next";
+import { CircleIcon, XIcon } from "@/components/icons";
+import { cn } from "@/lib/utils/cn";
+import {
+  fileName,
+  hasUnsavedText,
+  requestCloseTab,
+  useEditorStore,
+  type EditorTab,
+} from "./editorStore";
+import { focusCode } from "./focusCode";
+
+/** The tab that the panel below it is named after. */
+export const tabElementId = (id: string) => `${id}-tab`;
+
+const focusTab = (id: string) =>
+  document.getElementById(tabElementId(id))?.focus();
+
+type EditorTabsProps = {
+  tabs: EditorTab[];
+  selectedId: string | null;
+  /** Element with what the chosen tab shows. */
+  panelId: string;
+};
+
+export function EditorTabs({ tabs, selectedId, panelId }: EditorTabsProps) {
+  const { t } = useTranslation();
+  const selectTab = useEditorStore((s) => s.selectTab);
+
+  useEffect(() => {
+    if (!selectedId) return;
+    document
+      .getElementById(tabElementId(selectedId))
+      ?.parentElement?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [selectedId]);
+
+  const onKeyDown = (event: KeyboardEvent, tab: EditorTab) => {
+    const index = tabs.indexOf(tab);
+    if (event.key === "Delete") {
+      event.preventDefault();
+      requestCloseTab(tab.id);
+      const next = useEditorStore.getState().selected[tab.projectId];
+      if (next) focusTab(next);
+      return;
+    }
+    const next = {
+      ArrowLeft: tabs.at(index - 1),
+      ArrowRight: tabs[(index + 1) % tabs.length],
+      Home: tabs[0],
+      End: tabs.at(-1),
+    }[event.key];
+    if (!next) return;
+    event.preventDefault();
+    selectTab(next.id);
+    focusTab(next.id);
+  };
+
+  return (
+    <div
+      role="tablist"
+      aria-label={t("editor.tabs")}
+      className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto overscroll-contain [scrollbar-width:none]"
+    >
+      {tabs.map((tab) => {
+        const name = fileName(tab.path);
+        const isSelected = tab.id === selectedId;
+        const isUnsaved = hasUnsavedText(tab);
+        return (
+          <div
+            key={tab.id}
+            role="presentation"
+            className={cn(
+              "group/tab flex h-7 shrink-0 items-center rounded-md pr-1 text-xs transition-colors duration-150",
+              isSelected
+                ? "bg-accent text-foreground"
+                : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+            )}
+          >
+            <button
+              type="button"
+              role="tab"
+              id={tabElementId(tab.id)}
+              aria-selected={isSelected}
+              aria-controls={isSelected ? panelId : undefined}
+              tabIndex={isSelected ? 0 : -1}
+              title={tab.path}
+              className="h-full max-w-48 truncate rounded-md pr-1 pl-2.5 outline-none focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-inset"
+              onClick={() => {
+                selectTab(tab.id);
+                focusCode();
+              }}
+              onKeyDown={(event) => onKeyDown(event, tab)}
+            >
+              <span translate="no">{name}</span>
+              {isUnsaved ? (
+                <span className="sr-only">, {t("editor.unsaved")}</span>
+              ) : null}
+            </button>
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-label={t("editor.closeTab", { name })}
+              className={cn(
+                "group/close grid size-5 shrink-0 place-items-center rounded text-muted-foreground transition-[opacity,background-color,color] duration-150 hover:bg-background/60 hover:text-foreground",
+                !isSelected &&
+                  !isUnsaved &&
+                  "opacity-0 group-focus-within/tab:opacity-100 group-hover/tab:opacity-100",
+              )}
+              // The code keeps the keyboard.
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => requestCloseTab(tab.id)}
+            >
+              {isUnsaved ? (
+                <CircleIcon
+                  weight="fill"
+                  className="size-2 text-foreground group-hover/close:hidden"
+                  aria-hidden
+                />
+              ) : null}
+              <XIcon
+                className={cn(
+                  "size-3",
+                  isUnsaved && "hidden group-hover/close:block",
+                )}
+                aria-hidden
+              />
+            </button>
+          </div>
+        );
+      })}
+    </div>
+  );
+}

@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { GitApi, GitWorktree } from "@/lib/tauri/git";
+import { useUiStore } from "@/features/ui/uiStore";
 import { GitPanel } from "./GitPanel";
 import { useGitStore } from "./gitStore";
 
@@ -108,6 +109,25 @@ describe("GitPanel with worktrees", () => {
     expect(await picker("fix")).toBeVisible();
     expect(screen.getByTitle("fix.ts")).toBeVisible();
     expect(screen.queryByTitle("shop.ts")).not.toBeInTheDocument();
+  });
+
+  it("says while a branch is being named, not for a commit message", async () => {
+    const holdsWork = () => useUiStore.getState().panelHoldsWork;
+    const user = userEvent.setup();
+    const { unmount } = render(panel("main"));
+    await picker("shop");
+    // Kept for the next time that the panel is opened.
+    await user.type(screen.getByLabelText("Commit message"), "fix: total");
+    expect(holdsWork()).toBe(false);
+    await user.click(screen.getByRole("button", { name: "Create branch" }));
+    const name = screen.getByLabelText("New branch name");
+    await user.type(name, "f");
+    expect(holdsWork()).toBe(true);
+    await user.clear(name);
+    expect(holdsWork()).toBe(false);
+    await user.type(name, "f");
+    unmount();
+    expect(holdsWork()).toBe(false);
   });
 
   it("can be told to stay at one worktree and to follow again", async () => {

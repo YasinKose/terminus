@@ -3,9 +3,9 @@ import { useTranslation } from "react-i18next";
 import { useOverlays } from "@/components/ui/overlay-mark";
 import { reportError } from "@/lib/errors";
 import { openItsQuestion } from "@/features/agents/openQuestions";
+import { useEditorStore } from "@/features/editor/editorStore";
 import { noteUse } from "@/features/navigation/recentTerminals";
 import { useSettingsStore } from "@/features/settings/settingsStore";
-import { useSourcePreviewStore } from "@/features/source-preview/sourcePreviewStore";
 import { useUiStore } from "@/features/ui/uiStore";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import {
@@ -22,7 +22,7 @@ export function NotificationHost() {
   const { t } = useTranslation();
   // These are what getWatchedPane depends on.
   useSettingsStore((s) => s.settingsOpen);
-  useSourcePreviewStore((s) => s.active);
+  useEditorStore((s) => s.isOpen && s.covers);
   useOverlays((s) => s.open);
   useOverlays((s) => s.isNavigating);
   useWorkspaceStore((s) => s.activeWorkspaceId);

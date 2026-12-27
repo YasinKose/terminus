@@ -22,8 +22,11 @@ import {
   setClaudeApi,
 } from "@/features/claude/resume";
 import { createTerminalLeaf } from "@/features/panes/model";
+import {
+  resetEditorForTests,
+  useEditorStore,
+} from "@/features/editor/editorStore";
 import { useTerminalStore } from "@/features/terminal/terminalStore";
-import { useSourcePreviewStore } from "@/features/source-preview/sourcePreviewStore";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import type { ClaudeApi } from "@/lib/tauri/claude";
 import type { DialogApi } from "@/lib/tauri/dialog";
@@ -38,19 +41,14 @@ import {
   DEFAULT_SHORTCUTS,
 } from "@/features/settings/shortcutModel";
 import type { RecoveryApi } from "@/lib/tauri/recovery";
+import type { EditorApi } from "@/lib/tauri/editor";
 import type { GitApi } from "@/lib/tauri/git";
-import type { SourceFileApi } from "@/lib/tauri/sourceFiles";
+import { tauriSettingsApi } from "@/lib/tauri/settings";
+import { stubWorkspaceWidth } from "@/test/workspaceWidth";
 
 vi.mock("@/features/terminal/TerminalPane", () => ({
   TerminalPane: ({ sessionId }: { sessionId: string }) => (
     <div data-testid={`terminal-${sessionId}`}>terminal:{sessionId}</div>
-  ),
-}));
-
-vi.mock("@/features/source-preview/SourceCodeView", () => ({
-  sourceLanguageName: () => "TypeScript",
-  SourceCodeView: ({ value }: { value: string }) => (
-    <pre data-testid="source-code-view">{value}</pre>
   ),
 }));
 
@@ -201,16 +199,10 @@ function resetStores(api: WorkspaceApi) {
     sidebarCollapsed: false,
     sidePanel: null,
     gitPanelOpen: false,
+    panelHoldsWork: false,
+    previewed: null,
   });
-  useSourcePreviewStore.setState({
-    projectId: null,
-    path: null,
-    status: null,
-    document: null,
-    loading: false,
-    error: null,
-    active: false,
-  });
+  resetEditorForTests();
   useSettingsStore.setState({
     shortcuts: { ...DEFAULT_SHORTCUTS },
     shortcutRecording: false,
@@ -476,126 +468,276 @@ describe("App shell", () => {
     });
   });
 
-  it("opens a Git file in the source workspace and returns to the terminal workspace", async () => {
-    const p1 = project("p1", "/a", "w1");
-    const w1 = workspace("w1", "p1", "Main", 0);
-    const api = createMockApi({ projects: [p1], workspaces: [w1] });
-    resetStores(api);
-    await useProjectStore.getState().bootstrap();
-    await useProjectStore.getState().selectProject("p1");
+  describe("with a file open", () => {
+    const read = vi.fn<EditorApi["read"]>();
+    let resizeTo: (width: number) => void;
 
-    const gitApi: GitApi = {
-      locate: vi.fn(async () => ({
-        root: "/a",
-        worktrees: [{ root: "/a", name: "a", branch: "main", isMain: true }],
-        work: null,
-        isOfProject: false,
-      })),
-      status: vi.fn(async () => ({
-        isRepo: true,
-        commitKey: "",
-        branch: "main",
-        detachedAt: null,
-        upstream: null,
-        ahead: 0,
-        behind: 0,
-        files: [
-          {
-            path: "src/app.ts",
-            status: "modified",
-            staged: false,
-            unstaged: true,
-            untracked: false,
-          },
-        ],
-        hasConflicts: false,
-      })),
-      diffFile: vi.fn(),
-      stage: vi.fn(async () => {}),
-      unstage: vi.fn(async () => {}),
-      commit: vi.fn(async () => "commit"),
-      branches: vi.fn(async () => []),
-      checkout: vi.fn(async () => {}),
-      createBranch: vi.fn(async () => {}),
-      stashList: vi.fn(async () => []),
-      stashPush: vi.fn(async () => {}),
-      stashPop: vi.fn(async () => {}),
-    };
-    const sourceApi: SourceFileApi = {
-      read: vi.fn(async () => ({
+    beforeEach(() => {
+      vi.spyOn(tauriSettingsApi, "saveSetting").mockResolvedValue(undefined);
+      read.mockReset().mockImplementation(async (_, path) => ({
+        path,
+        text: `text of ${path}\n`,
+        version: "v1",
+        stamp: "s1",
+        lineEnding: "lf",
+        hasBom: false,
+        byteSize: 10,
+        readOnly: null,
+      }));
+      const file = {
         path: "src/app.ts",
-        content: "export const app = true;\n",
-        byteSize: 25,
-        source: "worktree" as const,
-      })),
-    };
-    useGitStore.getState().setApi(gitApi);
-    useSourcePreviewStore.getState().setApi(sourceApi);
-    useUiStore.setState({ sidePanel: "git", gitPanelOpen: true });
-
-    const user = userEvent.setup();
-    render(
-      <AppShell
-        dialogApi={{ openDirectory: async () => null }}
-        workspaceApi={api}
-      />,
-    );
-
-    await user.click(await screen.findByTitle("src/app.ts"));
-
-    expect(
-      await screen.findByRole("region", { name: "Source preview" }),
-    ).toBeVisible();
-    expect(sourceApi.read).toHaveBeenCalledWith("/a", "src/app.ts");
-    const view = screen.getByTestId("source-code-view");
-    expect(view).toHaveTextContent("export const app = true;");
-
-    // A look at a terminal leaves it where the user reads.
-    useWorkspaceStore.setState(({ workspaces }) => ({
-      workspaces: workspaces.map((ws) => ({
-        ...ws,
-        rootJson: JSON.stringify(createTerminalLeaf("beside")),
-      })),
-    }));
-    act(() => useUiStore.setState({ previewed: "beside" }));
-    expect(view.closest("[inert]")).not.toBeNull();
-    act(() => useUiStore.setState({ previewed: null }));
-    expect(view.closest("[inert]")).toBeNull();
-    expect(screen.getByTestId("source-code-view")).toBe(view);
-
-    await user.click(screen.getByRole("button", { name: /^Main/ }));
-
-    await waitFor(() =>
-      expect(
-        screen.queryByRole("region", { name: "Source preview" }),
-      ).not.toBeInTheDocument(),
-    );
-    expect(useSourcePreviewStore.getState().active).toBe(false);
-  });
-
-  it("shows the terminals of another workspace instead of an open file", async () => {
-    const api = createMockApi({
-      projects: [project("p1", "/a", "w1")],
-      workspaces: [
-        workspace("w1", "p1", "One", 0),
-        workspace("w2", "p1", "Two", 1),
-      ],
+        status: "modified",
+        staged: false,
+        unstaged: true,
+        untracked: false,
+      };
+      useGitStore.setState(useGitStore.getInitialState(), true);
+      useGitStore.getState().setApi({
+        locate: async (input) => {
+          const root = input.projectId === "p1" ? "/a" : "/b";
+          return {
+            root,
+            worktrees: [{ root, name: "a", branch: "main", isMain: true }],
+            work: null,
+            isOfProject: false,
+          };
+        },
+        status: async () => ({
+          isRepo: true,
+          commitKey: "",
+          branch: "main",
+          detachedAt: null,
+          upstream: null,
+          ahead: 0,
+          behind: 0,
+          files: [file],
+          hasConflicts: false,
+        }),
+        branches: async () => [],
+        stashList: async () => [],
+      } as Partial<GitApi> as GitApi);
     });
-    resetStores(api);
-    await useProjectStore.getState().bootstrap();
-    await useProjectStore.getState().selectProject("p1");
-    render(
-      <AppShell
-        dialogApi={{ openDirectory: async () => null }}
-        workspaceApi={api}
-      />,
-    );
-    expect(useWorkspaceStore.getState().activeWorkspaceId).toBe("w1");
-    act(() =>
-      useSourcePreviewStore.setState({ active: true, projectId: "p1" }),
-    );
-    await act(() => useProjectStore.getState().selectWorkspace("p1", "w2"));
-    expect(useSourcePreviewStore.getState().active).toBe(false);
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    });
+
+    /** Two projects, the first one with two workspaces, and the Git panel. */
+    async function showShell(width: number) {
+      resizeTo = stubWorkspaceWidth(width);
+      const withTerminal = (ws: WorkspaceRecord, id: string) => ({
+        ...ws,
+        rootJson: JSON.stringify(createTerminalLeaf(id)),
+        activePaneId: id,
+      });
+      const api = createMockApi({
+        projects: [project("p1", "/a", "w1"), project("p2", "/b", "w3")],
+        workspaces: [
+          withTerminal(workspace("w1", "p1", "One", 0), "t1"),
+          withTerminal(workspace("w2", "p1", "Two", 1), "t2"),
+          withTerminal(workspace("w3", "p2", "Three", 0), "t3"),
+        ],
+      });
+      resetStores(api);
+      useEditorStore
+        .getState()
+        .setApi({ read } as Partial<EditorApi> as EditorApi);
+      await useProjectStore.getState().bootstrap();
+      await useProjectStore.getState().selectProject("p1");
+      useUiStore.getState().setSidePanel("git");
+      render(
+        <AppShell
+          dialogApi={{ openDirectory: async () => null }}
+          workspaceApi={api}
+        />,
+      );
+      await screen.findByTitle("src/app.ts");
+    }
+
+    /** From the Git panel. */
+    async function openFile() {
+      await userEvent.click(await screen.findByTitle("src/app.ts"));
+      await waitFor(() => expect(code()).not.toBeNull());
+    }
+
+    const code = () => document.querySelector(".cm-content");
+    const editor = () => screen.queryByRole("region", { name: "Editor" });
+    const gitPanel = () =>
+      screen.queryByRole("complementary", { name: "Source control" });
+    const terminals = () => screen.getByTestId("terminal-t1");
+    /** The root of `WorkspaceArea`. */
+    const workspaceArea = () =>
+      terminals().closest("[data-workspace-id]")!.parentElement!;
+    const tabs = () =>
+      screen.queryAllByRole("tab").map((tab) => tab.textContent);
+
+    it("opens a Git file beside the terminals", async () => {
+      await showShell(1400);
+      const area = workspaceArea();
+      const terminal = terminals();
+      const isUntouched = () => {
+        expect(workspaceArea()).toBe(area);
+        expect(terminals()).toBe(terminal);
+        expect(area.closest("[inert]")).toBeNull();
+        expect(area.closest("[aria-hidden=true]")).toBeNull();
+        expect(area.closest(".invisible")).toBeNull();
+      };
+
+      await openFile();
+      expect(read).toHaveBeenCalledExactlyOnceWith(
+        { projectId: "p1", root: "/a" },
+        "src/app.ts",
+      );
+      expect(editor()).toBeVisible();
+      expect(editor()).toHaveStyle({ width: "524px" });
+      expect(gitPanel()).toBeVisible();
+      expect(code()).toHaveTextContent("text of src/app.ts");
+      expect(code()).toHaveFocus();
+      isUntouched();
+
+      const divider = screen.getByRole("separator", {
+        name: "Resize the editor",
+      });
+      const pointer = { pointerId: 1, button: 0 };
+      fireEvent.pointerDown(divider, { ...pointer, clientX: 600 });
+      fireEvent.pointerMove(divider, { ...pointer, clientX: 500 });
+      fireEvent.pointerUp(divider, pointer);
+      expect(editor()).toHaveStyle({ width: "624px" });
+      isUntouched();
+
+      // Over the terminals, and back again.
+      resizeTo(464);
+      expect(workspaceArea()).toBe(area);
+      resizeTo(1400);
+      isUntouched();
+
+      await userEvent.click(
+        screen.getByRole("button", { name: "Close the editor" }),
+      );
+      expect(editor()).toBeNull();
+      isUntouched();
+    });
+
+    it("covers the terminals only without room", async () => {
+      await showShell(464);
+      await openFile();
+      expect(gitPanel()).toBeNull();
+      expect(terminals().closest("[inert]")).not.toBeNull();
+      expect(editor()!.closest("[inert]")).toBeNull();
+      const shown = code()!;
+
+      // A look at a terminal leaves the file where the user reads.
+      act(() => useUiStore.setState({ previewed: "t2" }));
+      expect(shown.closest("[inert]")).not.toBeNull();
+      expect(document.querySelector("#workspace-main [data-workspace-id]")!
+        .closest("[inert]")).toBeNull();
+      act(() => useUiStore.setState({ previewed: null }));
+      expect(shown.closest("[inert]")).toBeNull();
+      expect(code()).toBe(shown);
+
+      await userEvent.click(screen.getByRole("button", { name: /^One/ }));
+      await waitFor(() => expect(editor()).toBeNull());
+      expect(terminals().closest("[inert]")).toBeNull();
+      expect(useEditorStore.getState().tabs).toHaveLength(1);
+    });
+
+    it("stays beside a terminal that is only looked at", async () => {
+      await showShell(1400);
+      await openFile();
+      act(() => useUiStore.setState({ previewed: "t2" }));
+      expect(editor()!.closest("[inert]")).toBeNull();
+      expect(editor()).toBeVisible();
+    });
+
+    it("gives way to the terminals of another workspace, wherever it is chosen", async () => {
+      await showShell(464);
+      await openFile();
+      await act(() => useProjectStore.getState().selectWorkspace("p1", "w2"));
+      expect(editor()).toBeNull();
+      expect(useEditorStore.getState().tabs).toHaveLength(1);
+    });
+
+    it("another workspace keeps the tabs, another project has its own", async () => {
+      await showShell(1400);
+      await openFile();
+      expect(tabs()).toEqual(["app.ts"]);
+
+      await userEvent.click(screen.getByRole("button", { name: /^Two/ }));
+      await waitFor(() =>
+        expect(useWorkspaceStore.getState().activeWorkspaceId).toBe("w2"),
+      );
+      expect(tabs()).toEqual(["app.ts"]);
+      expect(editor()).toBeVisible();
+
+      await userEvent.click(screen.getByTestId("project-row-p2"));
+      await waitFor(() => expect(tabs()).toEqual([]));
+      expect(editor()).toBeVisible();
+      await waitFor(() => expect(useGitStore.getState().root).toBe("/b"));
+      await openFile();
+      expect(read).toHaveBeenLastCalledWith(
+        { projectId: "p2", root: "/b" },
+        "src/app.ts",
+      );
+
+      await act(() => useProjectStore.getState().selectProject("p1"));
+      expect(tabs()).toEqual(["app.ts"]);
+      expect(useEditorStore.getState().tabs).toHaveLength(2);
+    });
+
+    it("the Git panel gives way at 944 px, and pressing its button hides the editor instead of flickering", async () => {
+      await showShell(944);
+      const changes: string[] = [];
+      const stops = [
+        useUiStore.subscribe((now, before) => {
+          if (now.sidePanel !== before.sidePanel) {
+            changes.push(`panel ${now.sidePanel}`);
+          }
+        }),
+        useEditorStore.subscribe((now, before) => {
+          if (now.isOpen !== before.isOpen) changes.push(`open ${now.isOpen}`);
+          if (now.covers !== before.covers) {
+            changes.push(`covers ${now.covers}`);
+          }
+        }),
+      ];
+
+      await openFile();
+      expect(changes).toEqual(["open true", "panel null"]);
+      expect(gitPanel()).toBeNull();
+      expect(editor()).toHaveStyle({ width: "472px" });
+      expect(code()).toHaveFocus();
+
+      changes.length = 0;
+      await userEvent.click(
+        screen.getByRole("button", { name: "Show git panel" }),
+      );
+      expect(await screen.findByTitle("src/app.ts")).toBeVisible();
+      expect(changes).toEqual(["panel git", "open false"]);
+      expect(editor()).toBeNull();
+
+      changes.length = 0;
+      await openFile();
+      expect(changes).toEqual(["open true", "panel null"]);
+      for (const stop of stops) stop();
+    });
+
+    it("keeps a panel in which something was begun, and covers the terminals", async () => {
+      await showShell(944);
+      await userEvent.click(
+        screen.getByRole("button", { name: "Create branch" }),
+      );
+      await userEvent.type(
+        screen.getByRole("textbox", { name: "New branch name" }),
+        "fix",
+      );
+      await openFile();
+      expect(gitPanel()).toBeVisible();
+      expect(gitPanel()!.closest("[inert]")).toBeNull();
+      expect(terminals().closest("[inert]")).not.toBeNull();
+      // Over the terminals only, not over the panel beside them.
+      expect(editor()!.parentElement).not.toContainElement(gitPanel());
+    });
   });
 
   it("persists workspace selection from the chrome create button", async () => {

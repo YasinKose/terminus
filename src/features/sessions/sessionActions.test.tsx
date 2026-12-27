@@ -12,6 +12,10 @@ import {
   type PaneNode,
   type SplitContainer,
 } from "@/features/panes/model";
+import {
+  resetEditorForTests,
+  useEditorStore,
+} from "@/features/editor/editorStore";
 import { previousTerminal } from "@/features/notifications/openTerminal";
 import { parseRoot } from "@/features/panes/parseRoot";
 import { collectTerminalIds, collectVisibleIds } from "@/features/panes/tree";
@@ -28,6 +32,7 @@ import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import type { WorkspaceRecord } from "@/lib/tauri/contracts";
 import type { WorkspaceApi } from "@/lib/tauri/workspaces";
 import {
+  addTerminal,
   dropSession,
   goBack,
   hideSession,
@@ -86,6 +91,7 @@ beforeEach(() => {
   saveWorkspace.mockClear();
   resetTerminalStoreForTests();
   resetAttentionForTests();
+  resetEditorForTests();
   useSettingsStore.setState({ settingsOpen: false });
   useUiStore.setState({ focusedPanes: {}, keptEmpty: {} });
   const project = { color: "#fff", createdAt: 0, updatedAt: 0 };
@@ -173,6 +179,16 @@ describe("hiding and showing", () => {
     expect(workspace("w1").activePaneId).toBe("b");
     expect(useUiStore.getState().focusedPanes.w1).toBeNull();
   });
+});
+
+it.each([
+  ["hides an editor over the terminals", { covers: true, isOpen: false }],
+  ["leaves an editor beside the terminals", { covers: false, isOpen: true }],
+])("a new terminal %s", async (_, { covers, isOpen }) => {
+  useEditorStore.setState({ isOpen: true, covers });
+  const id = await addTerminal("w1");
+  expect(collectTerminalIds(root("w1"))).toContain(id);
+  expect(useEditorStore.getState().isOpen).toBe(isOpen);
 });
 
 describe("moving", () => {

@@ -584,7 +584,6 @@
       "byWord": "Whole word",
       "replace": "Replace",
       "replaceAll": "Replace all",
-      "close": "Close the search",
       "currentMatch": "Current match",
       "onLine": "on line",
       "replacedOnLine": "replaced match on line $",

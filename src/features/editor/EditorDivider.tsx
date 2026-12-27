@@ -7,6 +7,9 @@ type EditorDividerProps = {
   width: number;
   minWidth: number;
   maxWidth: number;
+  /** The one of now. `width` is what was drawn last. */
+  currentWidth: () => number;
+  /** Too much or too little is allowed: the editor keeps within its limits. */
   onResize: (width: number) => void;
   /** The user has let go of it. */
   onDone: () => void;
@@ -17,6 +20,7 @@ export function EditorDivider({
   width,
   minWidth,
   maxWidth,
+  currentWidth,
   onResize,
   onDone,
 }: EditorDividerProps) {
@@ -31,7 +35,7 @@ export function EditorDivider({
     if (typeof event.currentTarget.setPointerCapture === "function") {
       event.currentTarget.setPointerCapture(event.pointerId);
     }
-    startRef.current = { x: event.clientX, width };
+    startRef.current = { x: event.clientX, width: currentWidth() };
     setIsDragging(true);
   };
   const stop = () => {
@@ -60,8 +64,8 @@ export function EditorDivider({
       onPointerCancel={stop}
       onKeyDown={(event) => {
         const next = {
-          ArrowLeft: Math.min(maxWidth, width + KEY_STEP),
-          ArrowRight: Math.max(minWidth, width - KEY_STEP),
+          ArrowLeft: currentWidth() + KEY_STEP,
+          ArrowRight: currentWidth() - KEY_STEP,
           Home: minWidth,
           End: maxWidth,
         }[event.key];

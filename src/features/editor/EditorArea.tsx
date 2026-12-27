@@ -27,7 +27,8 @@ export function EditorArea({ projectId }: { projectId: string }) {
   const selectedId = useEditorStore((s) => s.selected[projectId] ?? null);
   const selected = tabs.find((tab) => tab.id === selectedId) ?? null;
   const setOpen = useEditorStore((s) => s.setOpen);
-  const { covers, width, minWidth, maxWidth, setWidth, keepWidth } = useRoom();
+  const { covers, width, minWidth, maxWidth, currentWidth, setWidth, keepWidth } =
+    useRoom();
   // The terminal that the user looks at is behind it.
   const isHidden = useUiStore((s) => s.previewed !== null) && covers;
 
@@ -51,6 +52,7 @@ export function EditorArea({ projectId }: { projectId: string }) {
           width={width}
           minWidth={minWidth}
           maxWidth={maxWidth}
+          currentWidth={currentWidth}
           onResize={setWidth}
           onDone={keepWidth}
         />

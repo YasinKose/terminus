@@ -60,7 +60,8 @@ const phrases = (t: TFunction) => ({
   "by word": t("editor.search.byWord"),
   replace: t("editor.search.replace"),
   "replace all": t("editor.search.replaceAll"),
-  close: t("editor.search.close"),
+  // Of the search, and of the dialog that goes to a line.
+  close: t("common.actions.close"),
   "current match": t("editor.search.currentMatch"),
   "on line": t("editor.search.onLine"),
   "replaced match on line $": t("editor.search.replacedOnLine"),
@@ -80,7 +81,7 @@ const phrases = (t: TFunction) => ({
 
 /** A makefile with spaces does not work. */
 function indentOf(state: EditorState): string {
-  const first = /^(\t| {2,})\S/m.exec(state.sliceDoc(0, 20_000));
+  const first = /^(\t| {2,})[ \t]*\S/m.exec(state.sliceDoc(0, 20_000));
   return first?.[1] === "\t" ? "\t" : "  ";
 }
 

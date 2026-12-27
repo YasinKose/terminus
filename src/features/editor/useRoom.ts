@@ -1,6 +1,11 @@
-import { useLayoutEffect, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useUiStore } from "@/features/ui/uiStore";
-import { arrange, MIN_CODE, MIN_TERMINALS } from "./arrange";
+import {
+  arrange,
+  MIN_CODE,
+  MIN_TERMINALS,
+  type Arrangement,
+} from "./arrange";
 import { useEditorStore } from "./editorStore";
 
 /** The 22rem of `WorkbenchPanel`. */
@@ -12,6 +17,8 @@ type Room = {
   width: number;
   minWidth: number;
   maxWidth: number;
+  /** The one of now, also when it was not drawn yet. */
+  currentWidth: () => number;
   /** For now. `keepWidth` saves it. */
   setWidth: (width: number) => void;
   keepWidth: () => void;
@@ -25,6 +32,13 @@ export function useRoom(): Room {
   /** 0 until it is known. */
   const [space, setSpace] = useState(0);
   const [chosen, setChosen] = useState<number | null>(null);
+  // Several events can come before the next drawing, and each of them needs
+  // what the one before it chose.
+  const chosenRef = useRef<number | null>(null);
+  const choose = (next: number | null) => {
+    chosenRef.current = next;
+    setChosen(next);
+  };
   const share = useEditorStore((s) => s.share);
   const openedLast = useEditorStore((s) => s.openedLast);
   const hasPanel = useUiStore((s) => s.sidePanel !== null);
@@ -46,11 +60,11 @@ export function useRoom(): Room {
 
   const panel = hasPanel ? Math.min(PANEL_WIDTH, space) : 0;
   const room = space - panel;
-  const { gives, tree, covers, width } =
+  const arrangeWith = (wanted: number | null): Arrangement =>
     space > 0
       ? arrange({
           space,
-          share: chosen ?? share,
+          share: wanted,
           // Until there is a tree. What the user wants stays noted.
           wantsTree: false,
           panel,
@@ -58,6 +72,11 @@ export function useRoom(): Room {
           openedLast,
         })
       : { gives: null, tree: false, covers: false, width: MIN_CODE };
+  const { gives, tree, covers, width } = arrangeWith(chosen ?? share);
+  const currentWidth = () => {
+    const newest = chosenRef.current ?? useEditorStore.getState().share;
+    return Math.round(arrangeWith(newest).width);
+  };
 
   // Before anything is drawn, so that nobody sees both.
   useLayoutEffect(() => {
@@ -71,26 +90,26 @@ export function useRoom(): Room {
       useEditorStore.setState({ covers, showsTree: tree });
     }
     // The divider is gone, and with it the end of the dragging.
-    if (covers) setChosen(null);
+    if (covers) choose(null);
   }, [covers, tree]);
   useLayoutEffect(
     () => () => useEditorStore.setState({ covers: false, showsTree: false }),
     [],
   );
 
-  const shown = Math.round(width);
   return {
     covers,
-    width: shown,
+    width: Math.round(width),
     minWidth: MIN_CODE,
     maxWidth: Math.max(MIN_CODE, room - MIN_TERMINALS),
+    currentWidth,
     setWidth: (next) => {
-      if (room > 0) setChosen(Math.max(0, next) / room);
+      if (room > 0) choose(Math.max(0, next) / room);
     },
     keepWidth: () => {
-      if (chosen === null) return;
-      useEditorStore.getState().setShare(shown / room);
-      setChosen(null);
+      if (chosenRef.current === null) return;
+      useEditorStore.getState().setShare(currentWidth() / room);
+      choose(null);
     },
   };
 }

@@ -5,7 +5,7 @@ import {
   type LanguageSupport,
 } from "@codemirror/language";
 import { languages } from "@codemirror/language-data";
-import { openSearchPanel } from "@codemirror/search";
+import { gotoLine, openSearchPanel } from "@codemirror/search";
 import { EditorView } from "@codemirror/view";
 import {
   act,
@@ -374,6 +374,29 @@ describe("the code", () => {
     expect(view().state.tabSize).toBe(2);
   });
 
+  it.each([
+    ["two tabs", "<body>\n\t\t<div>\n", "\t"],
+    ["a tab and spaces", "a:\n\t  b\n", "\t"],
+    ["four spaces", "a:\n    b\n", "  "],
+    ["spaces and a tab", "a:\n  \tb\n", "  "],
+    ["empty lines with tabs", "a:\n\t\t\n  b\n", "  "],
+  ])("takes %s at the first indented line for what it is", async (_, text, unit) => {
+    api.read.mockResolvedValue(fileOf("a.txt", { text }));
+    await show("a.txt");
+    expect(view().state.facet(indentUnit)).toBe(unit);
+  });
+
+  it.each([
+    ["the search", openSearchPanel],
+    ["going to a line", gotoLine],
+  ])("has a button that closes %s", async (_, openPanel) => {
+    await show("a.ts");
+    act(() => void openPanel(view()));
+    const panel = document.querySelector<HTMLElement>(".cm-panel")!;
+    await userEvent.click(within(panel).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(document.querySelector(".cm-panel")).toBeNull());
+  });
+
   it("names path, language, and place in the footer", async () => {
     await show("src/a.ts");
     expect(footer()).toHaveTextContent("src/a.ts");
@@ -692,6 +715,72 @@ describe("the width", () => {
     fireEvent.keyDown(divider(), { key: "ArrowRight" });
     fireEvent.keyUp(divider(), { key: "ArrowRight" });
     expect(region()).toHaveStyle({ width: "508px" });
+  });
+
+  // Events can come faster than React draws. Inside one `act` it draws nothing.
+  describe("between two drawings", () => {
+    const pointer = { pointerId: 1, button: 0 };
+    const press = (clientX: number) =>
+      fireEvent.pointerDown(divider(), { ...pointer, clientX });
+    const move = (clientX: number) =>
+      fireEvent.pointerMove(divider(), { ...pointer, clientX });
+    const release = () => fireEvent.pointerUp(divider(), pointer);
+
+    it.each([
+      ["the first step", []],
+      ["the last of several steps", [480, 450]],
+    ])("keeps %s before the pointer is released", async (_, before) => {
+      await show("a.ts");
+      press(500);
+      before.forEach(move);
+      act(() => {
+        move(400);
+        release();
+      });
+      expect(region()).toHaveStyle({ width: "600px" });
+      expect(saveSetting).toHaveBeenCalledExactlyOnceWith("editor.share", 0.6);
+    });
+
+    it("saves no more than there is room for", async () => {
+      await show("a.ts");
+      press(500);
+      act(() => {
+        move(10);
+        release();
+      });
+      expect(region()).toHaveStyle({ width: "680px" });
+      expect(saveSetting).toHaveBeenCalledExactlyOnceWith("editor.share", 0.68);
+    });
+
+    it("begins the next dragging where the last one ended", async () => {
+      await show("a.ts");
+      act(() => {
+        press(500);
+        move(400);
+        release();
+        press(400);
+        move(390);
+        release();
+      });
+      expect(region()).toHaveStyle({ width: "610px" });
+      expect(saveSetting).toHaveBeenLastCalledWith("editor.share", 0.61);
+    });
+
+    it.each([
+      ["held down", false],
+      ["pressed again and again", true],
+    ])("counts every step of an arrow key that is %s", async (_, letsGo) => {
+      await show("a.ts");
+      act(() => {
+        for (let step = 0; step < 3; step += 1) {
+          fireEvent.keyDown(divider(), { key: "ArrowLeft" });
+          if (letsGo) fireEvent.keyUp(divider(), { key: "ArrowLeft" });
+        }
+      });
+      expect(region()).toHaveStyle({ width: "524px" });
+      fireEvent.keyUp(divider(), { key: "ArrowLeft" });
+      expect(saveSetting).toHaveBeenLastCalledWith("editor.share", 0.524);
+    });
   });
 
   it("has no divider while it covers the terminals", async () => {

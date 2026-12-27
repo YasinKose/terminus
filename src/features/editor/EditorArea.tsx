@@ -17,6 +17,7 @@ import { EditorTabs } from "./EditorTabs";
 import {
   focusArea,
   focusEditor,
+  noteShownArea,
   noteShownFile,
   tabElementId,
 } from "./focusCode";
@@ -37,6 +38,7 @@ export function EditorArea({ projectId }: { projectId: string }) {
     useRoom();
   // The terminal that the user looks at is behind it.
   const isHidden = useUiStore((s) => s.previewed !== null) && covers;
+  useLayoutEffect(noteShownArea, []);
 
   return (
     <section

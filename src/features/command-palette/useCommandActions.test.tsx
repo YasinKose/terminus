@@ -6,7 +6,11 @@ import {
   resetEditorForTests,
   useEditorStore,
 } from "@/features/editor/editorStore";
-import { hadKeyboard, tabElementId } from "@/features/editor/focusCode";
+import {
+  focusEditor,
+  hadKeyboard,
+  tabElementId,
+} from "@/features/editor/focusCode";
 import { useAttentionStore } from "@/features/notifications/attention";
 import { createTerminalLeaf, type TerminalLeaf } from "@/features/panes/model";
 import { useProjectStore } from "@/features/projects/projectStore";
@@ -258,6 +262,63 @@ describe("with the editor", () => {
     expect(request()).toMatchObject({ kind: "terminal", sessionId: "t1" });
   });
 
+  describe("that is not drawn yet, while its first file is read", () => {
+    const terminal = () => screen.getByRole("button", { name: "terminal" });
+
+    beforeEach(() => {
+      store().setApi({
+        read: () => new Promise(() => {}),
+      } as Partial<EditorApi> as EditorApi);
+      render(<button type="button">terminal</button>);
+      terminal().focus();
+    });
+
+    /** As from the Git panel. */
+    const openFile = () => {
+      void store().openFile({ projectId: "p1", root: "/p1" }, "a.ts");
+      focusEditor();
+    };
+
+    it.each([
+      ["where it was", () => undefined],
+      ["at nobody", loseKeyboard],
+    ])(
+      "closes the file, the area, then the terminal, with the keyboard %s",
+      (_, click) => {
+        const { closePane } = commands();
+        click();
+        openFile();
+        closePane();
+        expect(paths()).toEqual([]);
+        expect(store().isOpen).toBe(true);
+        closePane();
+        expect(store().isOpen).toBe(false);
+        expect(focus).toHaveBeenCalledOnce();
+        expect(request()).toBeNull();
+        closePane();
+        expect(request()).toMatchObject({ kind: "terminal", sessionId: "t1" });
+      },
+    );
+
+    it("means the terminal that got the keyboard meanwhile", async () => {
+      const { closePane, focusNeighborPane } = commands();
+      loseKeyboard();
+      openFile();
+      terminal().focus();
+      closePane();
+      expect(request()).toMatchObject({ kind: "terminal", sessionId: "t1" });
+      expect(paths()).toEqual(["a.ts"]);
+
+      // With the key that goes there, from where it was before.
+      useCloseRequestStore.getState().clear();
+      focusEditor();
+      await focusNeighborPane("left");
+      expect(focus).toHaveBeenCalledOnce();
+      closePane();
+      expect(request()).toMatchObject({ kind: "terminal", sessionId: "t1" });
+    });
+  });
+
   it("means the terminal while one is looked at", async () => {
     await open("a.ts");
     useUiStore.setState({ previewed: "t1" });
@@ -320,9 +381,8 @@ describe("with the editor", () => {
       expect(focus).not.toHaveBeenCalled();
     });
 
-    it("goes to the next terminal first", async () => {
-      await open("a.ts");
-      const { focusNeighborPane } = commands();
+    /** With a second terminal on the right. Gives what saves a choice. */
+    function splitTerminal() {
       useWorkspaceStore.setState(({ workspaces }) => ({
         workspaces: workspaces.map((workspace) => ({
           ...workspace,
@@ -335,19 +395,41 @@ describe("with the editor", () => {
           }),
         })),
       }));
-      const saveWorkspace = vi
+      return vi
         .spyOn(useWorkspaceStore.getState(), "saveWorkspace")
         .mockImplementation(async (record) => {
           const saved = { ...record, initialized: true };
           useWorkspaceStore.setState({ workspaces: [saved] });
           return saved;
         });
+    }
+
+    it("goes to the next terminal first", async () => {
+      await open("a.ts");
+      const { focusNeighborPane } = commands();
+      const saveWorkspace = splitTerminal();
       terminal().focus();
       await focusNeighborPane("right");
       expect(saveWorkspace).toHaveBeenCalledOnce();
       expect(terminal()).toHaveFocus();
       await focusNeighborPane("right");
       expect(region()).toHaveFocus();
+      expect(saveWorkspace).toHaveBeenCalledOnce();
+      saveWorkspace.mockRestore();
+    });
+
+    it("chooses no terminal behind the area that covers them", async () => {
+      await open("a.ts");
+      act(() => useEditorStore.setState({ covers: true }));
+      const { focusNeighborPane } = commands();
+      const saveWorkspace = splitTerminal();
+      terminal().focus();
+      for (const side of sides) await focusNeighborPane(side);
+      expect(saveWorkspace).not.toHaveBeenCalled();
+      expect(focus).not.toHaveBeenCalled();
+      // One that is looked at is in front of it.
+      useUiStore.setState({ previewed: "t1" });
+      await focusNeighborPane("right");
       expect(saveWorkspace).toHaveBeenCalledOnce();
       saveWorkspace.mockRestore();
     });

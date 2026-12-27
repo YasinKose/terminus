@@ -4,11 +4,17 @@ import { shownTerminal } from "@/features/notifications/goToTerminal";
 import { focusTerminal } from "@/features/terminal/focusTerminal";
 import { whoHasKeyboard } from "@/lib/utils/keyboardPlace";
 import { requestCloseTab, useEditorStore } from "./editorStore";
-import { chosenTab, focusCode, focusEditor } from "./focusCode";
+import {
+  chosenTab,
+  focusCode,
+  focusEditor,
+  forgetFocus,
+} from "./focusCode";
 import { isInEditor } from "./keys";
 
 /** What the user types is for their terminal again. */
 export function leaveEditor(): void {
+  forgetFocus();
   passKeyboardTo(null);
   const paneId = shownTerminal();
   if (paneId) focusTerminal(paneId);

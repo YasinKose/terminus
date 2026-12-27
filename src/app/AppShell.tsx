@@ -14,7 +14,7 @@ import { ProjectSidebar } from "@/features/projects/ProjectSidebar";
 import { TerminalSwitcher } from "@/features/navigation/TerminalSwitcher";
 import { findTerminal } from "@/features/notifications/findTerminal";
 import { revealTerminals, useEditorStore } from "@/features/editor/editorStore";
-import { focusCode } from "@/features/editor/focusCode";
+import { focusEditor } from "@/features/editor/focusCode";
 import { openProjectFolder } from "@/features/projects/openProjectFolder";
 import { useProjectStore } from "@/features/projects/projectStore";
 import { AgentQuestions } from "@/features/agents/AgentQuestions";
@@ -347,7 +347,7 @@ export function AppShell({
                               file.path,
                               file.status,
                             );
-                            focusCode();
+                            focusEditor();
                           }}
                         />
                       ) : null}

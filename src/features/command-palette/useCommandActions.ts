@@ -190,9 +190,10 @@ export function useCommandActions(options: {
   const focusNeighborPane = useCallback(
     async (side: Edge) => {
       const isPreview = useUiStore.getState().previewed !== null;
-      const { isOpen, covers } = useEditorStore.getState();
+      const { isOpen } = useEditorStore.getState();
+      const covers = hidesTerminals();
       // The editor is on the right of all terminals, or over them.
-      if (!isPreview && isEditorMeant()) {
+      if (!isPreview && (covers || isEditorMeant())) {
         if (side === "left" && !covers) leaveEditor();
         return;
       }
@@ -202,7 +203,7 @@ export function useCommandActions(options: {
       const root = parseRoot(ws?.rootJson);
       const target = root ? findNeighborPane(root, current, side) : null;
       if (!target) {
-        if (side === "right" && isOpen && !covers && !isPreview) focusEditor();
+        if (side === "right" && isOpen && !isPreview) focusEditor();
         return;
       }
       const ui = useUiStore.getState();

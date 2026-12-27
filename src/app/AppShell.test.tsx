@@ -858,6 +858,37 @@ describe("App shell", () => {
         expect(closing()).toMatchObject({ kind: "terminal", sessionId: "t1" });
       });
 
+      it.each([
+        ["the first file", false],
+        ["another file", true],
+      ])("close %s while it is still read, never a terminal", async (_, hasOne) => {
+        await showShell(1400);
+        if (hasOne) {
+          await act(() =>
+            useEditorStore
+              .getState()
+              .openFile({ projectId: "p1", root: "/a" }, "b.ts"),
+          );
+        }
+        act(() => {
+          terminals().tabIndex = -1;
+          terminals().focus();
+        });
+        read.mockReturnValue(new Promise(() => {}));
+        // As WebKit does it: the row does not get the keyboard.
+        act(() => terminals().blur());
+        fireEvent.click(screen.getByTitle("src/app.ts"));
+        expect(tabs()).toContain("app.ts");
+        // Nothing that is typed until then goes to the row, or to nobody.
+        if (hasOne) expect(editor()).toHaveFocus();
+        await keys("{Meta>}w{/Meta}");
+        expect(tabs()).toEqual(hasOne ? ["b.ts"] : []);
+        await waitFor(() =>
+          expect(hasOne ? code() : editor()).toHaveFocus(),
+        );
+        expect(closing()).toBeNull();
+      });
+
       /** The file of the Git panel is a picture, or cannot be read. */
       const withoutCode = {
         "is a picture": () =>

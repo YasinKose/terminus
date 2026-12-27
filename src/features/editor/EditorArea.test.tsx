@@ -16,7 +16,7 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { StrictMode } from "react";
+import { StrictMode, type ReactNode } from "react";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -38,7 +38,7 @@ import { indentIn } from "./CodeEditor";
 import { stateOf } from "./documents";
 import { EditorArea } from "./EditorArea";
 import { resetEditorForTests, useEditorStore } from "./editorStore";
-import { focusCode } from "./focusCode";
+import { focusCode, focusEditor } from "./focusCode";
 
 const shop: EditorPlace = { projectId: "shop", root: "/shop" };
 
@@ -643,6 +643,23 @@ describe("the keyboard", () => {
     expect(shownText()).toBe("text of b.ts\n");
     expect(view().contentDOM).toHaveFocus();
   });
+
+  it.each([
+    ["once", (shown: ReactNode) => shown],
+    ["twice", (shown: ReactNode) => <StrictMode>{shown}</StrictMode>],
+  ])(
+    "waits in the area, as soon as that is drawn %s, until there is code",
+    async (_, wrap) => {
+      const reading = deferred<TextFile>();
+      api.read.mockReturnValueOnce(reading.promise);
+      void store().openFile(shop, "a.ts");
+      focusEditor();
+      await act(async () => void render(wrap(area())));
+      expect(screen.getByRole("region", { name: "Editor" })).toHaveFocus();
+      await act(async () => reading.resolve(fileOf("a.ts")));
+      expect(view().contentDOM).toHaveFocus();
+    },
+  );
 
   it("goes there too when React runs every effect twice", async () => {
     await open("a.ts");

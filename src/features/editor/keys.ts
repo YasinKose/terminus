@@ -16,7 +16,8 @@ export const isInEditor = (element: Element | null): boolean =>
 
 /**
  * What writing in the code needs. While it has the keyboard, no shortcut of
- * Terminus takes these keys, not even one that the user has chosen.
+ * Terminus takes these keys, not even one that the user has chosen. Whoever
+ * listens for shortcuts has to ask: `ShortcutHost` and `useTerminalSwitcher`.
  */
 export function ownsChord(
   { key, meta, ctrl, alt, shift }: ShortcutChord,

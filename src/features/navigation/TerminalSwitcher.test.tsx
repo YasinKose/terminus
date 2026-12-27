@@ -8,6 +8,7 @@ import { DEFAULT_SHORTCUTS } from "@/features/settings/shortcutModel";
 import { useTerminalStore } from "@/features/terminal/terminalStore";
 import { useUiStore } from "@/features/ui/uiStore";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
+import * as detection from "@/platform/detection";
 import {
   noteUse,
   recentTerminals,
@@ -131,6 +132,56 @@ it("does not start a terminal with a short press", () => {
   tab();
   letGo();
   expect(openTerminal).toHaveBeenCalledExactlyOnceWith("a");
+});
+
+it("leaves the keys that the code owns to it, whatever they were changed to", () => {
+  vi.spyOn(detection, "detectDesktopPlatform").mockReturnValue("macos");
+  const goBy = (key: string) => {
+    const chord = { key, meta: true, ctrl: false, alt: false, shift: false };
+    act(() =>
+      useSettingsStore.setState({
+        shortcuts: { ...DEFAULT_SHORTCUTS, switchTerminal: chord },
+      }),
+    );
+  };
+  render(
+    <>
+      <div data-editor-code>
+        <textarea aria-label="code" />
+      </div>
+      <textarea aria-label="terminal" />
+      <TerminalSwitcher />
+    </>,
+  );
+  const code = screen.getByLabelText("code");
+  const terminal = screen.getByLabelText("terminal");
+  /** Gives whether the key was left alone. */
+  const down = (target: Element, key: string, shiftKey = false) =>
+    fireEvent.keyDown(target, { key, metaKey: true, shiftKey });
+  const isGoing = () => useOverlays.getState().isNavigating;
+  const end = () => fireEvent.keyUp(window, { key: "Meta" });
+
+  goBy("g");
+  // The next match, and the one before.
+  for (const isBack of [false, true]) {
+    expect(down(code, "g", isBack)).toBe(true);
+    expect(isGoing()).toBe(false);
+  }
+  expect(down(terminal, "g")).toBe(false);
+  expect(isGoing()).toBe(true);
+  // It has begun: the code gets nothing of it.
+  expect(down(code, "g")).toBe(false);
+  end();
+  act(() => ui().setPreviewed(null));
+
+  // The code has D, but not with Shift.
+  goBy("d");
+  expect(down(code, "d")).toBe(true);
+  expect(isGoing()).toBe(false);
+  expect(down(code, "D", true)).toBe(false);
+  expect(isGoing()).toBe(true);
+  end();
+  vi.restoreAllMocks();
 });
 
 it("takes Escape for a no, and gives the keyboard back", () => {

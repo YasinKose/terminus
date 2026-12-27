@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useOverlays } from "@/components/ui/overlay-mark";
+import { isInCode, ownsChord } from "@/features/editor/keys";
 import {
   goToTerminal,
   shownTerminal,
@@ -16,6 +17,7 @@ import {
 import { useTerminalStore } from "@/features/terminal/terminalStore";
 import { useUiStore } from "@/features/ui/uiStore";
 import { dropHeldKey } from "@/lib/utils/dropHeldKey";
+import { detectDesktopPlatform } from "@/platform/detection";
 import { noteUse, recentTerminals } from "./recentTerminals";
 import {
   firstStop,
@@ -140,9 +142,14 @@ export function useTerminalSwitcher() {
     const onKeyDown = (event: KeyboardEvent) => {
       const direction = event.shiftKey ? -1 : 1;
       if (!now.current) {
-        const pressed = { ...chordFromKeyboardEvent(event), shift: false };
-        if (!chordsEqual(pressed, chord)) return;
+        const pressed = chordFromKeyboardEvent(event);
+        if (!chordsEqual({ ...pressed, shift: false }, chord)) return;
         if (useSettingsStore.getState().shortcutRecording) return;
+        const isOfCode =
+          event.target instanceof Element &&
+          isInCode(event.target) &&
+          ownsChord(pressed, detectDesktopPlatform());
+        if (isOfCode) return;
         swallow(event);
         if (event.repeat || useOverlays.getState().open > 0) return;
         const next = begin(direction, event.code);

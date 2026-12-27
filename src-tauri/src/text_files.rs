@@ -2,16 +2,13 @@
 //! from the page and the content from the disk; both are untrusted. Nothing
 //! outside of the root is touched, and nothing in a `.git` below it.
 
-// Until the commands of the editor use it.
-#![allow(dead_code)]
-
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::fs::{self, File, Metadata};
 use std::io::{self, ErrorKind, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use git2::{ObjectType, Oid};
+use git2::{ObjectType, Oid, Repository};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -19,6 +16,8 @@ use uuid::Uuid;
 use crate::{git, AppError};
 
 pub const MAX_TEXT_BYTES: u64 = 2 * 1024 * 1024;
+/// More of one folder are not shown.
+pub const MAX_ENTRIES: usize = 2_000;
 const BYTE_ORDER_MARK: &[u8] = b"\xEF\xBB\xBF";
 /// For a file that is written to again whenever it was compared.
 const MAX_COMPARISONS: usize = 5;
@@ -97,6 +96,27 @@ pub enum Written {
     },
     /// Nothing was written: the file that the user has seen is gone.
     Deleted,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderEntry {
+    pub name: String,
+    /// Also a link to a folder.
+    pub is_folder: bool,
+    pub is_ignored: bool,
+    /// False for a link that leads nowhere it may, and for a name that the page
+    /// cannot say.
+    pub opens: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderListing {
+    /// Folders first, then by name.
+    pub entries: Vec<FolderEntry>,
+    /// There are more than these.
+    pub is_cut: bool,
 }
 
 impl TextFile {
@@ -196,6 +216,87 @@ fn with_plain_breaks(text: &str) -> String {
 
 fn open_to_write(file: &Path) -> io::Result<File> {
     File::options().write(true).open(file)
+}
+
+/// One entry before it is known whether it is shown.
+struct Found {
+    name: OsString,
+    is_folder: bool,
+    is_link: bool,
+}
+
+/// What is in a folder of the project; "" is the root. Nothing named `.git`.
+pub fn list_folder(root: &Path, path: &str) -> Result<FolderListing, AppError> {
+    let what = if path.is_empty() { "the root" } else { path };
+    let failed = |error| AppError::file_op_failed(format!("list {what}: {error}"));
+    let root_now = root.canonicalize().map_err(failed)?;
+    let folder = if path.is_empty() {
+        root_now.clone()
+    } else {
+        resolve(root, path)?
+    };
+    let mut found = Vec::new();
+    for entry in fs::read_dir(&folder).map_err(failed)? {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(error) if is_gone(&error) => continue,
+            Err(error) => return Err(failed(error)),
+        };
+        let name = entry.file_name();
+        if !is_allowed(&name) {
+            continue;
+        }
+        let kind = match entry.file_type() {
+            Ok(kind) => kind,
+            Err(error) if is_gone(&error) => continue,
+            Err(error) => return Err(failed(error)),
+        };
+        let is_folder = if kind.is_symlink() {
+            fs::metadata(entry.path()).is_ok_and(|target| target.is_dir())
+        } else {
+            kind.is_dir()
+        };
+        found.push(Found {
+            name,
+            is_folder,
+            is_link: kind.is_symlink(),
+        });
+    }
+    found.sort_by_cached_key(|found| {
+        let name = found.name.to_string_lossy();
+        (!found.is_folder, name.to_lowercase(), name.into_owned())
+    });
+    let is_cut = found.len() > MAX_ENTRIES;
+    found.truncate(MAX_ENTRIES);
+
+    // Git knows the folder by its own path, not by one through a link.
+    let repo = Repository::open(&root_now).ok();
+    let below = folder.strip_prefix(&root_now).ok();
+    let is_ignored = |name: &OsStr| {
+        let Some((repo, below)) = repo.as_ref().zip(below) else {
+            return false;
+        };
+        repo.is_path_ignored(below.join(name)).unwrap_or(false)
+    };
+    // Only a link can lead elsewhere.
+    let link_opens = |name: &str| {
+        let name = Path::new(path).join(name);
+        let target = name.to_str().and_then(|name| resolve(root, name).ok());
+        target.is_some_and(|target| fs::metadata(target).is_ok())
+    };
+    let entries = found
+        .into_iter()
+        .map(|found| FolderEntry {
+            is_ignored: is_ignored(&found.name),
+            opens: found
+                .name
+                .to_str()
+                .is_some_and(|name| !found.is_link || link_opens(name)),
+            name: found.name.to_string_lossy().into_owned(),
+            is_folder: found.is_folder,
+        })
+        .collect();
+    Ok(FolderListing { entries, is_cut })
 }
 
 pub fn read_text(root: &Path, path: &str) -> Result<TextFile, AppError> {
@@ -1566,5 +1667,151 @@ mod tests {
         );
         let json = serde_json::to_value(Written::Deleted).unwrap();
         assert_eq!(json, serde_json::json!({ "kind": "deleted" }));
+    }
+
+    fn names(listing: &FolderListing) -> Vec<&str> {
+        listing.entries.iter().map(|entry| &*entry.name).collect()
+    }
+
+    fn entry<'a>(listing: &'a FolderListing, name: &str) -> &'a FolderEntry {
+        let found = listing.entries.iter().find(|entry| entry.name == name);
+        found.unwrap_or_else(|| panic!("{name} in {:?}", names(listing)))
+    }
+
+    #[test]
+    fn folders_come_first_then_names() {
+        let dir = folder_with("z.ts", b"");
+        fs::create_dir(dir.path().join("b")).unwrap();
+        fs::create_dir(dir.path().join("a")).unwrap();
+        fs::write(dir.path().join("A.ts"), b"").unwrap();
+        fs::write(dir.path().join("a").join("inner"), b"").unwrap();
+
+        let listing = list_folder(dir.path(), "").unwrap();
+        assert_eq!(names(&listing), ["a", "b", "A.ts", "z.ts"]);
+        assert!(!listing.is_cut);
+        assert!(entry(&listing, "a").is_folder && !entry(&listing, "z.ts").is_folder);
+        assert!(listing.entries.iter().all(|entry| entry.opens));
+        assert_eq!(names(&list_folder(dir.path(), "a").unwrap()), ["inner"]);
+    }
+
+    #[test]
+    fn a_folder_that_is_not_there_cannot_be_listed() {
+        let dir = folder_with("a.txt", b"");
+        for path in ["a.txt", "gone", "a.txt/below"] {
+            let error = list_folder(dir.path(), path).expect_err(path);
+            assert!(
+                matches!(&error, AppError::FileOpFailed(message) if message.contains(path)),
+                "{path}: {error}"
+            );
+        }
+        for path in [".", "..", ".git", "/tmp"] {
+            let error = list_folder(dir.path(), path).expect_err(path);
+            assert!(matches!(error, AppError::FileDenied(_)), "{path}: {error}");
+        }
+    }
+
+    #[test]
+    fn git_is_left_out_and_dotfiles_are_shown() {
+        let dir = folder_with(".env", b"");
+        git2::Repository::init(dir.path()).unwrap();
+        fs::create_dir(dir.path().join(".github")).unwrap();
+        fs::create_dir(dir.path().join(".github").join(".GIT")).unwrap();
+
+        let listing = list_folder(dir.path(), "").unwrap();
+        assert_eq!(names(&listing), [".github", ".env"]);
+        assert!(names(&list_folder(dir.path(), ".github").unwrap()).is_empty());
+    }
+
+    #[test]
+    fn ignored_entries_are_marked() {
+        let dir = folder_with(".gitignore", b"dist\nbuild/\n*.log\n");
+        for folder in ["dist", "build", "src"] {
+            fs::create_dir(dir.path().join(folder)).unwrap();
+        }
+        fs::create_dir(dir.path().join("build").join("deep")).unwrap();
+        for file in ["build/deep/a.js", "src/a.log", "src/a.js"] {
+            fs::write(dir.path().join(file), b"").unwrap();
+        }
+        let ignored = |path: &str| -> Vec<String> {
+            let entries = list_folder(dir.path(), path).unwrap().entries;
+            let entries = entries.into_iter().filter(|entry| entry.is_ignored);
+            entries.map(|entry| entry.name).collect()
+        };
+        // There is no repository yet.
+        assert!(ignored("").is_empty());
+
+        git2::Repository::init(dir.path()).unwrap();
+        assert_eq!(ignored(""), ["build", "dist"]);
+        assert_eq!(ignored("src"), ["a.log"]);
+        // Inside of an ignored folder.
+        assert_eq!(ignored("build"), ["deep"]);
+        assert_eq!(ignored("build/deep"), ["a.js"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_that_leaves_the_root_does_not_open() {
+        use std::os::unix::fs::symlink;
+
+        let outside = folder_with("secret", b"");
+        let dir = folder_with("a.txt", b"");
+        let root = dir.path();
+        fs::create_dir(root.join("src")).unwrap();
+        fs::create_dir(root.join(".git")).unwrap();
+        symlink("a.txt", root.join("inside")).unwrap();
+        symlink("src", root.join("folder")).unwrap();
+        symlink(outside.path(), root.join("away")).unwrap();
+        symlink(outside.path().join("secret"), root.join("secret")).unwrap();
+        symlink(".git", root.join("config")).unwrap();
+        symlink("nowhere", root.join("broken")).unwrap();
+        symlink("loop", root.join("loop")).unwrap();
+
+        let listing = list_folder(root, "").unwrap();
+        for (name, is_folder, opens) in [
+            ("inside", false, true),
+            ("folder", true, true),
+            ("away", true, false),
+            ("secret", false, false),
+            ("config", true, false),
+            ("broken", false, false),
+            ("loop", false, false),
+        ] {
+            let found = entry(&listing, name);
+            assert_eq!((found.is_folder, found.opens), (is_folder, opens), "{name}");
+        }
+        // A link counts as a folder, also for the order.
+        assert_eq!(names(&listing)[..4], ["away", "config", "folder", "src"]);
+    }
+
+    // macOS takes no such name.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_name_that_is_not_unicode_does_not_open() {
+        use std::os::unix::ffi::OsStrExt;
+
+        let dir = tempdir().unwrap();
+        fs::write(dir.path().join(OsStr::from_bytes(b"a\xFF")), b"").unwrap();
+        let listing = list_folder(dir.path(), "").unwrap();
+        assert_eq!(names(&listing), ["a\u{FFFD}"]);
+        assert!(!listing.entries[0].opens);
+    }
+
+    #[test]
+    fn a_large_folder_is_cut() {
+        let dir = tempdir().unwrap();
+        for number in 0..MAX_ENTRIES {
+            fs::write(dir.path().join(format!("f{number:04}")), b"").unwrap();
+        }
+        let listing = list_folder(dir.path(), "").unwrap();
+        assert_eq!(listing.entries.len(), MAX_ENTRIES);
+        assert!(!listing.is_cut);
+
+        // A folder that sorts before them all pushes the last file out.
+        fs::create_dir(dir.path().join("z")).unwrap();
+        let listing = list_folder(dir.path(), "").unwrap();
+        assert_eq!(listing.entries.len(), MAX_ENTRIES);
+        assert!(listing.is_cut);
+        assert_eq!(names(&listing)[0], "z");
+        assert_eq!(names(&listing)[MAX_ENTRIES - 1], "f1998");
     }
 }

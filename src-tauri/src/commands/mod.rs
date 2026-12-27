@@ -1,6 +1,7 @@
 pub mod agents;
 pub mod claude;
 pub mod clipboard;
+pub mod editor;
 pub mod files;
 pub mod fonts;
 pub mod git;
@@ -18,6 +19,7 @@ pub mod workspaces;
 pub use agents::*;
 pub use claude::*;
 pub use clipboard::*;
+pub use editor::*;
 pub use files::*;
 pub use fonts::*;
 pub use git::*;

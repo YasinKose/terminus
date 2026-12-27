@@ -106,7 +106,7 @@ pub struct GitLocateInput {
 pub struct GitRoots(Mutex<HashMap<PathBuf, PathBuf>>);
 
 impl GitRoots {
-    fn learn(&self, trees: &[GitWorktree]) {
+    pub(super) fn learn(&self, trees: &[GitWorktree]) {
         let Some(family) = trees
             .first()
             .and_then(|tree| family_at(Path::new(&tree.root)))
@@ -120,7 +120,7 @@ impl GitRoots {
     }
 
     /// Not when another repository has come to its place.
-    fn known(&self, root: &str) -> Result<PathBuf, AppError> {
+    pub(super) fn known(&self, root: &str) -> Result<PathBuf, AppError> {
         let root = PathBuf::from(root);
         let family = self.0.lock().get(&root).cloned();
         if family.is_some() && family_at(&root) == family {

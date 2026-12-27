@@ -10,10 +10,8 @@ import { createTerminalLeaf } from "@/features/panes/model";
 import { useProjectStore } from "@/features/projects/projectStore";
 import { useUiStore } from "@/features/ui/uiStore";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
-import {
-  getDefaultTerminalRuntimeRegistry,
-  resetDefaultTerminalRuntimeRegistryForTests,
-} from "./runtime";
+import { stubTerminal } from "@/test/terminalRuntime";
+import { resetDefaultTerminalRuntimeRegistryForTests } from "./runtime";
 import { useKeyboardHome } from "./useKeyboardHome";
 
 const focus = vi.fn();
@@ -49,13 +47,7 @@ beforeEach(() => {
       },
     ],
   });
-  getDefaultTerminalRuntimeRegistry(() => ({
-    open: vi.fn(),
-    write: vi.fn(),
-    focus,
-    fit: vi.fn(),
-    dispose: vi.fn(),
-  })).acquire("t").attach(document.createElement("div"));
+  stubTerminal("t", focus);
 });
 afterEach(() => {
   cleanup();

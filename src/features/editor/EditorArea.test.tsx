@@ -21,10 +21,7 @@ import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useProjectStore } from "@/features/projects/projectStore";
-import {
-  getDefaultTerminalRuntimeRegistry,
-  resetDefaultTerminalRuntimeRegistryForTests,
-} from "@/features/terminal/runtime";
+import { resetDefaultTerminalRuntimeRegistryForTests } from "@/features/terminal/runtime";
 import { useUiStore } from "@/features/ui/uiStore";
 import type {
   EditorApi,
@@ -35,6 +32,7 @@ import type {
 } from "@/lib/tauri/editor";
 import * as files from "@/lib/tauri/files";
 import { tauriSettingsApi } from "@/lib/tauri/settings";
+import { stubTerminal } from "@/test/terminalRuntime";
 import { stubWorkspaceWidth } from "@/test/workspaceWidth";
 import { indentIn } from "./CodeEditor";
 import { stateOf } from "./documents";
@@ -820,15 +818,7 @@ describe("closing with a key", () => {
 
   beforeEach(() => {
     useUiStore.setState({ previewed: "t" });
-    getDefaultTerminalRuntimeRegistry(() => ({
-      open: vi.fn(),
-      write: vi.fn(),
-      focus,
-      fit: vi.fn(),
-      dispose: vi.fn(),
-    }))
-      .acquire("t")
-      .attach(document.createElement("div"));
+    stubTerminal("t", focus);
     focus.mockClear();
   });
   afterEach(() => {

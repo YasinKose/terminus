@@ -17,10 +17,7 @@ import {
 } from "@/features/projects/projectStore";
 import { useUiStore } from "@/features/ui/uiStore";
 import { useGitStore } from "@/features/git/gitStore";
-import {
-  getDefaultTerminalRuntimeRegistry,
-  resetDefaultTerminalRuntimeRegistryForTests,
-} from "@/features/terminal/runtime";
+import { resetDefaultTerminalRuntimeRegistryForTests } from "@/features/terminal/runtime";
 import {
   resetClaudeResumeForTests,
   setClaudeApi,
@@ -54,6 +51,7 @@ import {
   resetCloseRequestStoreForTests,
   useCloseRequestStore,
 } from "@/stores/closeRequestStore";
+import { stubTerminal } from "@/test/terminalRuntime";
 import { stubWorkspaceWidth } from "@/test/workspaceWidth";
 
 vi.mock("@/features/terminal/TerminalPane", () => ({
@@ -758,15 +756,7 @@ describe("App shell", () => {
           terminals().tabIndex = -1;
           terminals().focus();
         };
-        getDefaultTerminalRuntimeRegistry(() => ({
-          open: vi.fn(),
-          write: vi.fn(),
-          focus,
-          fit: vi.fn(),
-          dispose: vi.fn(),
-        }))
-          .acquire("t1")
-          .attach(document.createElement("div"));
+        stubTerminal("t1", focus);
         resetCloseRequestStoreForTests();
       });
       afterEach(() => resetDefaultTerminalRuntimeRegistryForTests());

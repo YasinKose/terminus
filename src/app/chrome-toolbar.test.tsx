@@ -24,10 +24,7 @@ import {
 import { useProfileStore } from "@/features/profiles/profileStore";
 import { useSessionMemory } from "@/features/sessions/sessionMemory";
 import { useSettingsStore } from "@/features/settings/settingsStore";
-import {
-  getDefaultTerminalRuntimeRegistry,
-  resetDefaultTerminalRuntimeRegistryForTests,
-} from "@/features/terminal/runtime";
+import { resetDefaultTerminalRuntimeRegistryForTests } from "@/features/terminal/runtime";
 import { useUiStore } from "@/features/ui/uiStore";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import type {
@@ -38,6 +35,7 @@ import type { WorkspaceApi } from "@/lib/tauri/workspaces";
 import { useRecoveryStore } from "@/features/settings/recoveryStore";
 import type { EditorApi } from "@/lib/tauri/editor";
 import type { RecoveryApi } from "@/lib/tauri/recovery";
+import { stubTerminal } from "@/test/terminalRuntime";
 import { stubWorkspaceWidth } from "@/test/workspaceWidth";
 
 vi.mock("@/features/terminal/TerminalPane", () => ({
@@ -517,15 +515,7 @@ describe("chrome toolbar discoverability", () => {
       await useProjectStore.getState().selectProject("p1");
       await store().openFile({ projectId: "p1", root: "/a" }, "a.ts");
       store().setOpen(false);
-      getDefaultTerminalRuntimeRegistry(() => ({
-        open: vi.fn(),
-        write: vi.fn(),
-        focus,
-        fit: vi.fn(),
-        dispose: vi.fn(),
-      }))
-        .acquire("t1")
-        .attach(document.createElement("div"));
+      stubTerminal("t1", focus);
       return within(renderShell(api).container);
     }
 

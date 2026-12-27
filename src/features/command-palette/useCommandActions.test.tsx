@@ -13,10 +13,7 @@ import {
   resetSessionMemoryForTests,
   useSessionMemory,
 } from "@/features/sessions/sessionMemory";
-import {
-  getDefaultTerminalRuntimeRegistry,
-  resetDefaultTerminalRuntimeRegistryForTests,
-} from "@/features/terminal/runtime";
+import { resetDefaultTerminalRuntimeRegistryForTests } from "@/features/terminal/runtime";
 import { resetTerminalStoreForTests } from "@/features/terminal/terminalStore";
 import { useUiStore } from "@/features/ui/uiStore";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
@@ -25,6 +22,7 @@ import {
   resetCloseRequestStoreForTests,
   useCloseRequestStore,
 } from "@/stores/closeRequestStore";
+import { stubTerminal } from "@/test/terminalRuntime";
 import { useCommandActions } from "./useCommandActions";
 
 const info = vi.spyOn(toast, "info");
@@ -168,15 +166,7 @@ describe("with the editor", () => {
 
   beforeEach(() => {
     useProjectStore.setState({ activeProjectId: "p1" });
-    getDefaultTerminalRuntimeRegistry(() => ({
-      open: vi.fn(),
-      write: vi.fn(),
-      focus,
-      fit: vi.fn(),
-      dispose: vi.fn(),
-    }))
-      .acquire("t1")
-      .attach(document.createElement("div"));
+    stubTerminal("t1", focus);
     focus.mockClear();
   });
   afterEach(() => {

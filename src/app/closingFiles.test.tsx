@@ -13,6 +13,7 @@ import {
 import { isEditorMeant } from "@/features/editor/focusCode";
 import { saveTab } from "@/features/editor/saveTab";
 import { createTerminalLeaf } from "@/features/panes/model";
+import { useGitStore } from "@/features/git/gitStore";
 import { useProjectStore } from "@/features/projects/projectStore";
 import {
   resetTerminalStoreForTests,
@@ -21,19 +22,22 @@ import {
 import { useKeyboardHome } from "@/features/terminal/useKeyboardHome";
 import { useUiStore } from "@/features/ui/uiStore";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
-import type { WorkspaceView } from "@/lib/tauri/contracts";
+import type { ProjectRecord, WorkspaceView } from "@/lib/tauri/contracts";
 import type { EditorApi } from "@/lib/tauri/editor";
+import type { GitApi } from "@/lib/tauri/git";
 import {
   resetCloseRequestStoreForTests,
   useCloseRequestStore,
   type CloseRequest,
 } from "@/stores/closeRequestStore";
+import { fakeDisk } from "@/test/fakeDisk";
 import {
   openUnsaved,
   stubEditorApi,
   textOf,
   writeMine,
 } from "@/test/unsavedFiles";
+import { stubWorkspaceWidth } from "@/test/workspaceWidth";
 import { CloseHost } from "./CloseHost";
 
 const pty = vi.hoisted(() => ({ closePty: vi.fn() }));
@@ -111,7 +115,9 @@ function Shell() {
   return (
     <TooltipProvider>
       <button type="button">elsewhere</button>
-      <EditorArea projectId="p1" />
+      <main id="workspace-main">
+        <EditorArea projectId="p1" sessionId={null} />
+      </main>
       <CloseHost destroyWindow={destroyWindow} />
     </TooltipProvider>
   );
@@ -248,6 +254,40 @@ describe.each(both)("files while a $kind closes", (next) => {
     expect(question()).toBeVisible();
     await press("Discard");
     expect(editor().tabs).toEqual([]);
+  });
+
+  it("leave the tree alone, and give it the keyboard again", async () => {
+    const { list, status } = fakeDisk({ "/p1": ["a.ts", "b.ts"] });
+    const locate = vi.fn<GitApi["locate"]>(async () => ({
+      root: "/p1",
+      worktrees: [],
+      work: null,
+      isOfProject: true,
+    }));
+    const git = { status, locate };
+    useGitStore.getState().setApi(git as Partial<GitApi> as GitApi);
+    const place = { id: "p1", canonicalPath: "/p1", displayName: "Shop" };
+    useProjectStore.setState({ projects: [place as ProjectRecord] });
+    stubWorkspaceWidth(1000);
+    try {
+      await show();
+      const row = await screen.findByRole("treeitem", { name: "b.ts" });
+      act(() => row.focus());
+      const end = hold(pty.closePty);
+      await discard(next);
+      const looks = [list, status, locate];
+      for (const look of looks) look.mockClear();
+      act(() => void window.dispatchEvent(new Event("focus")));
+      await settle();
+      for (const look of looks) expect(look).not.toHaveBeenCalled();
+
+      await end(new Error("stuck"));
+      expect(row).toHaveFocus();
+      expect(list).toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    }
   });
 
   it("leave the keyboard to who has got it meanwhile", async () => {

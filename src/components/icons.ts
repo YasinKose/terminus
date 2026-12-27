@@ -51,6 +51,7 @@ export { StackIcon } from "@phosphor-icons/react/dist/csr/Stack";
 export { TerminalIcon } from "@phosphor-icons/react/dist/csr/Terminal";
 export { TerminalWindowIcon } from "@phosphor-icons/react/dist/csr/TerminalWindow";
 export { TrashIcon } from "@phosphor-icons/react/dist/csr/Trash";
+export { TreeViewIcon } from "@phosphor-icons/react/dist/csr/TreeView";
 export { UserIcon } from "@phosphor-icons/react/dist/csr/User";
 export { WarningIcon } from "@phosphor-icons/react/dist/csr/Warning";
 export { XCircleIcon } from "@phosphor-icons/react/dist/csr/XCircle";

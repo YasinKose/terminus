@@ -15,7 +15,6 @@ import {
 } from "./editorStore";
 import {
   chosenTab,
-  focusArea,
   focusCode,
   focusEditor,
   focusTab,
@@ -121,7 +120,7 @@ export function closeTabInRow(id: string): void {
   requestCloseTab(id, () => {
     const next = chosenTab();
     if (next) focusTab(next);
-    else focusArea();
+    else focusEditor();
   });
 }
 

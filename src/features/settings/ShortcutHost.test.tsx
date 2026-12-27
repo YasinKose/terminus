@@ -375,7 +375,7 @@ describe("in the editor", () => {
     render(
       <TooltipProvider>
         <ShortcutHarness />
-        <EditorArea projectId="shop" />
+        <EditorArea projectId="shop" sessionId={null} />
         <input aria-label="Name of a branch" />
       </TooltipProvider>,
     );

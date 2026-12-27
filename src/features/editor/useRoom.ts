@@ -4,6 +4,7 @@ import {
   arrange,
   MIN_CODE,
   MIN_TERMINALS,
+  TREE_WIDTH,
   type Arrangement,
 } from "./arrange";
 import { useEditorStore } from "./editorStore";
@@ -12,6 +13,10 @@ import { useEditorStore } from "./editorStore";
 const PANEL_WIDTH = 352;
 
 type Room = {
+  /** The tree is wanted and has room beside the code. */
+  showsTree: boolean;
+  /** It would have, if it was wanted. */
+  hasTreeRoom: boolean;
   /** Over the terminals, not beside them. */
   covers: boolean;
   width: number;
@@ -28,7 +33,7 @@ type Room = {
  * Shares the space with the terminals and the side panel, and closes one of
  * panel and editor when there is not enough. Only for the open editor.
  */
-export function useRoom(): Room {
+export function useRoom(wantsTree: boolean): Room {
   /** 0 until it is known. */
   const [space, setSpace] = useState(0);
   const [chosen, setChosen] = useState<number | null>(null);
@@ -60,13 +65,15 @@ export function useRoom(): Room {
 
   const panel = hasPanel ? Math.min(PANEL_WIDTH, space) : 0;
   const room = space - panel;
-  const arrangeWith = (wanted: number | null): Arrangement =>
+  const arrangeWith = (
+    wanted: number | null,
+    hasTree = wantsTree,
+  ): Arrangement =>
     space > 0
       ? arrange({
           space,
           share: wanted,
-          // Until there is a tree. What the user wants stays noted.
-          wantsTree: false,
+          wantsTree: hasTree,
           panel,
           panelHoldsWork,
           openedLast,
@@ -97,11 +104,14 @@ export function useRoom(): Room {
     [],
   );
 
+  const minWidth = MIN_CODE + (tree ? TREE_WIDTH : 0);
   return {
+    showsTree: tree,
+    hasTreeRoom: arrangeWith(null, true).tree,
     covers,
     width: Math.round(width),
-    minWidth: MIN_CODE,
-    maxWidth: Math.max(MIN_CODE, room - MIN_TERMINALS),
+    minWidth,
+    maxWidth: Math.max(minWidth, room - MIN_TERMINALS),
     currentWidth,
     setWidth: (next) => {
       if (room > 0) choose(Math.max(0, next) / room);

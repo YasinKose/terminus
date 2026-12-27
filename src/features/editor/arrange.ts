@@ -1,6 +1,6 @@
 export const MIN_TERMINALS = 320;
 export const MIN_CODE = 360;
-export const TREE_WIDTH = 220;
+export const TREE_WIDTH = 208;
 const MIN_BOTH = MIN_TERMINALS + MIN_CODE;
 
 export type Arrangement = {

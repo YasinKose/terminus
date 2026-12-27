@@ -329,7 +329,10 @@ export function AppShell({
                     </div>
                     {editorOpen && activeProjectId ? (
                       <Suspense fallback={null}>
-                        <EditorArea projectId={activeProjectId} />
+                        <EditorArea
+                          projectId={activeProjectId}
+                          sessionId={selectedSessionId}
+                        />
                       </Suspense>
                     ) : null}
                   </div>

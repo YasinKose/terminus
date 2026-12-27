@@ -554,7 +554,16 @@
     "tabs": "Open files",
     "closeTab": "Close {{name}}",
     "unsaved": "not saved",
-    "empty": "Choose a file in Source control to open it here.",
+    "empty": "Choose a file in the tree to open it here.",
+    "tree": {
+      "label": "Files in {{name}}",
+      "show": "Show files",
+      "hide": "Hide files",
+      "cut": "This folder has more. Only the first 2,000 are shown.",
+      "notOpens": "This cannot be opened here: it leads out of this folder, or is no ordinary file.",
+      "gone": "This folder is not there any more.",
+      "changesInside": "Has changes"
+    },
     "loading": "Loading {{name}}",
     "notRead": "{{name}} could not be read",
     "code": "Text of {{path}}",

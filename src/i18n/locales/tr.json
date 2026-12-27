@@ -554,7 +554,16 @@
     "tabs": "Açık dosyalar",
     "closeTab": "{{name}} dosyasını kapat",
     "unsaved": "kaydedilmedi",
-    "empty": "Burada açmak için Kaynak kontrolünde bir dosya seçin.",
+    "empty": "Burada açmak için ağaçtan bir dosya seçin.",
+    "tree": {
+      "label": "{{name}} içindeki dosyalar",
+      "show": "Dosyaları göster",
+      "hide": "Dosyaları gizle",
+      "cut": "Bu klasörde daha fazlası var. Yalnızca ilk 2.000 öğe gösteriliyor.",
+      "notOpens": "Bu burada açılamaz: ya bu klasörün dışına çıkıyor ya da sıradan bir dosya değil.",
+      "gone": "Bu klasör artık yerinde değil.",
+      "changesInside": "İçinde değişiklik var"
+    },
     "loading": "{{name}} yükleniyor",
     "notRead": "{{name}} okunamadı",
     "code": "{{path}} dosyasının metni",

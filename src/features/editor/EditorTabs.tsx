@@ -1,24 +1,36 @@
 import { useEffect, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { CircleIcon, XIcon } from "@/components/icons";
+import type { ProjectRecord } from "@/lib/tauri/contracts";
 import { cn } from "@/lib/utils/cn";
 import { closeTab, closeTabInRow } from "./editorActions";
 import {
+  absolutePath,
   fileName,
   hasUnsavedText,
   useEditorStore,
   type EditorTab,
 } from "./editorStore";
 import { focusEditor, focusTab, tabElementId } from "./focusCode";
+import { placeName } from "./treePlace";
 
 type EditorTabsProps = {
   tabs: EditorTab[];
   selectedId: string | null;
   /** Element with what the chosen tab shows. */
   panelId: string;
+  /** What the tree shows. Tabs of another worktree say where they are from. */
+  root: string | null;
+  project: ProjectRecord | undefined;
 };
 
-export function EditorTabs({ tabs, selectedId, panelId }: EditorTabsProps) {
+export function EditorTabs({
+  tabs,
+  selectedId,
+  panelId,
+  root,
+  project,
+}: EditorTabsProps) {
   const { t } = useTranslation();
   const selectTab = useEditorStore((s) => s.selectTab);
 
@@ -59,6 +71,7 @@ export function EditorTabs({ tabs, selectedId, panelId }: EditorTabsProps) {
         const name = fileName(tab.path);
         const isSelected = tab.id === selectedId;
         const isUnsaved = hasUnsavedText(tab);
+        const isElsewhere = root !== null && tab.root !== root;
         return (
           <div
             key={tab.id}
@@ -77,8 +90,8 @@ export function EditorTabs({ tabs, selectedId, panelId }: EditorTabsProps) {
               aria-selected={isSelected}
               aria-controls={isSelected ? panelId : undefined}
               tabIndex={isSelected ? 0 : -1}
-              title={tab.path}
-              className="h-full max-w-48 truncate rounded-md pr-1 pl-2.5 outline-none focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-inset"
+              title={isElsewhere ? absolutePath(tab) : tab.path}
+              className="flex h-full max-w-48 items-center rounded-md pr-1 pl-2.5 outline-none focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-inset"
               // Each browser would move the keyboard in its own way.
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => {
@@ -87,7 +100,20 @@ export function EditorTabs({ tabs, selectedId, panelId }: EditorTabsProps) {
               }}
               onKeyDown={(event) => onKeyDown(event, tab)}
             >
-              <span translate="no">{name}</span>
+              <span className="truncate" translate="no">
+                {name}
+              </span>
+              {isElsewhere ? (
+                <>
+                  <span className="sr-only">, </span>
+                  <span
+                    className="ml-1.5 max-w-20 shrink-0 truncate text-[10px] text-muted-foreground"
+                    translate="no"
+                  >
+                    {placeName(tab.root, project)}
+                  </span>
+                </>
+              ) : null}
               {isUnsaved ? (
                 <span className="sr-only">, {t("editor.unsaved")}</span>
               ) : null}

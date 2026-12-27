@@ -85,6 +85,7 @@ export type EditorStoreState = {
 };
 
 let api: EditorApi = tauriEditorApi;
+export const editorApi = (): EditorApi => api;
 
 type Documents = typeof import("./documents");
 /** CodeMirror comes with the first file, not when Terminus starts. */
@@ -103,6 +104,17 @@ export const tabOf = (id: string): EditorTab | undefined =>
 /** What the user calls the file: its path without the folders. */
 export const fileName = (path: string): string =>
   path.slice(path.lastIndexOf("/") + 1);
+
+/** As the system of the user writes it: the path of a tab always has "/". */
+export function absolutePath({
+  root,
+  path,
+}: Pick<EditorTab, "root" | "path">): string {
+  const isWindows = /^([a-z]:|\\\\)/i.test(root);
+  const parts = isWindows ? path.replaceAll("/", "\\") : path;
+  const separator = isWindows ? "\\" : "/";
+  return /[/\\]$/.test(root) ? root + parts : root + separator + parts;
+}
 
 /** Does nothing for a tab that is gone. */
 function change(id: string, next: Partial<EditorTab>): void {

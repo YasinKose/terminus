@@ -90,7 +90,7 @@ const area = () => (
   <TooltipProvider>
     <main id="workspace-main">
       <button type="button">elsewhere</button>
-      <EditorArea projectId="shop" />
+      <EditorArea projectId="shop" sessionId={null} />
     </main>
   </TooltipProvider>
 );
@@ -260,7 +260,7 @@ describe("tabs", () => {
     expect(shownText()).toBe("text of b.ts\n");
     await userEvent.keyboard("{Delete}");
     expect(names()).toEqual([]);
-    expect(screen.getByText(/Choose a file in Source control/)).toBeVisible();
+    expect(screen.getByText(/Choose a file in the tree/)).toBeVisible();
   });
 
   it("stay while their text is not saved, and are asked about", async () => {
@@ -702,6 +702,8 @@ describe("the width", () => {
   const region = () => screen.getByRole("region", { name: "Editor" });
   const divider = () =>
     screen.getByRole("separator", { name: "Resize the editor" });
+  // With the tree: `EditorArea.tree.test.tsx`.
+  beforeEach(() => useEditorStore.setState({ wantsTree: false }));
 
   it("is half of the space at first", async () => {
     await show("a.ts");

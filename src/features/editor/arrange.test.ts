@@ -8,12 +8,32 @@ describe("arrange", () => {
     [
       "stands beside the terminals with its tree",
       { ...both, space: 944, share: null, wantsTree: true, panel: 0 },
-      { gives: null, tree: true, covers: false, width: 580 },
+      { gives: null, tree: true, covers: false, width: 568 },
+    ],
+    [
+      "has room for its tree in the window that Terminus opens with",
+      { ...both, space: 892, share: null, wantsTree: true, panel: 0 },
+      { gives: null, tree: true, covers: false, width: 568 },
+    ],
+    [
+      "folds the tree away where the terminals would lose their least width",
+      { ...both, space: 887, share: null, wantsTree: true, panel: 0 },
+      { gives: null, tree: false, covers: false, width: 443.5 },
+    ],
+    [
+      "has room for its tree over the terminals from 568 px on",
+      { ...both, space: 568, share: null, wantsTree: true, panel: 0 },
+      { gives: null, tree: true, covers: true, width: 568 },
+    ],
+    [
+      "folds the tree away over the terminals below that",
+      { ...both, space: 567, share: null, wantsTree: true, panel: 0 },
+      { gives: null, tree: false, covers: true, width: 567 },
     ],
     [
       "takes the place of the side panel",
       { ...both, space: 944, share: null, wantsTree: true, panel: 352 },
-      { gives: "panel", tree: true, covers: false, width: 580 },
+      { gives: "panel", tree: true, covers: false, width: 568 },
     ],
     [
       "gives way to a side panel that was opened last",
@@ -62,7 +82,7 @@ describe("arrange", () => {
     [
       "keeps the least width of the code beside the tree",
       { ...both, space: 1600, share: 0.1, wantsTree: true, panel: 0 },
-      { gives: null, tree: true, covers: false, width: 580 },
+      { gives: null, tree: true, covers: false, width: 568 },
     ],
     [
       "folds the tree away before a side panel has to go",

@@ -20,6 +20,11 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import {
+  statusOf,
+  STATUS_LOOK,
+  STATUS_TEXT,
+} from "@/features/git/fileStatus";
+import {
   commitMessageOf,
   useGitStore,
   type GitTarget,
@@ -37,7 +42,6 @@ import {
 } from "@/components/icons";
 import { Spinner } from "@/components/Spinner";
 import { useTranslation } from "react-i18next";
-import type { TFunction } from "i18next";
 
 /** Claude can go to another worktree, and changes files all the time. */
 const LOOK_AGAIN_MS = 5_000;
@@ -67,57 +71,6 @@ function fileDirName(path: string): string {
   const idx = normalized.lastIndexOf("/");
   if (idx <= 0) return "";
   return normalized.slice(0, idx);
-}
-
-function statusMeta(file: GitFileEntry, t: TFunction): {
-  letter: string;
-  label: string;
-  className: string;
-} {
-  const raw = (file.status || "").toLowerCase();
-  if (file.untracked || raw.includes("untracked") || raw === "?") {
-    return {
-      letter: "U",
-      label: t("git.status.untracked"),
-      className: "bg-status-info/15 ring-status-info/25 [--tone:var(--status-info)]",
-    };
-  }
-  if (raw.includes("conflict") || raw.includes("unmerged") || raw === "u") {
-    return {
-      letter: "C",
-      label: t("git.status.conflict"),
-      className: "bg-status-danger/15 ring-status-danger/30 [--tone:var(--status-danger)]",
-    };
-  }
-  if (raw.includes("added") || raw.includes("new") || raw === "a") {
-    return {
-      letter: "A",
-      label: t("git.status.added"),
-      className:
-        "bg-status-success/15 ring-status-success/25 [--tone:var(--status-success)]",
-    };
-  }
-  if (raw.includes("deleted") || raw === "d") {
-    return {
-      letter: "D",
-      label: t("git.status.deleted"),
-      className: "bg-status-danger/15 ring-status-danger/25 [--tone:var(--status-danger)]",
-    };
-  }
-  if (raw.includes("renamed") || raw === "r") {
-    return {
-      letter: "R",
-      label: t("git.status.renamed"),
-      className:
-        "bg-status-special/15 ring-status-special/25 [--tone:var(--status-special)]",
-    };
-  }
-  return {
-    letter: "M",
-    label: t("git.status.modified"),
-    className:
-      "bg-status-warning/15 ring-status-warning/25 [--tone:var(--status-warning)]",
-  };
 }
 
 export function GitPanel({
@@ -685,7 +638,9 @@ function FileRow({
   disabled: boolean;
 }) {
   const { t } = useTranslation();
-  const meta = statusMeta(file, t);
+  const status = statusOf(file);
+  const { letter, tone, box } = STATUS_LOOK[status];
+  const label = t(`git.status.${status}`);
   const base = fileBaseName(file.path);
   const dir = fileDirName(file.path);
   const actionLabel =
@@ -703,13 +658,14 @@ function FileRow({
         <span
           className={cn(
             "inline-flex size-5 shrink-0 items-center justify-center rounded font-mono text-[10px] font-semibold ring-1 ring-inset",
-            "text-[color-mix(in_oklab,var(--tone)_65%,var(--foreground))]",
-            meta.className,
+            STATUS_TEXT,
+            box,
+            tone,
           )}
-          aria-label={meta.label}
-          title={meta.label}
+          aria-label={label}
+          title={label}
         >
-          {meta.letter}
+          {letter}
         </span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[12.5px] font-medium leading-4 text-foreground">

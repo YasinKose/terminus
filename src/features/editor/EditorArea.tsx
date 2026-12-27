@@ -1,9 +1,11 @@
 import { useId, useLayoutEffect, useMemo, useState } from "react";
+import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { ToolbarIconButton } from "@/components/chrome/ToolbarIconButton";
-import { XIcon } from "@/components/icons";
+import { SidebarSimpleIcon, TreeViewIcon, XIcon } from "@/components/icons";
 import { Spinner } from "@/components/Spinner";
 import { Button } from "@/components/ui/button";
+import { useProjectStore } from "@/features/projects/projectStore";
 import { useUiStore } from "@/features/ui/uiStore";
 import type { ReadOnlyReason } from "@/lib/tauri/editor";
 import { openFile as openInUsersEditor } from "@/lib/tauri/files";
@@ -13,6 +15,7 @@ import { CodeEditor, languageOf } from "./CodeEditor";
 import { closeEditor } from "./editorActions";
 import { EditorDivider } from "./EditorDivider";
 import {
+  absolutePath,
   areFilesClosing,
   fileName,
   useEditorStore,
@@ -22,14 +25,23 @@ import { EditorTabs } from "./EditorTabs";
 import {
   focusArea,
   focusEditor,
+  focusTree,
   noteShownArea,
   noteShownFile,
   tabElementId,
 } from "./focusCode";
+import { placeName, usePlace } from "./treePlace";
+import { TreePane, type TreeAt } from "./TreePane";
 import { useRoom } from "./useRoom";
 
+type EditorAreaProps = {
+  projectId: string;
+  /** The terminal whose worktree the tree shows. */
+  sessionId: string | null;
+};
+
 /** Beside the terminals, or over them when there is no room for both. */
-export function EditorArea({ projectId }: { projectId: string }) {
+export function EditorArea({ projectId, sessionId }: EditorAreaProps) {
   const { t } = useTranslation();
   const panelId = useId();
   const allTabs = useEditorStore((s) => s.tabs);
@@ -39,21 +51,56 @@ export function EditorArea({ projectId }: { projectId: string }) {
   );
   const selectedId = useEditorStore((s) => s.selected[projectId] ?? null);
   const selected = tabs.find((tab) => tab.id === selectedId) ?? null;
-  const { covers, width, minWidth, maxWidth, currentWidth, setWidth, keepWidth } =
-    useRoom();
+  const project = useProjectStore((s) =>
+    s.projects.find(({ id }) => id === projectId),
+  );
+  const place = usePlace(projectId, sessionId);
+  const wantsTree = useEditorStore((s) => s.wantsTree);
+  // Without a file, no code needs the room.
+  const room = useRoom(wantsTree || !selected);
+  const { covers, width, showsTree, hasTreeRoom } = room;
+  /** Over the code, for want of room beside it. */
+  const [isTreeOver, setTreeOver] = useState(false);
+  if (isTreeOver && (hasTreeRoom || !selected)) setTreeOver(false);
+  const treeAt: TreeAt | null = showsTree
+    ? "beside"
+    : !selected
+      ? "alone"
+      : isTreeOver
+        ? "over"
+        : null;
+
   // The terminal that the user looks at is behind it.
   const isHidden = useUiStore((s) => s.previewed !== null) && covers;
   const isClosing = useEditorStore((s) => areFilesClosing(projectId, s));
   useLayoutEffect(noteShownArea, [isClosing]);
 
+  const toggleTree = () => {
+    // Drawn at once: only what is there can get the keyboard.
+    flushSync(() => {
+      if (hasTreeRoom) useEditorStore.getState().setWantsTree(!wantsTree);
+      else setTreeOver(!isTreeOver);
+    });
+    if (treeAt === null) focusTree();
+  };
+  const closeButton = (
+    <ToolbarIconButton
+      label={t("editor.close")}
+      onKeyDown={dropMenuKey}
+      onClick={closeEditor}
+    >
+      <XIcon className="size-4" aria-hidden />
+    </ToolbarIconButton>
+  );
+
   return (
     <section
       aria-label={t("editor.region")}
       data-editor
-      // Has the keyboard when no code does.
+      // Has the keyboard when no code and no tree does.
       tabIndex={-1}
       className={cn(
-        "z-10 flex min-h-0 flex-col bg-background -outline-offset-2",
+        "z-10 flex min-h-0 bg-background -outline-offset-2",
         covers
           ? "absolute inset-0"
           : "relative shrink-0 border-l border-border/90",
@@ -66,40 +113,77 @@ export function EditorArea({ projectId }: { projectId: string }) {
       {covers ? null : (
         <EditorDivider
           width={width}
-          minWidth={minWidth}
-          maxWidth={maxWidth}
-          currentWidth={currentWidth}
-          onResize={setWidth}
-          onDone={keepWidth}
+          minWidth={room.minWidth}
+          maxWidth={room.maxWidth}
+          currentWidth={room.currentWidth}
+          onResize={room.setWidth}
+          onDone={room.keepWidth}
         />
       )}
-      <header className="flex h-11 shrink-0 items-center gap-1 border-b border-border/80 bg-chrome px-2.5">
-        {tabs.length > 0 ? (
-          <EditorTabs tabs={tabs} selectedId={selectedId} panelId={panelId} />
-        ) : (
-          <div className="flex-1" />
-        )}
-        <ToolbarIconButton
-          label={t("editor.close")}
-          onKeyDown={dropMenuKey}
-          onClick={closeEditor}
+      {treeAt ? (
+        <TreePane
+          at={treeAt}
+          place={place}
+          name={place ? placeName(place.root, project) : ""}
+          onLeave={() => setTreeOver(false)}
         >
-          <XIcon className="size-4" aria-hidden />
-        </ToolbarIconButton>
-      </header>
-      {selected ? (
-        <div
-          role="tabpanel"
-          id={panelId}
-          aria-labelledby={tabElementId(selected.id)}
-          className="flex min-h-0 flex-1 flex-col"
-        >
-          <TabContent tab={selected} />
+          {treeAt === "alone" ? (
+            closeButton
+          ) : selected ? (
+            <ToolbarIconButton
+              label={t("editor.tree.hide")}
+              onMouseDown={(event) => event.preventDefault()}
+              onKeyDown={dropMenuKey}
+              onClick={toggleTree}
+            >
+              <SidebarSimpleIcon className="size-4" aria-hidden />
+            </ToolbarIconButton>
+          ) : null}
+        </TreePane>
+      ) : null}
+      {treeAt === "alone" ? null : (
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <header className="flex h-11 shrink-0 items-center gap-1 border-b border-border/80 bg-chrome px-2.5">
+            {selected ? (
+              <ToolbarIconButton
+                label={t(treeAt ? "editor.tree.hide" : "editor.tree.show")}
+                pressed={treeAt !== null}
+                // The keyboard goes from the tree to the code, or back.
+                onMouseDown={(event) => event.preventDefault()}
+                onKeyDown={dropMenuKey}
+                onClick={toggleTree}
+              >
+                <TreeViewIcon className="size-4" aria-hidden />
+              </ToolbarIconButton>
+            ) : null}
+            {tabs.length > 0 ? (
+              <EditorTabs
+                tabs={tabs}
+                selectedId={selectedId}
+                panelId={panelId}
+                root={place?.root ?? null}
+                project={project}
+              />
+            ) : (
+              <div className="flex-1" />
+            )}
+            {closeButton}
+          </header>
+          {selected ? (
+            <div
+              role="tabpanel"
+              id={panelId}
+              aria-labelledby={tabElementId(selected.id)}
+              className="flex min-h-0 flex-1 flex-col"
+            >
+              <TabContent tab={selected} />
+            </div>
+          ) : (
+            <p className="m-auto max-w-[17rem] p-6 text-center text-xs leading-5 text-pretty text-muted-foreground">
+              {t("editor.empty")}
+            </p>
+          )}
         </div>
-      ) : (
-        <p className="m-auto max-w-[17rem] p-6 text-center text-xs leading-5 text-pretty text-muted-foreground">
-          {t("editor.empty")}
-        </p>
       )}
     </section>
   );
@@ -214,12 +298,4 @@ function ReadProblem({
       </Button>
     </div>
   );
-}
-
-/** As the system of the user writes it: the path of a tab always has "/". */
-function absolutePath({ root, path }: EditorTab): string {
-  const isWindows = /^([a-z]:|\\\\)/i.test(root);
-  const parts = isWindows ? path.replaceAll("/", "\\") : path;
-  const separator = isWindows ? "\\" : "/";
-  return /[/\\]$/.test(root) ? root + parts : root + separator + parts;
 }

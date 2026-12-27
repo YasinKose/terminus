@@ -5,11 +5,13 @@ import { areFilesClosing, useEditorStore } from "./editorStore";
 import { isInEditor } from "./keys";
 
 type ShownFile = { tabId: string; focus: () => void };
+type ShownTree = { focus: () => void };
 
 let shown: ShownFile | null = null;
+let shownTree: ShownTree | null = null;
 
 type Wanted = {
-  /** Null: the area, as there is no file. */
+  /** Null: the tree. */
   tabId: string | null;
   /** What had the focus then, and who had the keyboard last. */
   from: Element | null;
@@ -52,14 +54,24 @@ export function chosenTab(): string | null {
   return (activeProjectId && selected[activeProjectId]) || null;
 }
 
+/** Gives the keyboard to the tree as soon as it is shown. */
+export function focusTree(): void {
+  wanted = null;
+  if (shownTree && !isAreaOff()) shownTree.focus();
+  else want(null);
+}
+
 /**
  * Gives the keyboard to the chosen file as soon as it is shown: to its code, or
- * to the area when it has none. False when no file is chosen.
+ * to the area when it has none. Without a file, the tree gets it.
  */
-export function focusCode(): boolean {
+export function focusCode(): void {
   const tabId = chosenTab();
+  if (!tabId) {
+    focusTree();
+    return;
+  }
   wanted = null;
-  if (!tabId) return false;
   const { tabs } = useEditorStore.getState();
   const isLoading = tabs.some(
     ({ id, phase }) => id === tabId && phase === "loading",
@@ -67,14 +79,36 @@ export function focusCode(): boolean {
   // Until the next drawing it can still be another file, or the last try.
   if (shown?.tabId === tabId && !isLoading && !isAreaOff()) shown.focus();
   else want(tabId);
-  return true;
 }
 
-/** Until there is code, and without any, the area has the keyboard. */
+/** Until there is code or a tree, the area has the keyboard. */
 export function focusEditor(): void {
   focusArea();
-  // Without both, it is not drawn yet, or works again later.
-  if (!focusCode() && (!findArea() || isAreaOff())) want(null);
+  focusCode();
+}
+
+/** After a dialog or menu: where in the editor the user was, if it is there. */
+export function focusAgain(): void {
+  const { from } = useOverlays.getState();
+  const wasInTree = from?.some((place) => place.matches("[data-editor-tree]"));
+  focusArea();
+  if (wasInTree && shownTree) focusTree();
+  else focusCode();
+}
+
+/**
+ * For a part of the area that can go while the keyboard is in it. Nobody would
+ * have it then, and the next shortcut would mean a terminal. Gives what has to
+ * run right before the part goes.
+ */
+export function passOnFrom(part: Element): () => void {
+  return () => {
+    if (!part.contains(document.activeElement)) return;
+    queueMicrotask(() => {
+      const now = document.activeElement ?? document.body;
+      if (now === document.body && findArea()) focusEditor();
+    });
+  };
 }
 
 /** The user goes somewhere else before it is there. */
@@ -99,15 +133,18 @@ function isFreeBehind({ last }: Wanted): boolean {
 /** The editor was opened to go there, and gets the keyboard when it can. */
 function isOnItsWay(): boolean {
   if (!wanted || !useEditorStore.getState().isOpen) return false;
-  if (wanted.tabId !== chosenTab()) return false;
+  if (wanted.tabId !== null && wanted.tabId !== chosenTab()) return false;
   return isStillFree(wanted) || isFreeBehind(wanted);
 }
 
 function giveKeyboard(): void {
-  if (!wanted || shown?.tabId !== wanted.tabId || isAreaOff()) return;
+  if (!wanted || isAreaOff()) return;
+  const isForShown = wanted.tabId === shown?.tabId;
+  const place = wanted.tabId === null ? shownTree : isForShown ? shown : null;
+  if (!place) return;
   const before = wanted;
   wanted = null;
-  if (isStillFree(before)) shown.focus();
+  if (isStillFree(before)) place.focus();
   else if (isFreeBehind(before)) passKeyboardTo(findArea());
 }
 
@@ -116,7 +153,11 @@ export function noteShownArea(): void {
   // After its file, if that is there already.
   queueMicrotask(() => {
     if (!wanted || !isOnItsWay()) return;
-    if (isStillFree(wanted)) focusEditor();
+    if (isStillFree(wanted)) {
+      const goOn = wanted.tabId === null ? focusTree : focusCode;
+      focusArea();
+      goOn();
+    }
     // Not now: the field of the palette would lose it.
     else passKeyboardTo(findArea());
   });
@@ -129,6 +170,15 @@ export function noteShownFile(file: ShownFile): () => void {
   queueMicrotask(giveKeyboard);
   return () => {
     if (shown === file) shown = null;
+  };
+}
+
+/** For the tree, as `noteShownFile`. */
+export function noteShownTree(tree: ShownTree): () => void {
+  shownTree = tree;
+  queueMicrotask(giveKeyboard);
+  return () => {
+    if (shownTree === tree) shownTree = null;
   };
 }
 

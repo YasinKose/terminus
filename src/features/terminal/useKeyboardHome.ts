@@ -1,11 +1,7 @@
 import { useEffect } from "react";
 import { useOverlays } from "@/components/ui/overlay-mark";
 import { useEditorStore } from "@/features/editor/editorStore";
-import {
-  focusCode,
-  focusEditor,
-  hadKeyboard,
-} from "@/features/editor/focusCode";
+import { focusAgain, hadKeyboard } from "@/features/editor/focusCode";
 import { shownTerminal } from "@/features/notifications/goToTerminal";
 import { useUiStore } from "@/features/ui/uiStore";
 import { focusTerminal } from "./focusTerminal";
@@ -17,14 +13,11 @@ function giveToEditor(before: Area): boolean {
   const { isOpen, covers } = useEditorStore.getState();
   // A terminal was chosen, and is on its way.
   if (!isOpen || useUiStore.getState().previewed !== null) return false;
-  // It was there, or no terminal is in sight.
-  const isHome = covers || (hadKeyboard() && !before.covers);
-  if (isHome) {
-    focusEditor();
-    return true;
-  }
-  // The user has just opened the area, perhaps without a file.
-  return !before.isOpen && focusCode();
+  // It was there, the area was just opened, or no terminal is in sight.
+  const isHome =
+    covers || !before.isOpen || (hadKeyboard() && !before.covers);
+  if (isHome) focusAgain();
+  return isHome;
 }
 
 /**

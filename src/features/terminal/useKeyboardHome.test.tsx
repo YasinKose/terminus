@@ -5,7 +5,11 @@ import {
   resetEditorForTests,
   useEditorStore,
 } from "@/features/editor/editorStore";
-import { hadKeyboard, noteShownFile } from "@/features/editor/focusCode";
+import {
+  hadKeyboard,
+  noteShownFile,
+  noteShownTree,
+} from "@/features/editor/focusCode";
 import { createTerminalLeaf } from "@/features/panes/model";
 import { useProjectStore } from "@/features/projects/projectStore";
 import { useUiStore } from "@/features/ui/uiStore";
@@ -90,6 +94,9 @@ describe("with an editor", () => {
       <>
         <section data-editor aria-label="area" tabIndex={-1}>
           <button type="button">a.ts</button>
+          <div data-editor-tree>
+            <div role="tree" tabIndex={-1} />
+          </div>
           <div data-editor-code>
             <textarea aria-label="code" />
           </div>
@@ -278,12 +285,19 @@ describe("with an editor", () => {
     expect(focus).not.toHaveBeenCalled();
   });
 
-  it("gives it to an area without a file only when that covers the terminals", () => {
+  it("gives it to an area without a file when it was just opened, or covers the terminals", () => {
     const open = show();
     noFile();
     editor({ isOpen: false });
     open(1);
     editor({ isOpen: true });
+    open(0);
+    settle();
+    expect(region()).toHaveFocus();
+    expect(focus).not.toHaveBeenCalled();
+
+    elsewhere().focus();
+    open(1);
     open(0);
     settle();
     expect(focus).toHaveBeenCalledOnce();
@@ -293,5 +307,26 @@ describe("with an editor", () => {
     settle();
     expect(focus).toHaveBeenCalledOnce();
     expect(region()).toHaveFocus();
+  });
+
+  it("gives it back to the tree when it was there, and only then", () => {
+    const open = show();
+    const tree = screen.getByRole("tree");
+    const end = noteShownTree({ focus: () => tree.focus() });
+    for (const place of [tree, code()]) {
+      place.focus();
+      open(1);
+      open(0);
+      settle();
+      expect(place).toHaveFocus();
+    }
+    // It has folded away meanwhile.
+    tree.focus();
+    open(1);
+    end();
+    tree.remove();
+    open(0);
+    settle();
+    expect(code()).toHaveFocus();
   });
 });

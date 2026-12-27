@@ -7,12 +7,14 @@ import {
   type GitApi,
   type GitBranchInfo,
   type GitDiffResult,
+  type GitLocateInput,
   type GitPlace,
   type GitStashInfo,
   type GitStatusSnapshot,
   type GitWorktree,
 } from "@/lib/tauri/git";
 import i18n from "@/i18n";
+import { kept } from "@/lib/utils/kept";
 
 const emptyStatus = (): GitStatusSnapshot => ({
   isRepo: false,
@@ -89,6 +91,8 @@ export interface GitStoreState {
 }
 
 let api: GitApi = tauriGitApi;
+/** To look only: `seen` and all else here is what the panel has shown. */
+export const gitApi = (): GitApi => api;
 let refreshSequence = 0;
 let diffSequence = 0;
 /** What is shown was looked up for this one. */
@@ -107,14 +111,25 @@ const nothing = () => ({
   diffLoading: false,
 });
 
+/** What Rust has to know to find the worktree of the work of a terminal. */
+export function locateInput(
+  { projectId, sessionId }: GitTarget,
+  pinned: string | null,
+): GitLocateInput {
+  const { entries } = useSessionMemory.getState();
+  const memory = sessionId ? entries[sessionId] : undefined;
+  return {
+    projectId,
+    sessionId,
+    claude: memory?.claude ?? null,
+    folder: memory?.cwd ?? null,
+    pinned,
+  };
+}
+
 function without(entries: Record<string, string>, key: string) {
   const { [key]: _gone, ...others } = entries;
   return others;
-}
-
-/** `next`, or what is there if it says the same, so that nothing is redrawn. */
-function kept<T>(known: T, next: T): T {
-  return JSON.stringify(known) === JSON.stringify(next) ? known : next;
 }
 
 /**
@@ -211,15 +226,7 @@ export const useGitStore = create<GitStoreState>((set, get) => {
       try {
         const pinned = pins[target.projectId] ?? null;
         const staysAt = stays && !isOther ? shown : null;
-        const { sessionId } = target;
-        const { entries } = useSessionMemory.getState();
-        const memory = sessionId ? entries[sessionId] : undefined;
-        place = await api.locate({
-          ...target,
-          claude: memory?.claude ?? null,
-          folder: memory?.cwd ?? null,
-          pinned: staysAt ?? pinned,
-        });
+        place = await api.locate(locateInput(target, staysAt ?? pinned));
         const { root, worktrees, work, isOfProject } = place;
         const [status, branches, stashes] = root
           ? await Promise.all([

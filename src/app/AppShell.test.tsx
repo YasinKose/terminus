@@ -17,7 +17,7 @@ import {
   useProjectStore,
 } from "@/features/projects/projectStore";
 import { useUiStore } from "@/features/ui/uiStore";
-import { useGitStore } from "@/features/git/gitStore";
+import { gitApi, useGitStore } from "@/features/git/gitStore";
 import { resetDefaultTerminalRuntimeRegistryForTests } from "@/features/terminal/runtime";
 import {
   resetClaudeResumeForTests,
@@ -480,6 +480,12 @@ describe("App shell", () => {
 
   describe("with a file open", () => {
     const read = vi.fn<EditorApi["read"]>();
+    const list: EditorApi["list"] = async () => ({
+      entries: [
+        { name: "README.md", isFolder: false, isIgnored: false, opens: true },
+      ],
+      isCut: false,
+    });
     let resizeTo: (width: number) => void;
 
     beforeEach(() => {
@@ -552,7 +558,7 @@ describe("App shell", () => {
       resetStores(api);
       useEditorStore
         .getState()
-        .setApi({ read } as Partial<EditorApi> as EditorApi);
+        .setApi({ read, list } as Partial<EditorApi> as EditorApi);
       await useProjectStore.getState().bootstrap();
       await useProjectStore.getState().selectProject("p1");
       useUiStore.getState().setSidePanel("git");
@@ -600,7 +606,7 @@ describe("App shell", () => {
         "src/app.ts",
       );
       expect(editor()).toBeVisible();
-      expect(editor()).toHaveStyle({ width: "524px" });
+      expect(editor()).toHaveStyle({ width: "568px" });
       expect(gitPanel()).toBeVisible();
       expect(code()).toHaveTextContent("text of src/app.ts");
       expect(code()).toHaveFocus();
@@ -613,7 +619,7 @@ describe("App shell", () => {
       fireEvent.pointerDown(divider, { ...pointer, clientX: 600 });
       fireEvent.pointerMove(divider, { ...pointer, clientX: 500 });
       fireEvent.pointerUp(divider, pointer);
-      expect(editor()).toHaveStyle({ width: "624px" });
+      expect(editor()).toHaveStyle({ width: "668px" });
       isUntouched();
 
       // Over the terminals, and back again.
@@ -715,7 +721,7 @@ describe("App shell", () => {
       await openFile();
       expect(changes).toEqual(["open true", "panel null"]);
       expect(gitPanel()).toBeNull();
-      expect(editor()).toHaveStyle({ width: "472px" });
+      expect(editor()).toHaveStyle({ width: "568px" });
       expect(code()).toHaveFocus();
 
       changes.length = 0;
@@ -730,6 +736,31 @@ describe("App shell", () => {
       await openFile();
       expect(changes).toEqual(["open true", "panel null"]);
       for (const stop of stops) stop();
+    });
+
+    it("shows the same worktree in the tree as in the Git panel, whatever is selected", async () => {
+      let answer = () => {};
+      await showShell(1400);
+      await openFile();
+      const heading = () => within(editor()!).getByRole("heading");
+      expect(heading()).toHaveAttribute("title", "/a");
+      const place = { worktrees: [], work: null, isOfProject: false };
+      useGitStore.getState().setApi({
+        ...gitApi(),
+        locate: () =>
+          new Promise((resolve) => {
+            answer = () => resolve({ ...place, root: "/w/fix" });
+          }),
+      });
+      await act(() => useWorkspaceStore.getState().activateWorkspace("w2"));
+      await act(() => new Promise((done) => setTimeout(done, 100)));
+      expect(useGitStore.getState().root).toBe("/a");
+      expect(heading()).toHaveAttribute("title", "/a");
+      await act(async () => answer());
+      await waitFor(() =>
+        expect(useGitStore.getState().root).toBe("/w/fix"),
+      );
+      expect(heading()).toHaveAttribute("title", "/w/fix");
     });
 
     it("keeps a panel in which something was begun, and covers the terminals", async () => {
@@ -769,6 +800,12 @@ describe("App shell", () => {
         screen.findByRole("textbox", { name: "Search commands" });
       const hasTerminal = () => waitFor(() => expect(terminals()).toHaveFocus());
       const hasCode = () => waitFor(() => expect(code()).toHaveFocus());
+      const hasTree = () =>
+        waitFor(() =>
+          expect(
+            screen.getByRole("treeitem", { name: "README.md" }),
+          ).toHaveFocus(),
+        );
 
       it.each([
         ["beside the terminals", 1400],
@@ -839,18 +876,18 @@ describe("App shell", () => {
       it.each([
         ["beside the terminals", 1400],
         ["over the terminals", 464],
-      ])("close the file, then the area %s, then the terminal", async (_, width) => {
+      ])("close the file, then the area with the tree %s, then the terminal", async (_, width) => {
         await showShell(width);
         await openFile();
         await hasCode();
         await keys("{Meta>}w{/Meta}");
         expect(tabs()).toEqual([]);
-        expect(editor()).toHaveFocus();
+        await hasTree();
         // Also after a look at something else.
         await keys("{Meta>}k{/Meta}");
         await palette();
         await keys("{Escape}");
-        await waitFor(() => expect(editor()).toHaveFocus());
+        await hasTree();
 
         await keys("{Meta>}w{/Meta}");
         expect(editor()).toBeNull();
@@ -885,9 +922,7 @@ describe("App shell", () => {
         if (hasOne) expect(editor()).toHaveFocus();
         await keys("{Meta>}w{/Meta}");
         expect(tabs()).toEqual(hasOne ? ["b.ts"] : []);
-        await waitFor(() =>
-          expect(hasOne ? code() : editor()).toHaveFocus(),
-        );
+        await (hasOne ? hasCode() : hasTree());
         expect(closing()).toBeNull();
       });
 
@@ -924,7 +959,7 @@ describe("App shell", () => {
           await waitFor(() => expect(editor()).toHaveFocus());
           await keys("{Meta>}w{/Meta}");
           expect(tabs()).toEqual([]);
-          expect(editor()).toHaveFocus();
+          await hasTree();
           expect(closing()).toBeNull();
         },
       );
@@ -954,6 +989,48 @@ describe("App shell", () => {
         await screen.findByRole("dialog");
         await keys("{Escape}");
         await hasCode();
+      });
+
+      it.each([
+        ["beside the terminals", 1400],
+        ["over the terminals", 464],
+      ])("go to the tree of an area without a file %s, and stay there", async (_, width) => {
+        await showShell(width);
+        act(() => {
+          terminals().tabIndex = -1;
+          terminals().focus();
+        });
+        let seen: string[] = [];
+        terminals().addEventListener("keydown", ({ key }) => seen.push(key));
+        for (const _again of [1, 2]) {
+          seen = [];
+          await keys(toggle);
+          await hasTree();
+          await keys("rm x{ArrowDown}{ArrowLeft}{Escape}");
+          await hasTree();
+          await keys(toggle);
+          expect(editor()).toBeNull();
+          expect(terminals()).toHaveFocus();
+          // With it, the shortcut begins that opens the area.
+          expect(seen).toEqual(["Meta"]);
+        }
+        expect(closing()).toBeNull();
+      });
+
+      it("mean the chosen file while the tree has them, never a terminal", async () => {
+        await showShell(1400);
+        await openFile();
+        await hasCode();
+        const row = await screen.findByRole("treeitem", { name: "README.md" });
+        act(() => row.focus());
+        await keys("{Meta>}w{/Meta}");
+        expect(tabs()).toEqual([]);
+        await hasTree();
+        // Also when the row has lost them to nobody.
+        act(() => row.blur());
+        await keys("{Meta>}w{/Meta}");
+        expect(editor()).toBeNull();
+        expect(closing()).toBeNull();
       });
 
       it("go to the terminal on the left of the code, and back", async () => {
@@ -1046,7 +1123,8 @@ describe("App shell", () => {
         async function showUnsaved(width: number, ...paths: string[]) {
           await showShell(width);
           render(<CloseHost />);
-          stubEditorApi();
+          stubEditorApi({ list });
+          // In a folder that is not the one of the tree.
           await act(() => openUnsaved("p1", ...paths));
           await waitFor(() => expect(code()).not.toBeNull());
           await userEvent.click(screen.getAllByRole("tab").at(-1)!);
@@ -1056,7 +1134,7 @@ describe("App shell", () => {
         it.each([
           ["beside the terminals", 1400],
           ["over the terminals", 464],
-        ])("go to the next file, then to the area %s", async (_, width) => {
+        ])("go to the next file, then to the tree in the area %s", async (_, width) => {
           await showUnsaved(width, "a.ts", "b.ts");
           await keys("{Meta>}w{/Meta}");
           expect(screen.getByRole("alertdialog")).toHaveAccessibleName(
@@ -1068,14 +1146,14 @@ describe("App shell", () => {
 
           await keys("{Meta>}w{/Meta}");
           await press("Discard");
-          expect(tabs()).toEqual(["a.ts, not saved"]);
+          expect(tabs()).toEqual(["a.ts, p1, not saved"]);
           expect(code()).toHaveFocus();
           expect(code()).toHaveTextContent(/^text of a.tsmine$/);
 
           await keys("{Meta>}w{/Meta}");
           await press("Discard");
           expect(tabs()).toEqual([]);
-          expect(editor()).toHaveFocus();
+          await hasTree();
           expect(closing()).toBeNull();
           await keys("{Meta>}w{/Meta}");
           expect(editor()).toBeNull();
@@ -1087,11 +1165,11 @@ describe("App shell", () => {
           await keys("{Meta>}k{/Meta}");
           await userEvent.type(await palette(), "close pane{Enter}");
           await press("Discard");
-          expect(tabs()).toEqual(["a.ts, not saved"]);
+          expect(tabs()).toEqual(["a.ts, p1, not saved"]);
           expect(code()).toHaveFocus();
         });
 
-        it("go to the next tab after Delete, then to the area", async () => {
+        it("go to the next tab after Delete, then to the tree", async () => {
           await showUnsaved(1400, "a.ts", "b.ts");
           act(() => screen.getByRole("tab", { name: /^b/ }).focus());
           await keys("{Delete}");
@@ -1099,7 +1177,7 @@ describe("App shell", () => {
           expect(screen.getByRole("tab", { name: /^a/ })).toHaveFocus();
           await keys("{Delete}");
           await press("Discard");
-          expect(editor()).toHaveFocus();
+          await hasTree();
         });
 
         it("go on from the button of the tab, or stay in the terminal", async () => {
@@ -1125,7 +1203,7 @@ describe("App shell", () => {
           await showUnsaved(464, "a.ts");
           await act(() => useProjectStore.getState().selectProject("p2"));
           act(() => useEditorStore.getState().setOpen(false));
-          stubEditorApi({ write: async () => ({ kind: "deleted" }) });
+          stubEditorApi({ list, write: async () => ({ kind: "deleted" }) });
           act(() =>
             useCloseRequestStore.getState().requestClose({
               kind: "application",
@@ -1137,19 +1215,19 @@ describe("App shell", () => {
           await press("Save");
           expect(closing()).toBeNull();
           expect(useProjectStore.getState().activeProjectId).toBe("p1");
-          expect(tabs()).toEqual(["a.ts, not saved"]);
+          expect(tabs()).toEqual(["a.ts, p1, not saved"]);
           expect(code()).toHaveFocus();
         });
       });
 
-      it("close the file from the palette, and stay in the area", async () => {
+      it("close the file from the palette, and stay in the area with the tree", async () => {
         await showShell(1400);
         await openFile();
         await hasCode();
         await keys("{Meta>}k{/Meta}");
         await userEvent.type(await palette(), "close pane{Enter}");
         expect(tabs()).toEqual([]);
-        await waitFor(() => expect(editor()).toHaveFocus());
+        await hasTree();
         expect(closing()).toBeNull();
       });
 

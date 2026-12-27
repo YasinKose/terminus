@@ -2,6 +2,7 @@ import { flushSync } from "react-dom";
 import { passKeyboardTo } from "@/components/ui/overlay-mark";
 import { shownTerminal } from "@/features/notifications/goToTerminal";
 import { focusTerminal } from "@/features/terminal/focusTerminal";
+import { whoHasKeyboard } from "@/lib/utils/keyboardPlace";
 import { requestCloseTab, useEditorStore } from "./editorStore";
 import { chosenTab, focusCode, focusEditor } from "./focusCode";
 import { isInEditor } from "./keys";
@@ -49,7 +50,7 @@ export function closeChosenTab(): void {
 /** With the button on a tab, by mouse or by key. */
 export function closeTab(id: string, button: Element): void {
   const before = chosenTab();
-  const focused = document.activeElement;
+  const focused = whoHasKeyboard();
   requestCloseTab(id);
   const isClosed = useEditorStore.getState().tabs.every((tab) => tab.id !== id);
   const isLost =

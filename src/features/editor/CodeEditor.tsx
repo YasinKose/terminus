@@ -1,4 +1,9 @@
-import { useLayoutEffect, useRef, type KeyboardEvent } from "react";
+import {
+  useLayoutEffect,
+  useRef,
+  type KeyboardEvent,
+  type MouseEvent,
+} from "react";
 import {
   defaultKeymap,
   historyKeymap,
@@ -32,6 +37,7 @@ import {
 } from "@codemirror/view";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
+import { whoHasKeyboard } from "@/lib/utils/keyboardPlace";
 import {
   attachView,
   differsFromBase,
@@ -42,6 +48,7 @@ import {
 import { fileName, useEditorStore } from "./editorStore";
 import { editorTheme } from "./editorTheme";
 import { noteShownFile } from "./focusCode";
+import { isInCode } from "./keys";
 import { saveTab } from "./saveTab";
 
 /** Null for a file whose language nobody knows. */
@@ -127,6 +134,18 @@ export function CodeEditor({
       event.preventDefault();
       event.stopPropagation();
     }
+  };
+
+  /** A click on what the find panel has beside its fields. */
+  const keepKeyboard = (event: MouseEvent) => {
+    const target = event.target as Element;
+    const isField = target.matches(".cm-textfield");
+    if (isField || !target.closest("button, label")) return;
+    event.preventDefault();
+    if (isInCode(document.activeElement)) return;
+    const before = whoHasKeyboard();
+    if (isInCode(before)) before?.focus();
+    else viewRef.current?.focus();
   };
 
   useLayoutEffect(() => {
@@ -244,6 +263,7 @@ export function CodeEditor({
       data-editor-code
       onFocusCapture={() => pressed.current.clear()}
       onKeyDownCapture={dropForeignRepeat}
+      onMouseDown={keepKeyboard}
       className="h-full min-h-0 overflow-hidden"
     />
   );

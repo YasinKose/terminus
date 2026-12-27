@@ -943,6 +943,61 @@ describe("App shell", () => {
         expect(editor()).toBeVisible();
       });
 
+      it("still mean the file, or the terminal, after a click that took the keyboard", async () => {
+        await showShell(1400);
+        await openFile();
+        await hasCode();
+        const main = document.getElementById("workspace-main")!;
+        // A click on a button does either in WebKit.
+        const clicks = [
+          () => (document.activeElement as HTMLElement).blur(),
+          () => main.focus(),
+        ];
+        for (const click of clicks) {
+          act(() => {
+            terminals().tabIndex = -1;
+            terminals().focus();
+          });
+          act(click);
+          await keys("{Meta>}w{/Meta}");
+          expect(closing()).toMatchObject({ kind: "terminal", sessionId: "t1" });
+          expect(tabs()).toEqual(["app.ts"]);
+          act(() => useCloseRequestStore.getState().clear());
+          await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+          await userEvent.click(screen.getByRole("tab", { name: "app.ts" }));
+          await hasCode();
+          act(click);
+          await keys("{Meta>}w{/Meta}");
+          expect(tabs()).toEqual([]);
+          expect(closing()).toBeNull();
+          await openFile();
+        }
+      });
+
+      it("go to a terminal with a click beside its text", async () => {
+        await showShell(1400);
+        await openFile();
+        await hasCode();
+        // The mock has nothing of xterm, so this is the part around it. The
+        // right button is for the menu.
+        expect(fireEvent.mouseDown(terminals(), { button: 2 })).toBe(true);
+        expect(code()).toHaveFocus();
+        expect(fireEvent.mouseDown(terminals())).toBe(false);
+        expect(terminals()).toHaveFocus();
+
+        // A button of it gets nothing in WebKit, but the terminal is meant.
+        await userEvent.click(screen.getByRole("tab", { name: "app.ts" }));
+        await hasCode();
+        const pane = screen.getByTestId("pane-leaf-t1");
+        const [button] = within(pane).getAllByRole("button");
+        expect(fireEvent.mouseDown(button!)).toBe(true);
+        act(() => (code() as HTMLElement).blur());
+        await keys("{Meta>}w{/Meta}");
+        expect(tabs()).toEqual(["app.ts"]);
+        expect(closing()).toMatchObject({ kind: "terminal", sessionId: "t1" });
+      });
+
       it("close the file from the palette, and stay in the area", async () => {
         await showShell(1400);
         await openFile();

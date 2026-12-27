@@ -10,6 +10,7 @@ import {
 } from "@/components/icons";
 import { RenameDialog } from "@/components/RenameDialog";
 import { TerminalPane } from "@/features/terminal/TerminalPane";
+import { focusTerminal } from "@/features/terminal/focusTerminal";
 import { resolveSplitCwd } from "@/features/terminal/splitCwd";
 import { TerminalStatus } from "@/features/terminal/TerminalStatus";
 import { markPaneSeen } from "@/features/notifications/attention";
@@ -44,6 +45,7 @@ import {
 import { startAgain } from "@/features/terminal/stopped";
 import { reportError } from "@/lib/errors";
 import { cn } from "@/lib/utils/cn";
+import { noteKeyboard } from "@/lib/utils/keyboardPlace";
 import { sessionTitle } from "@/features/sessions/sessionTitle";
 import { TerminalInfo } from "@/features/sessions/TerminalInfo";
 import { useTranslation } from "react-i18next";
@@ -178,6 +180,22 @@ function TerminalLeafView({
     onActivate?.(leaf.id);
   };
 
+  const onMouseDown = (event: React.MouseEvent<HTMLDivElement>) => {
+    activate();
+    const { button, currentTarget } = event;
+    const target = event.target as Element;
+    // What a button of it opened is somewhere else on the page.
+    if (!currentTarget.contains(target)) return;
+    noteKeyboard(currentTarget);
+    // The others take it themselves, and an error can be selected.
+    const isEmptyPart = !target.closest(
+      "button, input, p, .xterm, [data-stopped-terminal]",
+    );
+    if (button !== 0 || !isEmptyPart) return;
+    event.preventDefault();
+    focusTerminal(leaf.id);
+  };
+
   const openRenameDialog = () => setRenameOpen(true);
 
   const hide = () => {
@@ -226,7 +244,7 @@ function TerminalLeafView({
           data-active-pane={focused ? "true" : "false"}
           data-previewed={previewed || undefined}
           className="terminus-pane group/pane relative h-full min-h-0 w-full min-w-0"
-          onMouseDown={activate}
+          onMouseDown={onMouseDown}
           onFocus={(event) => {
             // The keyboard gets here too, and shortcuts act on this pane then.
             if (

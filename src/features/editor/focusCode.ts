@@ -1,5 +1,6 @@
 import { passKeyboardTo, useOverlays } from "@/components/ui/overlay-mark";
 import { useProjectStore } from "@/features/projects/projectStore";
+import { whoHasKeyboard } from "@/lib/utils/keyboardPlace";
 import { useEditorStore } from "./editorStore";
 import { isInEditor } from "./keys";
 
@@ -83,4 +84,4 @@ export function hadKeyboard(): boolean {
 
 /** The keyboard is in the editor, or was before the palette was opened. */
 export const isEditorMeant = (): boolean =>
-  isInEditor(document.activeElement) || hadKeyboard();
+  isInEditor(whoHasKeyboard()) || hadKeyboard();

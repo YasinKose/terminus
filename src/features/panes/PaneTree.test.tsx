@@ -12,6 +12,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { ProfileRecord } from "@/lib/tauri/contracts";
 import { useProfileStore } from "@/features/profiles/profileStore";
+import { resetDefaultTerminalRuntimeRegistryForTests } from "@/features/terminal/runtime";
+import { useUiStore } from "@/features/ui/uiStore";
+import { whoHasKeyboard } from "@/lib/utils/keyboardPlace";
+import { stubTerminal } from "@/test/terminalRuntime";
 import { PaneTree, type PaneTreeProps } from "./PaneTree";
 import {
   createTerminalLeaf,
@@ -51,6 +55,9 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
+  useUiStore.setState({ shownInfo: {} });
+  resetDefaultTerminalRuntimeRegistryForTests();
   useProfileStore.getState().hydrate([]);
 });
 
@@ -108,6 +115,51 @@ describe("PaneTree", () => {
     if (how === "Escape") fireEvent.keyDown(window, { key: "Escape" });
     else unmount();
     expect(usePaneDragStore.getState().drag.status).toBe("idle");
+  });
+
+  it("gets the keyboard with a click into it, not into what it opened", () => {
+    // What shows the text beside the pane needs it.
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    const focus = vi.fn();
+    stubTerminal("t1", focus);
+    const onActivatePane = vi.fn();
+    useUiStore.setState({ shownInfo: { t1: true } });
+    render(
+      <>
+        <input aria-label="elsewhere" />
+        <PaneTree
+          root={createTerminalLeaf("t1")}
+          activePaneId="t1"
+          projectId="p1"
+          workspaceId="ws-1"
+          onTreeChange={() => undefined}
+          onActivatePane={onActivatePane}
+        />
+      </>,
+    );
+    const elsewhere = screen.getByRole("textbox", { name: "elsewhere" });
+    elsewhere.focus();
+    const info = document.querySelector("[data-slot=tooltip-content]")!;
+    expect(fireEvent.mouseDown(info)).toBe(true);
+    expect(focus).not.toHaveBeenCalled();
+    elsewhere.blur();
+    expect(whoHasKeyboard()).toBe(elsewhere);
+
+    const pane = screen.getByTestId("pane-leaf-t1");
+    const button = screen.getByRole("button", { name: "Close terminal" });
+    expect(fireEvent.mouseDown(button)).toBe(true);
+    expect(focus).not.toHaveBeenCalled();
+    expect(whoHasKeyboard()).toBe(pane);
+
+    expect(fireEvent.mouseDown(button.parentElement!)).toBe(false);
+    expect(focus).toHaveBeenCalledOnce();
   });
 
   it("renames a terminal from its pane header", async () => {

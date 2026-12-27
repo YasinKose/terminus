@@ -17,6 +17,7 @@ import {
 import { useTerminalStore } from "@/features/terminal/terminalStore";
 import { useUiStore } from "@/features/ui/uiStore";
 import { dropHeldKey } from "@/lib/utils/dropHeldKey";
+import { whoHasKeyboard } from "@/lib/utils/keyboardPlace";
 import { detectDesktopPlatform } from "@/platform/detection";
 import { noteUse, recentTerminals } from "./recentTerminals";
 import {
@@ -40,7 +41,7 @@ type Switching = {
   isDropped: boolean;
   /** Where the user was, and what had the keyboard there. */
   from: string | null;
-  home: Element | null;
+  home: HTMLElement | null;
   /** The place of the key on the keyboard: with Shift it can be another one. */
   code: string;
 };
@@ -73,7 +74,7 @@ function begin(direction: Direction, code: string): Switching | null {
     isShown: false,
     isDropped: false,
     from: current,
-    home: document.activeElement,
+    home: whoHasKeyboard(),
     code,
   };
 }
@@ -101,7 +102,7 @@ export function useTerminalSwitcher() {
     const home = now.current?.home;
     useUiStore.getState().setPreviewed(null);
     change(null);
-    if (!(home instanceof HTMLElement) || home === document.body) return;
+    if (!home) return;
     // A terminal lost the keyboard while another one was shown in its place.
     window.setTimeout(() => {
       const { open, isNavigating } = useOverlays.getState();

@@ -911,6 +911,14 @@ describe("closing a tab with the mouse", () => {
     expect(screen.getByRole("region", { name: "Editor" })).toHaveFocus();
   });
 
+  it("keeps it there also when nobody has it any more", async () => {
+    await show("a.ts");
+    act(() => focusCode());
+    act(() => view().contentDOM.blur());
+    await close("Close a.ts");
+    expect(screen.getByRole("region", { name: "Editor" })).toHaveFocus();
+  });
+
   it("leaves it where it was otherwise", async () => {
     await show("a.ts");
     const elsewhere = screen.getByRole("button", { name: "elsewhere" });
@@ -918,6 +926,87 @@ describe("closing a tab with the mouse", () => {
     await close("Close a.ts");
     expect(names()).toEqual([]);
     expect(elsewhere).toHaveFocus();
+  });
+});
+
+describe("a click", () => {
+  const elsewhere = () => screen.getByRole("button", { name: "elsewhere" });
+  /** Gives whether the browser moves the keyboard, each in its own way. */
+  const click = (target: Element) => {
+    const moves = fireEvent.mouseDown(target);
+    fireEvent.click(target, { detail: 1 });
+    return moves;
+  };
+
+  it("on a tab gives the keyboard to its code, or to the area", async () => {
+    api.read.mockImplementation(async (_, path) =>
+      fileOf(path, path === "a.png" ? { text: "", readOnly: "notText" } : {}),
+    );
+    await show("a.png", "a.ts", "b.ts");
+    for (const name of ["a.ts", "b.ts", "b.ts"]) {
+      elsewhere().focus();
+      expect(click(tab(name))).toBe(false);
+      await waitFor(() => expect(view().contentDOM).toHaveFocus());
+      expect(shownText()).toBe(`text of ${name}\n`);
+    }
+    expect(click(tab("a.png"))).toBe(false);
+    expect(screen.getByRole("region", { name: "Editor" })).toHaveFocus();
+  });
+
+  it("on a tab that is still loading gives it to the area until then", async () => {
+    await show("a.ts");
+    const reading = deferred<TextFile>();
+    api.read.mockReturnValueOnce(reading.promise);
+    act(() => void store().openFile(shop, "b.ts"));
+    elsewhere().focus();
+    click(tab("b.ts"));
+    expect(screen.getByRole("region", { name: "Editor" })).toHaveFocus();
+    await act(async () => reading.resolve(fileOf("b.ts")));
+    expect(view().contentDOM).toHaveFocus();
+  });
+
+  it("on a button of the find panel leaves it where the user writes", async () => {
+    api.read.mockResolvedValue(fileOf("a.ts", { text: "one two one\n" }));
+    await show("a.ts");
+    act(() => void openSearchPanel(view()));
+    const field = screen.getByRole("textbox", { name: "Find" });
+    fireEvent.change(field, { target: { value: "one" } });
+    const next = screen.getByRole("button", { name: "Next" });
+    const matchCase = screen.getByRole("checkbox", { name: "Match case" });
+    const { contentDOM } = view();
+
+    for (const place of [contentDOM, field]) {
+      for (const isLost of [false, true]) {
+        act(() => place.focus());
+        if (isLost) act(() => place.blur());
+        const { to } = view().state.selection.main;
+        expect(click(next)).toBe(false);
+        expect(view().state.selection.main.to).not.toBe(to);
+        expect(place).toHaveFocus();
+        const isChecked = (matchCase as HTMLInputElement).checked;
+        expect(click(matchCase.parentElement!)).toBe(false);
+        expect(matchCase).toHaveProperty("checked", !isChecked);
+        expect(place).toHaveFocus();
+      }
+    }
+    // From somewhere else it comes to the code.
+    elsewhere().focus();
+    click(next);
+    expect(contentDOM).toHaveFocus();
+    // The fields get it as anywhere.
+    expect(fireEvent.mouseDown(field)).toBe(true);
+
+    act(() => field.focus());
+    const panel = field.closest<HTMLElement>(".cm-panel")!;
+    click(within(panel).getByRole("button", { name: "Close" }));
+    expect(contentDOM).toHaveFocus();
+  });
+
+  it("into the field for a line goes there", async () => {
+    await show("a.ts");
+    act(() => void gotoLine(view()));
+    const field = screen.getByRole("textbox", { name: /Go to line/ });
+    expect(fireEvent.mouseDown(field)).toBe(true);
   });
 });
 

@@ -160,8 +160,19 @@ describe("with the editor", () => {
       await store().openFile({ projectId: "p1", root: "/p1" }, path);
     }
     store().setOpen(true);
-    render(<Area />);
+    render(
+      <>
+        <Area />
+        <button type="button">terminal</button>
+      </>,
+    );
   }
+  /** As a click in WebKit does it: nobody has the keyboard. */
+  const loseKeyboard = () => {
+    const { activeElement } = document;
+    if (activeElement instanceof HTMLElement) activeElement.blur();
+    expect(document.body).toHaveFocus();
+  };
   const code = () => screen.getByRole("textbox", { name: "code" });
   const goToCode = () => code().focus();
   const region = () => screen.getByRole("region", { name: "Editor" });
@@ -228,6 +239,25 @@ describe("with the editor", () => {
     expect(request()).toBeNull();
   });
 
+  it("goes by who had the keyboard last when nobody has it", async () => {
+    await open("a.ts", "b.ts");
+    const { closePane } = commands();
+    goToCode();
+    loseKeyboard();
+    act(closePane);
+    expect(paths()).toEqual(["a.ts"]);
+    expect(region()).toHaveFocus();
+    expect(request()).toBeNull();
+
+    // A terminal had it later.
+    goToCode();
+    screen.getByRole("button", { name: "terminal" }).focus();
+    loseKeyboard();
+    act(closePane);
+    expect(paths()).toEqual(["a.ts"]);
+    expect(request()).toMatchObject({ kind: "terminal", sessionId: "t1" });
+  });
+
   it("means the terminal while one is looked at", async () => {
     await open("a.ts");
     useUiStore.setState({ previewed: "t1" });
@@ -254,11 +284,7 @@ describe("with the editor", () => {
   describe("and the keys that go from one to the next", () => {
     const sides = ["left", "right", "top", "bottom"] as const;
     afterEach(() => useAttentionStore.setState({ waiting: {}, since: {} }));
-    /** As in a terminal, whose keyboard is only noted here. */
-    const elsewhere = () => {
-      const { activeElement } = document;
-      if (activeElement instanceof HTMLElement) activeElement.blur();
-    };
+    const terminal = () => screen.getByRole("button", { name: "terminal" });
 
     it("gives the keyboard to the terminal on its left, and nothing else", async () => {
       await open("a.ts");
@@ -274,16 +300,21 @@ describe("with the editor", () => {
       act(() => screen.getByRole("button", { name: "a.ts" }).focus());
       await focusNeighborPane("left");
       expect(focus).toHaveBeenCalledTimes(2);
+
+      goToCode();
+      loseKeyboard();
+      await focusNeighborPane("left");
+      expect(focus).toHaveBeenCalledTimes(3);
     });
 
     it("gives it to the editor on the right of the last terminal", async () => {
       await open("a.ts");
       const { focusNeighborPane } = commands();
-      elsewhere();
+      terminal().focus();
       for (const side of ["left", "top", "bottom"] as const) {
         await focusNeighborPane(side);
       }
-      expect(document.body).toHaveFocus();
+      expect(terminal()).toHaveFocus();
       await focusNeighborPane("right");
       expect(region()).toHaveFocus();
       expect(focus).not.toHaveBeenCalled();
@@ -311,10 +342,10 @@ describe("with the editor", () => {
           useWorkspaceStore.setState({ workspaces: [saved] });
           return saved;
         });
-      elsewhere();
+      terminal().focus();
       await focusNeighborPane("right");
       expect(saveWorkspace).toHaveBeenCalledOnce();
-      expect(document.body).toHaveFocus();
+      expect(terminal()).toHaveFocus();
       await focusNeighborPane("right");
       expect(region()).toHaveFocus();
       expect(saveWorkspace).toHaveBeenCalledOnce();
@@ -330,9 +361,9 @@ describe("with the editor", () => {
       const { focusNeighborPane } = commands();
       act(() => useEditorStore.setState(state));
       useUiStore.setState({ previewed });
-      elsewhere();
+      terminal().focus();
       await focusNeighborPane("right");
-      expect(document.body).toHaveFocus();
+      expect(terminal()).toHaveFocus();
       if (store().isOpen) {
         goToCode();
         for (const side of sides) await focusNeighborPane(side);
@@ -348,11 +379,15 @@ describe("with the editor", () => {
       goToCode();
       await nextWaiting();
       expect(focus).toHaveBeenCalledOnce();
+      goToCode();
+      loseKeyboard();
+      await nextWaiting();
+      expect(focus).toHaveBeenCalledTimes(2);
       expect(info).not.toHaveBeenCalled();
       // There already.
-      elsewhere();
+      terminal().focus();
       await nextWaiting();
-      expect(focus).toHaveBeenCalledOnce();
+      expect(focus).toHaveBeenCalledTimes(2);
       expect(info).toHaveBeenCalledExactlyOnceWith(
         "Only this terminal is waiting for you.",
       );
@@ -386,7 +421,7 @@ describe("with the editor", () => {
       expect(hadKeyboard()).toBe(true);
       await focusNeighborPane("left");
       expect(hadKeyboard()).toBe(false);
-      elsewhere();
+      terminal().focus();
       await focusNeighborPane("right");
       expect(hadKeyboard()).toBe(true);
       palette.unmount();

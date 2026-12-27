@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect } from "react"
 import { create } from "zustand"
+import { whoHasKeyboard } from "@/lib/utils/keyboardPlace"
 
 type Overlays = {
   /** How many dialogs and menus are open; they cover what lies behind them. */
@@ -24,22 +25,6 @@ function withParents(element: Element | null): Element[] {
   const places: Element[] = []
   for (let at = element; at; at = at.parentElement) places.push(at)
   return places
-}
-
-let hadItLast: Element | null = null
-document.addEventListener(
-  "focusin",
-  ({ target }) => {
-    if (target instanceof Element) hadItLast = target
-  },
-  true,
-)
-
-function whoHasKeyboard(): Element | null {
-  const now = document.activeElement
-  if (now && now !== document.body) return now
-  // In WebKit, a click on a button takes it away and gives it to nobody.
-  return hadItLast?.isConnected ? hadItLast : null
 }
 
 /** When one opens another, as the palette does, the first one counts. */

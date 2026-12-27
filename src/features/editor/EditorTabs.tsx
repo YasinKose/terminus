@@ -10,7 +10,7 @@ import {
   useEditorStore,
   type EditorTab,
 } from "./editorStore";
-import { focusArea, focusCode, focusTab, tabElementId } from "./focusCode";
+import { focusArea, focusEditor, focusTab, tabElementId } from "./focusCode";
 
 type EditorTabsProps = {
   tabs: EditorTab[];
@@ -84,9 +84,11 @@ export function EditorTabs({ tabs, selectedId, panelId }: EditorTabsProps) {
               tabIndex={isSelected ? 0 : -1}
               title={tab.path}
               className="h-full max-w-48 truncate rounded-md pr-1 pl-2.5 outline-none focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-inset"
+              // Each browser would move the keyboard in its own way.
+              onMouseDown={(event) => event.preventDefault()}
               onClick={() => {
                 selectTab(tab.id);
-                focusCode();
+                focusEditor();
               }}
               onKeyDown={(event) => onKeyDown(event, tab)}
             >

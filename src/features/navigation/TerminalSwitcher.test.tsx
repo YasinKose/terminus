@@ -218,6 +218,23 @@ it("takes Escape for a no, and gives the keyboard back", () => {
   expect(openTerminal).not.toHaveBeenCalled();
 });
 
+it("gives the keyboard back to who had it last, when nobody did", () => {
+  render(
+    <>
+      <textarea aria-label="Message" />
+      <TerminalSwitcher />
+    </>,
+  );
+  const field = screen.getByLabelText("Message");
+  field.focus();
+  field.blur();
+  tab();
+  press("Escape");
+  letGo();
+  wait(0);
+  expect(field).toHaveFocus();
+});
+
 it("keeps every other key from the terminal, also the one that is still held", () => {
   const terminal = vi.fn();
   render(<TerminalSwitcher />);

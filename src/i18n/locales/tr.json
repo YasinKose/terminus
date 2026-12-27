@@ -219,7 +219,7 @@
         "splitHorizontal": "“Yeni terminal” ile aynı işi yapar: sağa bir terminal daha açar.",
         "splitVertical": "Bulunduğunuz terminalin altına, aynı klasörde yeni bir terminal açar.",
         "hidePane": "Terminali ekrandan kaldırır, içinde çalışanlar devam eder. Soldaki listeden geri getirirsiniz.",
-        "closePane": "Terminali kapatır, içinde çalışanlar sonlanır; tmux’takiler devam eder. Onay açıksa önce sorar. Git panelinden açık bir dosya varsa yalnızca onu kapatır.",
+        "closePane": "Terminali kapatır, içinde çalışanlar sonlanır; tmux’takiler devam eder. Onay açıksa önce sorar. Düzenleyicideyken veya düzenleyici terminalleri örtüyorsa bunun yerine açık dosyayı kapatır.",
         "switchTerminal": "Kısa basış, son kullandığınız terminale götürür. Son tuş dışındakileri basılı tutarsanız tüm terminaller listelenir; son tuşa her basışta ilerlersiniz, ötekileri bırakınca seçilene geçilir. Shift geriye gider.",
         "previousTerminal": "Listeden, bir bildirimden veya aramadan geçtiyseniz, geldiğiniz terminale döner. Yeniden basınca ondan öncekine gider.",
         "focusPaneLeft": "Ekranda solda duran terminale geçer.",
@@ -242,6 +242,7 @@
         "prevWorkspace": "Açık projenin bir önceki çalışma alanına geçer. Baştan sonra sona döner.",
         "commandPalette": "Aranabilir komut listesini açar. Projelere ve açık projenin çalışma alanlarına da buradan gidersiniz.",
         "openSettings": "Bu pencereyi açar.",
+        "toggleEditor": "Terminallerin yanındaki düzenleyiciyi açar ve dosyasına geçer. Yeniden basınca kapatır, dosyalar sonraki açılışa kadar yerinde kalır.",
         "toggleSidebar": "Soldaki listeyi gizler veya gösterir. Proje simgeleri yerinde kalır.",
         "toggleZen": "Soldaki listeyi proje simgeleriyle birlikte gizler. Yeniden basınca geri gelir."
       }
@@ -307,6 +308,7 @@
     "toggleSidebar": "Kenar çubuğunu aç/kapat",
     "toggleFocus": "Bölmeye odaklan",
     "toggleZen": "Zen modunu aç/kapat",
+    "toggleEditor": "Düzenleyiciyi aç/kapat",
     "toggleGitPanel": "Git panelini aç/kapat",
     "toggleSnippetsPanel": "Kod parçaları panelini aç/kapat",
     "toggleTasksPanel": "Görevler panelini aç/kapat",
@@ -545,6 +547,8 @@
   },
   "editor": {
     "region": "Düzenleyici",
+    "show": "Düzenleyiciyi göster",
+    "hide": "Düzenleyiciyi gizle",
     "close": "Düzenleyiciyi kapat",
     "resize": "Düzenleyiciyi yeniden boyutlandır",
     "tabs": "Açık dosyalar",

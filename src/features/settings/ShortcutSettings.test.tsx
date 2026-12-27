@@ -36,6 +36,7 @@ function SettingsWithShortcutHost() {
       toggleSnippetsPanel: () => undefined,
       toggleTasksPanel: () => undefined,
       toggleTmuxPanel: () => undefined,
+      toggleEditor: () => undefined,
       openPalette: () => setLastCommand("palette"),
       newWorkspace: () => undefined,
       newTerminal: () => undefined,

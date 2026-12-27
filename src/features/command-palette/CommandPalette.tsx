@@ -17,6 +17,7 @@ import {
   formatChord,
   type ShortcutMap,
 } from "@/features/settings/shortcutModel";
+import { dropHeldKey } from "@/lib/utils/dropHeldKey";
 import { detectDesktopPlatform } from "@/platform/detection";
 import { useTranslation } from "react-i18next";
 
@@ -101,6 +102,9 @@ export function CommandPalette({
                 setActive((i) => Math.max(i - 1, 0));
               } else if (e.key === "Enter") {
                 e.preventDefault();
+                // It would go on in the code or the terminal that gets the
+                // keyboard.
+                dropHeldKey(e);
                 void run(active);
               }
             }}

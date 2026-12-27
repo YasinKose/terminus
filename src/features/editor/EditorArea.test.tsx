@@ -21,6 +21,10 @@ import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useProjectStore } from "@/features/projects/projectStore";
+import {
+  getDefaultTerminalRuntimeRegistry,
+  resetDefaultTerminalRuntimeRegistryForTests,
+} from "@/features/terminal/runtime";
 import { useUiStore } from "@/features/ui/uiStore";
 import type {
   EditorApi,
@@ -148,6 +152,7 @@ const tab = (name: string | RegExp) => screen.getByRole("tab", { name });
 const names = () =>
   screen.queryAllByRole("tab").map((element) => element.textContent);
 const footer = () => document.querySelector("footer")!;
+const held = (key: string) => ({ key, code: key, repeat: true });
 const saveKeys = () =>
   fireEvent.keyDown(view().contentDOM, {
     key: "s",
@@ -806,6 +811,50 @@ describe("the width", () => {
     resizeTo(0);
     expect(store()).toMatchObject({ isOpen: true, covers: false });
     expect(region()).toHaveStyle({ width: "500px" });
+  });
+});
+
+describe("leaving it with a key", () => {
+  const focus = vi.fn();
+
+  beforeEach(() => {
+    focus.mockClear();
+    useUiStore.setState({ previewed: "t" });
+    getDefaultTerminalRuntimeRegistry(() => ({
+      open: vi.fn(),
+      write: vi.fn(),
+      focus,
+      fit: vi.fn(),
+      dispose: vi.fn(),
+    }))
+      .acquire("t")
+      .attach(document.createElement("div"));
+    focus.mockClear();
+  });
+  afterEach(() => resetDefaultTerminalRuntimeRegistryForTests());
+
+  it("gives the keyboard to the terminal after the last tab", async () => {
+    await show("a.ts", "b.ts");
+    act(() => tab("b.ts").focus());
+    await userEvent.keyboard("{Delete}");
+    expect(tab("a.ts")).toHaveFocus();
+    expect(focus).not.toHaveBeenCalled();
+    await userEvent.keyboard("{Delete>}");
+    expect(names()).toEqual([]);
+    expect(focus).toHaveBeenCalledOnce();
+    // Still held down. The shell would take it.
+    expect(fireEvent.keyDown(document.body, held("Delete"))).toBe(false);
+    await userEvent.keyboard("{/Delete}");
+  });
+
+  it("does not answer a terminal with the key that closes it", async () => {
+    await show("a.ts");
+    screen.getByRole("button", { name: "Close the editor" }).focus();
+    await userEvent.keyboard("{Enter>}");
+    expect(store().isOpen).toBe(false);
+    expect(focus).toHaveBeenCalledOnce();
+    expect(fireEvent.keyDown(document.body, held("Enter"))).toBe(false);
+    await userEvent.keyboard("{/Enter}");
   });
 });
 

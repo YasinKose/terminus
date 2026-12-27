@@ -30,6 +30,7 @@ const ctx = {
   toggleSnippetsPanel: vi.fn(),
   toggleTasksPanel: vi.fn(),
   toggleTmuxPanel: vi.fn(),
+  toggleEditor: vi.fn(),
   openPalette: vi.fn(),
   newWorkspace: vi.fn(),
   newTerminal: vi.fn(),
@@ -95,6 +96,14 @@ describe("commandRegistry", () => {
     const [bash] = filterCommands(cmds, "git bash");
     await bash?.run();
     expect(ctx.newTerminal).toHaveBeenLastCalledWith("bash");
+  });
+
+  it("has the editor, which is found by what is in it", async () => {
+    const [editor, ...others] = filterCommands(buildCommands(ctx), "code");
+    expect(others).toEqual([]);
+    expect(editor).toMatchObject({ id: "toggleEditor", label: "Toggle editor" });
+    await editor?.run();
+    expect(ctx.toggleEditor).toHaveBeenCalledOnce();
   });
 
   it("runs command functions", async () => {

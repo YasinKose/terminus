@@ -1,7 +1,9 @@
 import { useEffect } from "react";
 import { useOverlays } from "@/components/ui/overlay-mark";
 import type { CommandContext } from "@/features/command-palette/commandRegistry";
+import { isInCode, ownsChord } from "@/features/editor/keys";
 import { isDropped } from "@/lib/utils/dropHeldKey";
+import { detectDesktopPlatform } from "@/platform/detection";
 import {
   chordFromKeyboardEvent,
   isUnmodifiedTerminalKeystroke,
@@ -75,6 +77,9 @@ function runCommand(id: ShortcutCommandId, ctx: CommandContext): void {
     case "toggleSidebar":
       ctx.toggleSidebar();
       break;
+    case "toggleEditor":
+      ctx.toggleEditor();
+      break;
     case "nextWorkspace":
       void ctx.nextWorkspace();
       break;
@@ -123,7 +128,12 @@ export function ShortcutHost({ context }: { context: CommandContext }) {
       if (shortcutRecording) return;
 
       const target = e.target as HTMLElement | null;
-      if (isEditableTarget(target) && !isTerminalInputTarget(target)) {
+      const hasCode = target instanceof Element && isInCode(target);
+      if (
+        isEditableTarget(target) &&
+        !isTerminalInputTarget(target) &&
+        !hasCode
+      ) {
         return;
       }
 
@@ -131,6 +141,7 @@ export function ShortcutHost({ context }: { context: CommandContext }) {
       if (isUnmodifiedTerminalKeystroke(chord)) {
         return;
       }
+      if (hasCode && ownsChord(chord, detectDesktopPlatform())) return;
       if (useOverlays.getState().isNavigating || isDropped(e)) return;
       const id = matchCommand(shortcuts, chord);
       if (!id || id === "switchTerminal") return;
@@ -138,8 +149,8 @@ export function ShortcutHost({ context }: { context: CommandContext }) {
       e.stopPropagation();
       // What it would act on is behind a dialog or a menu.
       if (useOverlays.getState().open > 0) return;
-      // Held down it would close one terminal after the other.
-      if (e.repeat && id === "closePane") return;
+      // Held down it would close one after the other, or open and close.
+      if (e.repeat && (id === "closePane" || id === "toggleEditor")) return;
       runCommand(id, context);
     };
 

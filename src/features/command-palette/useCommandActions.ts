@@ -1,6 +1,8 @@
 import { useCallback, useMemo } from "react";
 import { toast } from "sonner";
-import { hidesTerminals, revealTerminals } from "@/features/editor/editorStore";
+import { closeChosenTab, toggleEditor } from "@/features/editor/editorActions";
+import { hidesTerminals } from "@/features/editor/editorStore";
+import { isEditorMeant } from "@/features/editor/focusCode";
 import { useAttentionStore } from "@/features/notifications/attention";
 import { findTerminal } from "@/features/notifications/findTerminal";
 import { shownTerminal } from "@/features/notifications/goToTerminal";
@@ -108,9 +110,10 @@ export function useCommandActions(options: {
   );
 
   const closePane = useCallback(() => {
-    // The terminal behind the editor is not what the user means.
-    if (hidesTerminals() && !useUiStore.getState().previewed) {
-      revealTerminals();
+    // The terminal beside the editor, or behind it, is not what the user means.
+    const isPreview = useUiStore.getState().previewed !== null;
+    if (!isPreview && (hidesTerminals() || isEditorMeant())) {
+      closeChosenTab();
       return;
     }
     const paneId = shownTerminal();
@@ -232,6 +235,7 @@ export function useCommandActions(options: {
         void toggleFocusPane();
       },
       toggleZen: toggleZenMode,
+      toggleEditor,
       toggleGitPanel,
       toggleSnippetsPanel,
       toggleTasksPanel,

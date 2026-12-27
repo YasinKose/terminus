@@ -10,6 +10,10 @@ import {
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppShell } from "@/app/AppShell";
+import {
+  resetEditorForTests,
+  useEditorStore,
+} from "@/features/editor/editorStore";
 import { createTerminalLeaf } from "@/features/panes/model";
 import { parseRoot } from "@/features/panes/parseRoot";
 import { collectTerminals } from "@/features/panes/tree";
@@ -20,6 +24,10 @@ import {
 import { useProfileStore } from "@/features/profiles/profileStore";
 import { useSessionMemory } from "@/features/sessions/sessionMemory";
 import { useSettingsStore } from "@/features/settings/settingsStore";
+import {
+  getDefaultTerminalRuntimeRegistry,
+  resetDefaultTerminalRuntimeRegistryForTests,
+} from "@/features/terminal/runtime";
 import { useUiStore } from "@/features/ui/uiStore";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import type {
@@ -28,7 +36,9 @@ import type {
 } from "@/lib/tauri/contracts";
 import type { WorkspaceApi } from "@/lib/tauri/workspaces";
 import { useRecoveryStore } from "@/features/settings/recoveryStore";
+import type { EditorApi } from "@/lib/tauri/editor";
 import type { RecoveryApi } from "@/lib/tauri/recovery";
+import { stubWorkspaceWidth } from "@/test/workspaceWidth";
 
 vi.mock("@/features/terminal/TerminalPane", () => ({
   TerminalPane: ({ sessionId }: { sessionId: string }) => (
@@ -473,6 +483,114 @@ describe("chrome toolbar discoverability", () => {
           name: "New terminal with another profile",
         }),
       ).toBeNull();
+    });
+  });
+
+  describe("the editor", () => {
+    const focus = vi.fn();
+    const store = () => useEditorStore.getState();
+
+    async function openShell() {
+      const api = createMockApi({
+        projects: [project("p1", "/a", "w1")],
+        workspaces: [
+          workspace("w1", "p1", "Main", 0, {
+            rootJson: JSON.stringify(createTerminalLeaf("t1")),
+            activePaneId: "t1",
+          }),
+        ],
+      });
+      resetStores(api);
+      store().setApi({
+        read: async (_, path) => ({
+          path,
+          text: "text",
+          version: "v1",
+          stamp: "s1",
+          lineEnding: "lf",
+          hasBom: false,
+          byteSize: 4,
+          readOnly: null,
+        }),
+      } as Partial<EditorApi> as EditorApi);
+      await useProjectStore.getState().bootstrap();
+      await useProjectStore.getState().selectProject("p1");
+      await store().openFile({ projectId: "p1", root: "/a" }, "a.ts");
+      store().setOpen(false);
+      getDefaultTerminalRuntimeRegistry(() => ({
+        open: vi.fn(),
+        write: vi.fn(),
+        focus,
+        fit: vi.fn(),
+        dispose: vi.fn(),
+      }))
+        .acquire("t1")
+        .attach(document.createElement("div"));
+      return within(renderShell(api).container);
+    }
+
+    beforeEach(() => {
+      resetEditorForTests();
+      stubWorkspaceWidth(1400);
+    });
+    afterEach(() => {
+      cleanup();
+      resetEditorForTests();
+      resetDefaultTerminalRuntimeRegistryForTests();
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    });
+
+    it("opens and closes with its button, left of the one for Git", async () => {
+      const shell = await openShell();
+      const button = shell.getByRole("button", { name: /^Show editor \(/ });
+      expect(button).toHaveAttribute("aria-pressed", "false");
+      expect(button.nextElementSibling).toBe(
+        shell.getByTestId("titlebar-git-panel"),
+      );
+      await userEvent.click(button);
+      expect(button).toHaveAttribute("aria-pressed", "true");
+      expect(button).toHaveAccessibleName(/^Hide editor \(/);
+      const code = await shell.findByRole("textbox", { name: "Text of a.ts" });
+      await waitFor(() => expect(code).toHaveFocus());
+
+      focus.mockClear();
+      await userEvent.click(button);
+      expect(button).toHaveAttribute("aria-pressed", "false");
+      expect(focus).toHaveBeenCalledOnce();
+      expect(store().tabs).toHaveLength(1);
+    });
+
+    it("gets no line from the Enter that still is held down on its button", async () => {
+      const shell = await openShell();
+      shell.getByTestId("titlebar-editor").focus();
+      await userEvent.keyboard("{Enter>}");
+      const code = await shell.findByRole("textbox", { name: "Text of a.ts" });
+      await waitFor(() => expect(code).toHaveFocus());
+      const held = { key: "Enter", code: "Enter", repeat: true };
+      expect(fireEvent.keyDown(code, held)).toBe(false);
+      await userEvent.keyboard("{/Enter}");
+      expect(code).toHaveTextContent(/^text$/);
+      expect(store().tabs[0]?.isDirty).toBe(false);
+    });
+
+    it("opens and closes from the compact overflow menu", async () => {
+      const shell = await openShell();
+      const choose = async (name: string) => {
+        fireEvent.pointerDown(shell.getByTestId("titlebar-overflow-menu"), {
+          button: 0,
+          ctrlKey: false,
+        });
+        await userEvent.click(await screen.findByRole("menuitem", { name }));
+      };
+      await choose("Show editor");
+      const code = await shell.findByRole("textbox", { name: "Text of a.ts" });
+      await waitFor(() => expect(code).toHaveFocus());
+      focus.mockClear();
+      await choose("Hide editor");
+      expect(store().isOpen).toBe(false);
+      await waitFor(() => expect(focus).toHaveBeenCalled());
+      expect(shell.getByTestId("titlebar-overflow-menu")).not.toHaveFocus();
     });
   });
 

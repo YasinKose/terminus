@@ -18,6 +18,10 @@ import {
 import { useUiStore } from "@/features/ui/uiStore";
 import { useGitStore } from "@/features/git/gitStore";
 import {
+  getDefaultTerminalRuntimeRegistry,
+  resetDefaultTerminalRuntimeRegistryForTests,
+} from "@/features/terminal/runtime";
+import {
   resetClaudeResumeForTests,
   setClaudeApi,
 } from "@/features/claude/resume";
@@ -44,6 +48,11 @@ import type { RecoveryApi } from "@/lib/tauri/recovery";
 import type { EditorApi } from "@/lib/tauri/editor";
 import type { GitApi } from "@/lib/tauri/git";
 import { tauriSettingsApi } from "@/lib/tauri/settings";
+import * as detection from "@/platform/detection";
+import {
+  resetCloseRequestStoreForTests,
+  useCloseRequestStore,
+} from "@/stores/closeRequestStore";
 import { stubWorkspaceWidth } from "@/test/workspaceWidth";
 
 vi.mock("@/features/terminal/TerminalPane", () => ({
@@ -737,6 +746,117 @@ describe("App shell", () => {
       expect(terminals().closest("[inert]")).not.toBeNull();
       // Over the terminals only, not over the panel beside them.
       expect(editor()!.parentElement).not.toContainElement(gitPanel());
+    });
+
+    describe("and the keyboard", () => {
+      beforeEach(() => {
+        vi.spyOn(detection, "detectDesktopPlatform").mockReturnValue("macos");
+        // As a browser does it: nothing behind the editor gets the keyboard.
+        const focus = () => {
+          if (terminals().closest("[inert]")) return;
+          terminals().tabIndex = -1;
+          terminals().focus();
+        };
+        getDefaultTerminalRuntimeRegistry(() => ({
+          open: vi.fn(),
+          write: vi.fn(),
+          focus,
+          fit: vi.fn(),
+          dispose: vi.fn(),
+        }))
+          .acquire("t1")
+          .attach(document.createElement("div"));
+        resetCloseRequestStoreForTests();
+      });
+      afterEach(() => resetDefaultTerminalRuntimeRegistryForTests());
+
+      const keys = (text: string) => userEvent.keyboard(text);
+      const toggle = "{Meta>}e{/Meta}";
+      const palette = () =>
+        screen.findByRole("textbox", { name: "Search commands" });
+      const hasTerminal = () => waitFor(() => expect(terminals()).toHaveFocus());
+      const hasCode = () => waitFor(() => expect(code()).toHaveFocus());
+
+      it.each([
+        ["beside the terminals", 1400],
+        ["over the terminals", 464],
+      ])("follow the shortcut %s", async (_, width) => {
+        await showShell(width);
+        await openFile();
+        await hasCode();
+        await keys(toggle);
+        expect(editor()).toBeNull();
+        expect(terminals()).toHaveFocus();
+        await keys(toggle);
+        await hasCode();
+        expect(tabs()).toEqual(["app.ts"]);
+      });
+
+      it.each([
+        ["beside the terminals", 1400],
+        ["over the terminals", 464],
+      ])("follow the palette %s", async (_, width) => {
+        await showShell(width);
+        await openFile();
+        await hasCode();
+        for (const gets of [hasTerminal, hasCode]) {
+          await keys("{Meta>}k{/Meta}");
+          await userEvent.type(await palette(), "toggle editor{Enter}");
+          await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+          await gets();
+        }
+        expect(tabs()).toEqual(["app.ts"]);
+      });
+
+      it("come back to where they were after the palette", async () => {
+        await showShell(1400);
+        await openFile();
+        await hasCode();
+        await keys("{Meta>}k{/Meta}");
+        await palette();
+        await keys("{Escape}");
+        await hasCode();
+        act(() => {
+          terminals().tabIndex = -1;
+          terminals().focus();
+        });
+        await keys("{Meta>}k{/Meta}");
+        await palette();
+        await keys("{Escape}");
+        await hasTerminal();
+      });
+
+      it("go through the terminals from the code, or back to it", async () => {
+        await showShell(1400);
+        useTerminalStore.getState().ensureSession("t1", "p1");
+        useTerminalStore.getState().ensureSession("t2", "p1");
+        await openFile();
+        await hasCode();
+        await keys("{Control>}{Tab}{Escape}{/Control}");
+        await hasCode();
+        expect(code()).toHaveTextContent(/^text of src\/app.ts$/);
+        await keys("{Control>}{Tab}{/Control}");
+        await waitFor(() =>
+          expect(useWorkspaceStore.getState().activeWorkspaceId).toBe("w2"),
+        );
+      });
+
+      it("close the file with the shortcut and with the palette, and no terminal", async () => {
+        await showShell(1400);
+        await openFile();
+        await hasCode();
+        await keys("{Meta>}w{/Meta}");
+        expect(tabs()).toEqual([]);
+        await hasTerminal();
+
+        await openFile();
+        await hasCode();
+        await keys("{Meta>}k{/Meta}");
+        await userEvent.type(await palette(), "close pane{Enter}");
+        expect(tabs()).toEqual([]);
+        await hasTerminal();
+        expect(useCloseRequestStore.getState().request).toBeNull();
+      });
     });
   });
 

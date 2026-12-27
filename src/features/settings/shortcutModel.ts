@@ -17,6 +17,7 @@ export type ShortcutCommandId =
   | "toggleFocus"
   | "toggleZen"
   | "toggleSidebar"
+  | "toggleEditor"
   | "nextWorkspace"
   | "prevWorkspace"
   | "openSettings"
@@ -67,6 +68,7 @@ export const SHORTCUT_COMMANDS: {
   { id: "toggleFocus", label: "Focus pane" },
   { id: "toggleZen", label: "Toggle zen mode" },
   { id: "toggleSidebar", label: "Toggle sidebar" },
+  { id: "toggleEditor", label: "Toggle editor" },
   { id: "nextWorkspace", label: "Next workspace" },
   { id: "prevWorkspace", label: "Previous workspace" },
   { id: "openSettings", label: "Open settings" },
@@ -129,7 +131,13 @@ export const SHORTCUT_GROUPS = [
   },
   {
     id: "app",
-    commands: ["commandPalette", "openSettings", "toggleSidebar", "toggleZen"],
+    commands: [
+      "commandPalette",
+      "openSettings",
+      "toggleEditor",
+      "toggleSidebar",
+      "toggleZen",
+    ],
   },
 ] as const satisfies readonly {
   id: string;
@@ -152,6 +160,7 @@ export const DEFAULT_SHORTCUTS: ShortcutMap = {
   toggleFocus: { key: "f", meta: true, ctrl: false, alt: false, shift: true },
   toggleZen: { key: "z", meta: true, ctrl: false, alt: false, shift: true },
   toggleSidebar: { key: "b", meta: true, ctrl: false, alt: false, shift: false },
+  toggleEditor: { key: "e", meta: true, ctrl: false, alt: false, shift: false },
   nextWorkspace: { key: "]", meta: true, ctrl: false, alt: false, shift: false },
   prevWorkspace: { key: "[", meta: true, ctrl: false, alt: false, shift: false },
   openSettings: { key: ",", meta: true, ctrl: false, alt: false, shift: false },
@@ -269,6 +278,7 @@ export function defaultShortcutsForPlatform(
       alt: false,
       shift: true,
     },
+    toggleEditor: { key: "e", meta: false, ctrl: true, alt: false, shift: true },
     nextWorkspace: {
       key: "pagedown",
       meta: false,

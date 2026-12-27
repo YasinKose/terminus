@@ -219,7 +219,7 @@
         "splitHorizontal": "Does the same as “New terminal”: opens another one to the right.",
         "splitVertical": "Opens a new terminal below the one you are in, in the same folder.",
         "hidePane": "Takes the terminal off the screen; what runs in it goes on. The list on the left brings it back.",
-        "closePane": "Closes the terminal and ends what runs in it; what runs in tmux goes on. Asks first if confirmation is on. If a file of the Git panel is open, it only closes that.",
+        "closePane": "Closes the terminal and ends what runs in it; what runs in tmux goes on. Asks first if confirmation is on. In the editor, or when that covers the terminals, it closes the open file instead.",
         "switchTerminal": "A short press goes to the terminal you used last. Keep all but the last key held for a list of all terminals, press the last one to move on, and let go on the one you want. Shift goes backwards.",
         "previousTerminal": "After the list, a notification or a search took you elsewhere, goes back to the terminal you came from. Press again for the one before that.",
         "focusPaneLeft": "Goes to the terminal on the left of the screen.",
@@ -242,6 +242,7 @@
         "prevWorkspace": "Goes to the previous workspace of the open project; before the first one, to the last.",
         "commandPalette": "Opens a list of commands to search. It also takes you to projects and to the workspaces of the open one.",
         "openSettings": "Opens this window.",
+        "toggleEditor": "Opens the editor beside the terminals and goes to its file. Press again to close it; its files stay open for the next time.",
         "toggleSidebar": "Hides or shows the list on the left. The project icons stay.",
         "toggleZen": "Hides the list on the left together with the project icons. Press again to bring them back."
       }
@@ -307,6 +308,7 @@
     "toggleSidebar": "Toggle sidebar",
     "toggleFocus": "Focus pane",
     "toggleZen": "Toggle zen mode",
+    "toggleEditor": "Toggle editor",
     "toggleGitPanel": "Toggle git panel",
     "toggleSnippetsPanel": "Toggle snippets panel",
     "toggleTasksPanel": "Toggle tasks panel",
@@ -545,6 +547,8 @@
   },
   "editor": {
     "region": "Editor",
+    "show": "Show editor",
+    "hide": "Hide editor",
     "close": "Close the editor",
     "resize": "Resize the editor",
     "tabs": "Open files",

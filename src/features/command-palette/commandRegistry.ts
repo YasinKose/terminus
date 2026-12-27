@@ -16,6 +16,7 @@ export type CommandContext = {
   toggleSidebar: () => void;
   toggleFocus: () => void;
   toggleZen: () => void;
+  toggleEditor: () => void;
   toggleGitPanel: () => void;
   toggleSnippetsPanel: () => void;
   toggleTasksPanel: () => void;
@@ -80,6 +81,12 @@ export function buildCommands(
       label: t("commands.toggleZen"),
       keywords: ["zen", "sidebar", "distraction"],
       run: () => ctx.toggleZen(),
+    },
+    {
+      id: "toggleEditor",
+      label: t("commands.toggleEditor"),
+      keywords: ["file", "code", "edit"],
+      run: () => ctx.toggleEditor(),
     },
     {
       id: "toggleGitPanel",

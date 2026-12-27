@@ -221,6 +221,55 @@ describe("shortcutModel", () => {
     expect(parsed?.newTerminal.meta).toBe(false);
   });
 
+  describe("the keys of the editor", () => {
+    const chord = (key: string, more: Partial<ShortcutChord>) => ({
+      key,
+      meta: false,
+      ctrl: false,
+      alt: false,
+      shift: false,
+      ...more,
+    });
+
+    it("are Command and E, elsewhere Control, Shift, and E, and are free", () => {
+      for (const platform of ["macos", "windows", "linux", "unknown"] as const) {
+        const map = defaultShortcutsForPlatform(platform);
+        expect(map.toggleEditor).toEqual(
+          platform === "macos"
+            ? chord("e", { meta: true })
+            : chord("e", { ctrl: true, shift: true }),
+        );
+        expect(findConflicts(map)).toEqual([]);
+      }
+    });
+
+    it.each(["macos", "linux"] as const)(
+      "come to who has saved shortcuts before there was an editor, on %s",
+      (platform) => {
+        const defaults = defaultShortcutsForPlatform(platform);
+        const { toggleEditor: _new, ...before } = defaults;
+        const saved = { ...before, newTerminal: chord("m", { meta: true }) };
+        expect(parseShortcutMap(saved, defaults)).toEqual({
+          ...saved,
+          toggleEditor: defaults.toggleEditor,
+        });
+      },
+    );
+
+    it.each(["macos", "linux"] as const)(
+      "stay with the command that the user gave them to, on %s",
+      (platform) => {
+        const defaults = defaultShortcutsForPlatform(platform);
+        const { toggleEditor, ...before } = defaults;
+        const saved = { ...before, splitVertical: toggleEditor };
+        const map = parseShortcutMap(saved, defaults)!;
+        expect(map.toggleEditor.key).toBe("");
+        expect(matchCommand(map, toggleEditor)).toBe("splitVertical");
+        expect(findConflicts(map)).toEqual([]);
+      },
+    );
+  });
+
   describe("saved macOS split shortcuts", () => {
     const ctrlD = { key: "d", meta: false, ctrl: true, alt: false, shift: false };
     const legacy: ShortcutMap = {

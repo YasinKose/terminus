@@ -1,7 +1,14 @@
-import { act, cleanup, render } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { act, cleanup, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OverlayMark, useOverlays } from "@/components/ui/overlay-mark";
+import {
+  resetEditorForTests,
+  useEditorStore,
+} from "@/features/editor/editorStore";
+import { hadKeyboard, noteShownCode } from "@/features/editor/focusCode";
 import { createTerminalLeaf } from "@/features/panes/model";
+import { useProjectStore } from "@/features/projects/projectStore";
+import { useUiStore } from "@/features/ui/uiStore";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import {
   getDefaultTerminalRuntimeRegistry,
@@ -79,4 +86,150 @@ it("takes it from nothing that has it, nor from the next dialog", () => {
   container.querySelector("input")!.focus();
   act(() => vi.runAllTimers());
   expect(focus).not.toHaveBeenCalled();
+});
+
+describe("with an editor", () => {
+  let endCode = () => {};
+
+  /** A dialog whose field takes the keyboard at once, as in the palette. */
+  function Editor({ dialogs }: { dialogs: number }) {
+    useKeyboardHome();
+    return (
+      <>
+        <section data-editor>
+          <button type="button">a.ts</button>
+          <div data-editor-code>
+            <textarea aria-label="code" />
+          </div>
+        </section>
+        {Array.from({ length: dialogs }, (_, index) => (
+          <div key={index}>
+            <OverlayMark />
+            <input autoFocus aria-label={`dialog ${index}`} />
+          </div>
+        ))}
+      </>
+    );
+  }
+
+  const code = () => screen.getByRole("textbox", { name: "code" });
+  const editor = (state: { isOpen?: boolean; covers?: boolean }) =>
+    act(() => useEditorStore.setState(state));
+
+  /** With one file that is chosen. */
+  function show() {
+    useProjectStore.setState({ activeProjectId: "p" });
+    useEditorStore.setState({
+      isOpen: true,
+      covers: false,
+      selected: { p: "tab" },
+    });
+    const { rerender } = render(<Editor dialogs={0} />);
+    endCode = noteShownCode({ tabId: "tab", focus: () => code().focus() });
+    act(() => vi.runAllTimers());
+    return (dialogs: number) => rerender(<Editor dialogs={dialogs} />);
+  }
+  const settle = () => act(() => vi.runAllTimers());
+
+  afterEach(() => {
+    endCode();
+    resetEditorForTests();
+    useProjectStore.setState({ activeProjectId: null });
+    useUiStore.setState({ previewed: null });
+  });
+
+  it("gives the keyboard back to the code if it was there", () => {
+    const open = show();
+    code().focus();
+    expect(hadKeyboard()).toBe(false);
+    open(1);
+    expect(screen.getByRole("textbox", { name: "dialog 0" })).toHaveFocus();
+    expect(hadKeyboard()).toBe(true);
+    open(0);
+    settle();
+    expect(code()).toHaveFocus();
+    expect(focus).not.toHaveBeenCalled();
+    expect(hadKeyboard()).toBe(false);
+  });
+
+  it("remembers it over several dialogs, one after the other", () => {
+    const open = show();
+    code().focus();
+    open(1);
+    open(0);
+    open(2);
+    settle();
+    open(1);
+    settle();
+    open(0);
+    settle();
+    expect(code()).toHaveFocus();
+  });
+
+  it("gives it to the terminal if it was somewhere else, also next time", () => {
+    const open = show();
+    for (const place of [code(), screen.getByRole("button"), null]) {
+      code().blur();
+      place?.focus();
+      focus.mockClear();
+      open(1);
+      open(0);
+      settle();
+      expect(focus).toHaveBeenCalledTimes(place === code() ? 0 : 1);
+    }
+  });
+
+  it.each([
+    ["was closed meanwhile", { isOpen: false, covers: false }],
+    ["covers the terminals no longer", { covers: false }],
+  ])("gives it to the terminal when the area %s", (_, state) => {
+    const open = show();
+    editor({ covers: true });
+    code().focus();
+    open(1);
+    editor(state);
+    open(0);
+    settle();
+    expect(focus).toHaveBeenCalledOnce();
+    expect(code()).not.toHaveFocus();
+  });
+
+  it("gives it to a terminal that was just chosen", () => {
+    const open = show();
+    code().focus();
+    open(1);
+    act(() => useUiStore.setState({ previewed: "t" }));
+    open(0);
+    settle();
+    expect(focus).toHaveBeenCalledOnce();
+  });
+
+  it("gives it to the code of an area that was opened from there", () => {
+    const open = show();
+    editor({ isOpen: false });
+    open(1);
+    editor({ isOpen: true });
+    open(0);
+    settle();
+    expect(code()).toHaveFocus();
+  });
+
+  it("gives it to the code when no terminal is in sight", () => {
+    const open = show();
+    editor({ covers: true });
+    open(1);
+    open(0);
+    settle();
+    expect(code()).toHaveFocus();
+  });
+
+  it("gives it to the terminal when no file is chosen", () => {
+    const open = show();
+    code().focus();
+    open(1);
+    act(() => useEditorStore.setState({ selected: { p: null } }));
+    open(0);
+    settle();
+    expect(focus).toHaveBeenCalledOnce();
+  });
 });

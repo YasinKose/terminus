@@ -2,6 +2,8 @@ import { useEffect, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { CircleIcon, XIcon } from "@/components/icons";
 import { cn } from "@/lib/utils/cn";
+import { dropHeldKey } from "@/lib/utils/dropHeldKey";
+import { focusShownTerminal } from "./editorActions";
 import {
   fileName,
   hasUnsavedText,
@@ -9,13 +11,7 @@ import {
   useEditorStore,
   type EditorTab,
 } from "./editorStore";
-import { focusCode } from "./focusCode";
-
-/** The tab that the panel below it is named after. */
-export const tabElementId = (id: string) => `${id}-tab`;
-
-const focusTab = (id: string) =>
-  document.getElementById(tabElementId(id))?.focus();
+import { focusCode, focusTab, tabElementId } from "./focusCode";
 
 type EditorTabsProps = {
   tabs: EditorTab[];
@@ -39,9 +35,12 @@ export function EditorTabs({ tabs, selectedId, panelId }: EditorTabsProps) {
     const index = tabs.indexOf(tab);
     if (event.key === "Delete") {
       event.preventDefault();
+      // Held down it would go on in the next tab, or in the terminal.
+      dropHeldKey(event);
       requestCloseTab(tab.id);
       const next = useEditorStore.getState().selected[tab.projectId];
       if (next) focusTab(next);
+      else focusShownTerminal();
       return;
     }
     const next = {

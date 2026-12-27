@@ -8,11 +8,13 @@ import { useUiStore } from "@/features/ui/uiStore";
 import type { ReadOnlyReason } from "@/lib/tauri/editor";
 import { openFile as openInUsersEditor } from "@/lib/tauri/files";
 import { cn } from "@/lib/utils/cn";
+import { dropMenuKey } from "@/lib/utils/dropHeldKey";
 import { CodeEditor, languageOf } from "./CodeEditor";
+import { closeEditor } from "./editorActions";
 import { EditorDivider } from "./EditorDivider";
 import { fileName, useEditorStore, type EditorTab } from "./editorStore";
-import { EditorTabs, tabElementId } from "./EditorTabs";
-import { focusCode } from "./focusCode";
+import { EditorTabs } from "./EditorTabs";
+import { focusCode, tabElementId } from "./focusCode";
 import { useRoom } from "./useRoom";
 
 /** Beside the terminals, or over them when there is no room for both. */
@@ -26,7 +28,6 @@ export function EditorArea({ projectId }: { projectId: string }) {
   );
   const selectedId = useEditorStore((s) => s.selected[projectId] ?? null);
   const selected = tabs.find((tab) => tab.id === selectedId) ?? null;
-  const setOpen = useEditorStore((s) => s.setOpen);
   const { covers, width, minWidth, maxWidth, currentWidth, setWidth, keepWidth } =
     useRoom();
   // The terminal that the user looks at is behind it.
@@ -65,7 +66,8 @@ export function EditorArea({ projectId }: { projectId: string }) {
         )}
         <ToolbarIconButton
           label={t("editor.close")}
-          onClick={() => setOpen(false)}
+          onKeyDown={dropMenuKey}
+          onClick={closeEditor}
         >
           <XIcon className="size-4" aria-hidden />
         </ToolbarIconButton>

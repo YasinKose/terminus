@@ -1,5 +1,7 @@
+import { useOverlays } from "@/components/ui/overlay-mark";
 import { useProjectStore } from "@/features/projects/projectStore";
 import { useEditorStore } from "./editorStore";
+import { isInCode, isInEditor } from "./keys";
 
 type ShownCode = { tabId: string; focus: () => void };
 
@@ -7,16 +9,35 @@ let shown: ShownCode | null = null;
 /** Asked for before the file was there, and who had the keyboard then. */
 let wanted: { tabId: string; from: Element | null } | null = null;
 
-/** Gives the keyboard to the chosen file, as soon as its text is shown. */
-export function focusCode(): void {
+/** The tab that the panel below it is named after. */
+export const tabElementId = (id: string) => `${id}-tab`;
+
+export const focusTab = (id: string) =>
+  document.getElementById(tabElementId(id))?.focus();
+
+/** The file that the user sees when the area is open. */
+export function chosenTab(): string | null {
   const { activeProjectId } = useProjectStore.getState();
   const { selected } = useEditorStore.getState();
-  const tabId = activeProjectId && selected[activeProjectId];
+  return (activeProjectId && selected[activeProjectId]) || null;
+}
+
+/**
+ * Gives the keyboard to the chosen file, as soon as its text is shown. False
+ * when there is none, or when it is not on its way.
+ */
+export function focusCode(): boolean {
+  const tabId = chosenTab();
   wanted = null;
-  if (!tabId) return;
+  if (!tabId) return false;
   // Until the next drawing it can still be the text of another file.
-  if (shown?.tabId === tabId) shown.focus();
-  else wanted = { tabId, from: document.activeElement };
+  if (shown?.tabId === tabId) {
+    shown.focus();
+    return true;
+  }
+  wanted = { tabId, from: document.activeElement };
+  const { tabs } = useEditorStore.getState();
+  return tabs.some(({ id, phase }) => id === tabId && phase === "loading");
 }
 
 function giveKeyboard(): void {
@@ -37,3 +58,11 @@ export function noteShownCode(code: ShownCode): () => void {
     if (shown === code) shown = null;
   };
 }
+
+/** Whether the code had the keyboard before the open dialogs and menus. */
+export const hadKeyboard = (): boolean => isInCode(useOverlays.getState().from);
+
+/** The keyboard is in the editor, or was before the palette was opened. */
+export const isEditorMeant = (): boolean =>
+  isInEditor(document.activeElement) ||
+  isInEditor(useOverlays.getState().from);

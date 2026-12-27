@@ -2,6 +2,7 @@ import { useRef } from "react";
 import {
   CaretRightIcon,
   CheckSquareIcon,
+  CodeIcon,
   CommandIcon,
   DotsThreeIcon,
   DownloadSimpleIcon,
@@ -23,6 +24,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { toggleEditor } from "@/features/editor/editorActions";
+import { useEditorStore } from "@/features/editor/editorStore";
 import {
   ProfileChoiceMenu,
   useNewTerminalChoices,
@@ -72,6 +75,8 @@ export function Titlebar({
   const toggleSidebar = useUiStore((s) => s.toggleSidebar);
   const sidebarCollapsed = useUiStore((s) => s.sidebarCollapsed);
   const sidePanel = useUiStore((s) => s.sidePanel);
+  const editorOpen = useEditorStore((s) => s.isOpen);
+  const editorLabel = editorOpen ? t("editor.hide") : t("editor.show");
   const toggleGitPanel = useUiStore((s) => s.toggleGitPanel);
   const toggleSnippetsPanel = useUiStore((s) => s.toggleSnippetsPanel);
   const toggleTasksPanel = useUiStore((s) => s.toggleTasksPanel);
@@ -79,9 +84,9 @@ export function Titlebar({
   const setSettingsOpen = useSettingsStore((s) => s.setSettingsOpen);
   const shortcuts = useSettingsStore((s) => s.shortcuts);
   const terminalChoices = useNewTerminalChoices();
-  const opensTerminal = useRef(false);
+  const movesKeyboard = useRef(false);
   const openWith = (open: () => void) => {
-    opensTerminal.current = true;
+    movesKeyboard.current = true;
     open();
   };
   const updateVersion = useUpdateStore((s) => s.update?.version);
@@ -244,6 +249,17 @@ export function Titlebar({
             </>
           ) : null}
           <ToolbarIconButton
+            label={editorLabel}
+            shortcut={chordLabel(shortcuts, "toggleEditor")}
+            pressed={editorOpen}
+            // Code or terminal get the keyboard while the key is still down.
+            onKeyDown={dropMenuKey}
+            onClick={toggleEditor}
+            data-testid="titlebar-editor"
+          >
+            <CodeIcon aria-hidden className="size-4" />
+          </ToolbarIconButton>
+          <ToolbarIconButton
             label={
               sidePanel === "git"
                 ? t("titlebar.hideGit")
@@ -312,7 +328,7 @@ export function Titlebar({
 
         <DropdownMenu
           onOpenChange={(open) => {
-            if (open) opensTerminal.current = false;
+            if (open) movesKeyboard.current = false;
           }}
         >
           <DropdownMenuTrigger asChild>
@@ -334,8 +350,8 @@ export function Titlebar({
             className="max-w-80 min-w-52"
             onKeyDown={dropMenuKey}
             onCloseAutoFocus={(event) => {
-              // The keyboard goes to the new terminal then, not to the button.
-              if (opensTerminal.current) event.preventDefault();
+              // It goes to the code or to a terminal then, not to the button.
+              if (movesKeyboard.current) event.preventDefault();
             }}
           >
             {onNewTerminal ? (
@@ -380,6 +396,10 @@ export function Titlebar({
               </DropdownMenuItem>
             ) : null}
             <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => openWith(toggleEditor)}>
+              <CodeIcon aria-hidden />
+              {editorLabel}
+            </DropdownMenuItem>
             <DropdownMenuItem onSelect={toggleGitPanel}>
               <GitBranchIcon aria-hidden />
               {sidePanel === "git"

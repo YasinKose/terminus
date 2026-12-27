@@ -6,14 +6,21 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import { useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useOverlays } from "@/components/ui/overlay-mark";
 import type { passMessage as PassMessage } from "@/features/agents/pass";
 import { GRACE_MS } from "@/features/agents/useMeantKeys";
 import {
   resetClaudeResumeForTests,
   setClaudeApi,
 } from "@/features/claude/resume";
+import {
+  resetEditorForTests,
+  useEditorStore,
+} from "@/features/editor/editorStore";
+import { noteShownCode } from "@/features/editor/focusCode";
 import {
   resetAttentionForTests,
   useAttentionStore,
@@ -253,6 +260,47 @@ function fadeOut(): void {
     });
   });
 }
+
+it.each(["code", "somewhere else"])(
+  "leaves the keyboard to who had it before: %s",
+  async (place) => {
+    useUiStore.setState({ finderOpen: false });
+    useOverlays.setState({ from: null });
+    /** Like a real one, which takes the keyboard when the finder closes. */
+    function Terminal() {
+      const isFree = useUiStore((s) => !s.finderOpen);
+      const field = useRef<HTMLTextAreaElement>(null);
+      useEffect(() => {
+        if (isFree) field.current?.focus();
+      }, [isFree]);
+      return <textarea ref={field} aria-label="terminal" />;
+    }
+    render(
+      <>
+        <Terminal />
+        <div data-editor-code>
+          <textarea aria-label="code" />
+        </div>
+        <button type="button">somewhere else</button>
+        <TerminalFinder />
+      </>,
+    );
+    const code = screen.getByRole("textbox", { name: "code" });
+    const forget = noteShownCode({ tabId: "tab", focus: () => code.focus() });
+    useEditorStore.setState({ isOpen: true, selected: { shop: "tab" } });
+    (place === "code" ? code : screen.getByRole("button")).focus();
+    act(() => useUiStore.setState({ finderOpen: true }));
+    press("Escape");
+    expect(ui().finderOpen).toBe(false);
+    await act(async () => {
+      await new Promise((done) => setTimeout(done, 20));
+    });
+    const name = place === "code" ? "code" : "terminal";
+    expect(screen.getByRole("textbox", { name })).toHaveFocus();
+    forget();
+    resetEditorForTests();
+  },
+);
 
 it("shows nothing more once it was closed, however quickly", async () => {
   findTerminals.mockResolvedValue(found([["b", null], ["c", null]]));

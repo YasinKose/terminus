@@ -22,6 +22,7 @@ export { CheckCircleIcon } from "@phosphor-icons/react/dist/csr/CheckCircle";
 export { CheckIcon } from "@phosphor-icons/react/dist/csr/Check";
 export { CheckSquareIcon } from "@phosphor-icons/react/dist/csr/CheckSquare";
 export { CircleIcon } from "@phosphor-icons/react/dist/csr/Circle";
+export { CodeIcon } from "@phosphor-icons/react/dist/csr/Code";
 export { CommandIcon } from "@phosphor-icons/react/dist/csr/Command";
 export { DotsSixVerticalIcon } from "@phosphor-icons/react/dist/csr/DotsSixVertical";
 export { DotsThreeIcon } from "@phosphor-icons/react/dist/csr/DotsThree";

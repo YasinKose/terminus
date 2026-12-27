@@ -1,3 +1,4 @@
+import { EditorView } from "@codemirror/view";
 import {
   act,
   cleanup,
@@ -6,7 +7,7 @@ import {
   screen,
 } from "@testing-library/react";
 import { useMemo, useState } from "react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CommandContext } from "@/features/command-palette/commandRegistry";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useOverlays } from "@/components/ui/overlay-mark";
@@ -16,9 +17,21 @@ import {
   SelectItem,
   SelectTrigger,
 } from "@/components/ui/select";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { EditorArea } from "@/features/editor/EditorArea";
+import {
+  resetEditorForTests,
+  useEditorStore,
+} from "@/features/editor/editorStore";
+import { useProjectStore } from "@/features/projects/projectStore";
+import type { EditorApi } from "@/lib/tauri/editor";
 import { dropHeldKey } from "@/lib/utils/dropHeldKey";
+import * as detection from "@/platform/detection";
 import { ShortcutHost } from "./ShortcutHost";
-import { DEFAULT_SHORTCUTS } from "./shortcutModel";
+import {
+  DEFAULT_SHORTCUTS,
+  defaultShortcutsForPlatform,
+} from "./shortcutModel";
 import { useSettingsStore } from "./settingsStore";
 
 function ShortcutHarness() {
@@ -33,7 +46,8 @@ function ShortcutHarness() {
       toggleSnippetsPanel: () => undefined,
       toggleTasksPanel: () => undefined,
       toggleTmuxPanel: () => undefined,
-      openPalette: () => undefined,
+      toggleEditor: () => setLastCommand((before) => `${before} editor`),
+      openPalette: () => setLastCommand("palette"),
       newWorkspace: () => undefined,
       newTerminal: () => undefined,
       newTerminalChoices: [],
@@ -47,7 +61,7 @@ function ShortcutHarness() {
       answerQuestions: () => undefined,
       nextWaiting: () => undefined,
       previousTerminal: () => undefined,
-      findInTerminal: () => undefined,
+      findInTerminal: () => setLastCommand("find"),
       findInTerminals: () => undefined,
       askForTerminal: () => undefined,
       goToCommand: (direction) => setLastCommand(direction),
@@ -269,4 +283,163 @@ describe("ShortcutHost", () => {
       screen.getByRole("status", { name: "Last command" }),
     ).toHaveTextContent("zen");
   });
+});
+
+describe("in the editor", () => {
+  const write = vi.fn<EditorApi["write"]>();
+  const command = () => screen.getByLabelText("Last command").textContent;
+  const code = () => document.querySelector<HTMLElement>(".cm-content")!;
+  const terminal = () => screen.getByRole("textbox", { name: "Terminal input" });
+  /** Gives whether nobody kept the key from the browser. */
+  const press = (
+    target: Element,
+    key: string,
+    modifiers: Partial<KeyboardEventInit> = {},
+  ) => fireEvent.keyDown(target, { key, ...modifiers });
+
+  function on(platform: detection.DesktopPlatform) {
+    vi.spyOn(detection, "detectDesktopPlatform").mockReturnValue(platform);
+    act(() =>
+      useSettingsStore.setState({
+        shortcuts: defaultShortcutsForPlatform(platform),
+      }),
+    );
+  }
+
+  beforeEach(async () => {
+    // jsdom knows nothing of it, and a browser takes the code for a field.
+    Object.defineProperty(HTMLElement.prototype, "isContentEditable", {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.closest("[contenteditable=true]") !== null;
+      },
+    });
+    resetEditorForTests();
+    write.mockReset();
+    useProjectStore.setState({ activeProjectId: "shop" });
+    useEditorStore.getState().setApi({
+      read: async (_, path) => ({
+        path,
+        text: "some text\n",
+        version: "v1",
+        stamp: "s1",
+        lineEnding: "lf",
+        hasBom: false,
+        byteSize: 10,
+        readOnly: null,
+      }),
+      write,
+    } as Partial<EditorApi> as EditorApi);
+    await useEditorStore
+      .getState()
+      .openFile({ projectId: "shop", root: "/shop" }, "a.ts");
+    render(
+      <TooltipProvider>
+        <ShortcutHarness />
+        <EditorArea projectId="shop" />
+        <input aria-label="Name of a branch" />
+      </TooltipProvider>,
+    );
+    expect(code().isContentEditable).toBe(true);
+  });
+
+  afterEach(() => {
+    Reflect.deleteProperty(HTMLElement.prototype, "isContentEditable");
+    vi.restoreAllMocks();
+    useProjectStore.setState({ activeProjectId: null });
+  });
+
+  it("leaves the keys of the code to it", () => {
+    on("macos");
+    const seen = vi.fn();
+    code().addEventListener("keydown", seen);
+    for (const key of ["f", "d", "[", "]"]) {
+      expect(press(code(), key, { metaKey: true })).toBe(true);
+    }
+    // The one that would hide the list on the left.
+    press(code(), "z", { metaKey: true, shiftKey: true });
+    expect(seen).toHaveBeenCalledTimes(5);
+    expect(command()).toBe("none");
+  });
+
+  it("searches in the code, and in its own fields as well", () => {
+    on("linux");
+    const { shortcuts } = useSettingsStore.getState();
+    const find = { ...shortcuts.commandPalette, key: "f", shift: false };
+    act(() =>
+      useSettingsStore.setState({
+        shortcuts: { ...shortcuts, findInTerminal: find },
+      }),
+    );
+    press(code(), "f", { ctrlKey: true });
+    const field = screen.getByRole("textbox", { name: "Find" });
+    press(field, "f", { ctrlKey: true });
+    expect(command()).toBe("none");
+    press(field, "P", { ctrlKey: true, shiftKey: true });
+    expect(command()).toBe("palette");
+  });
+
+  it("runs every other shortcut from the code, and tells it nothing", () => {
+    on("macos");
+    const seen = vi.fn();
+    code().addEventListener("keydown", seen);
+    expect(press(code(), "k", { metaKey: true })).toBe(false);
+    expect(command()).toBe("palette");
+    expect(press(code(), "d", { metaKey: true, shiftKey: true })).toBe(false);
+    expect(command()).toBe("vertical");
+    expect(press(code(), "w", { metaKey: true })).toBe(false);
+    expect(press(code(), "w", { metaKey: true, repeat: true })).toBe(false);
+    expect(command()).toBe("vertical close");
+    expect(seen).not.toHaveBeenCalled();
+  });
+
+  it("types in the code", () => {
+    on("macos");
+    for (const key of ["a", "Enter", "Tab"]) press(code(), key);
+    expect(command()).toBe("none");
+  });
+
+  it("runs all shortcuts beside the code", () => {
+    on("macos");
+    const tab = screen.getByRole("tab", { name: "a.ts" });
+    expect(press(tab, "d", { metaKey: true })).toBe(false);
+    expect(command()).toBe("horizontal");
+    expect(press(tab, "f", { metaKey: true })).toBe(false);
+    expect(command()).toBe("find");
+  });
+
+  it("leaves everything to a field that is somewhere else", () => {
+    on("macos");
+    const field = screen.getByRole("textbox", { name: "Name of a branch" });
+    for (const key of ["k", "w", "d", "e"]) {
+      expect(press(field, key, { metaKey: true })).toBe(true);
+    }
+    expect(command()).toBe("none");
+  });
+
+  it("opens and closes once for one press, however long it is held", () => {
+    on("macos");
+    expect(press(code(), "e", { metaKey: true })).toBe(false);
+    expect(press(code(), "e", { metaKey: true, repeat: true })).toBe(false);
+    expect(press(terminal(), "e", { metaKey: true, repeat: true })).toBe(false);
+    expect(command()).toBe("none editor");
+  });
+
+  it.each(["macos", "linux"] as const)(
+    "saves nothing with a key that is for the shell, on %s",
+    async (platform) => {
+      on(platform);
+      const view = EditorView.findFromDOM(code())!;
+      act(() => view.dispatch({ changes: { from: 0, insert: "x" } }));
+      const shell = vi.fn();
+      terminal().addEventListener("keydown", shell);
+      terminal().focus();
+      expect(press(terminal(), "s", { ctrlKey: true })).toBe(true);
+      expect(shell).toHaveBeenCalledOnce();
+      expect(command()).toBe("none");
+      await act(async () => undefined);
+      expect(write).not.toHaveBeenCalled();
+      expect(screen.getByRole("tab", { name: "a.ts, not saved" })).toBeVisible();
+    },
+  );
 });

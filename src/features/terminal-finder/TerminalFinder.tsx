@@ -20,6 +20,7 @@ import {
   type Answer,
 } from "@/features/claude/question";
 import { getClaudeApi } from "@/features/claude/resume";
+import { focusCode, hadKeyboard } from "@/features/editor/focusCode";
 import { goToTerminal } from "@/features/notifications/goToTerminal";
 import {
   listTerminals,
@@ -120,6 +121,8 @@ export function TerminalFinder() {
   const close = () => {
     setPreviewed(null);
     setOpen(false);
+    // The terminal in sight takes the keyboard as soon as this is closed.
+    if (hadKeyboard()) window.setTimeout(focusCode);
   };
 
   const choose = ({ sessionId, title }: KnownTerminal) => {

@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { CommandPalette } from "./CommandPalette";
@@ -53,6 +53,18 @@ it("keeps the chosen command in sight and runs that one", async () => {
   expect(shown.at(-1)).toBe("New terminal: PowerShell");
   await user.keyboard("{Enter}");
   expect(newTerminal).toHaveBeenCalledExactlyOnceWith("PowerShell");
+});
+
+it("keeps an Enter that still is held down from what it opened", async () => {
+  open();
+  const user = userEvent.setup();
+  await user.type(screen.getByRole("textbox"), "powershell");
+  await user.keyboard("{Enter>}");
+  expect(newTerminal).toHaveBeenCalledOnce();
+  const held = { key: "Enter", code: "Enter", repeat: true };
+  expect(fireEvent.keyDown(document.body, held)).toBe(false);
+  await user.keyboard("{/Enter}");
+  expect(fireEvent.keyDown(document.body, { ...held, repeat: false })).toBe(true);
 });
 
 it("is not taken along by the list moving under a pointer that rests", async () => {

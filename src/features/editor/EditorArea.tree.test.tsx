@@ -6,8 +6,9 @@ import { useGitStore } from "@/features/git/gitStore";
 import { useProjectStore } from "@/features/projects/projectStore";
 import { useUiStore } from "@/features/ui/uiStore";
 import type { EditorPlace } from "@/lib/tauri/editor";
-import type { GitApi } from "@/lib/tauri/git";
+import type { GitApi, GitLocateInput } from "@/lib/tauri/git";
 import { tauriSettingsApi } from "@/lib/tauri/settings";
+import * as detection from "@/platform/detection";
 import { changedFile, fakeDisk } from "@/test/fakeDisk";
 import { stubWorkspaceWidth } from "@/test/workspaceWidth";
 import { stateOf } from "./documents";
@@ -223,6 +224,19 @@ describe("the tree beside the code", () => {
     expect(isEditorMeant()).toBe(true);
   });
 
+  it("gives it to the code also when a click took it before", async () => {
+    await open("a.ts");
+    await show();
+    act(() => item("a.ts").focus());
+    // As a click on the button of the Git panel does it in WebKit.
+    act(() => item("a.ts").blur());
+    resizeTo(800);
+    await settle();
+    expect(tree()).toBeNull();
+    expect(code()).toHaveFocus();
+    expect(isEditorMeant()).toBe(true);
+  });
+
   it("keeps the keyboard for a click, also on the first file", async () => {
     await show();
     await userEvent.click(item("a.ts"));
@@ -348,6 +362,27 @@ describe("the tree over the code", () => {
     expect(code()).toHaveTextContent("text of src/app.ts");
   });
 
+  it("stays for a click on anything in it that is no file and no button", async () => {
+    await showOver();
+    await userEvent.click(item("src"));
+    act(() => item("src").focus());
+    for (const place of [screen.getByRole("heading"), tree()!]) {
+      await userEvent.click(place);
+      await settle(5);
+      expect(isOver()).toBe(true);
+      expect(item("src")).toHaveFocus();
+    }
+  });
+
+  it("goes away with a click beside the code, which then has the keyboard", async () => {
+    await showOver();
+    // Nothing there takes the keyboard, so the area gets it.
+    await userEvent.click(document.querySelector("footer")!);
+    await settle(5);
+    expect(isOver()).toBe(false);
+    expect(code()).toHaveFocus();
+  });
+
   it("goes away when the keyboard goes elsewhere, and leaves it there", async () => {
     await showOver();
     const elsewhere = screen.getByRole("button", { name: "elsewhere" });
@@ -406,6 +441,21 @@ describe("another worktree", () => {
     expect(
       screen.getByRole("tab", { name: /^fix\.md, ?shop-fix$/ }),
     ).toBeInTheDocument();
+  });
+
+  it("is no other one when only its name is written in another way", async () => {
+    vi.spyOn(detection, "detectDesktopPlatform").mockReturnValue("macos");
+    const root = "/dükkân".normalize("NFC");
+    const { status } = fakeDisk({ [root]: ["a.ts"] });
+    const git = {
+      status,
+      locate: async () => ({ ...(await locate({} as GitLocateInput)), root }),
+    };
+    useGitStore.getState().setApi(git as Partial<GitApi> as GitApi);
+    await open("a.ts", { projectId: "p", root: root.normalize("NFD") });
+    await show();
+    expect(tabs()).toEqual(["a.ts"]);
+    expect(item("a.ts")).toHaveAttribute("aria-selected", "true");
   });
 
   it("is the one of the Git panel while that is open", async () => {

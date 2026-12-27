@@ -1,10 +1,11 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useGitStore } from "@/features/git/gitStore";
 import { useProjectStore } from "@/features/projects/projectStore";
 import type { EditorApi, EditorPlace } from "@/lib/tauri/editor";
 import type { GitFileEntry } from "@/lib/tauri/git";
+import * as detection from "@/platform/detection";
 import { changedFile, fakeDisk, type FakeEntry } from "@/test/fakeDisk";
 import { stubEditorApi, writeMine } from "@/test/unsavedFiles";
 import { resetEditorForTests, useEditorStore } from "./editorStore";
@@ -66,6 +67,8 @@ beforeEach(() => {
   changed = {};
   disk = fakeDisk(folders, changed);
 });
+
+afterEach(() => void vi.restoreAllMocks());
 
 describe("rows", () => {
   it("are a tree, and folders are read when they are opened", async () => {
@@ -162,15 +165,27 @@ describe("rows", () => {
   });
 
   // Finder writes an accent as a letter of its own, and Git does not.
-  it("know their mark and tab however the disk writes the name", async () => {
-    folders["/shop"] = ["özet.md".normalize("NFD")];
-    changed["/shop"] = [changedFile("özet.md".normalize("NFC"))];
-    await show();
-    await act(() => editor().openFile(shop, "özet.md".normalize("NFC")));
-    const [row] = screen.getAllByRole("treeitem");
-    expect(row).toHaveTextContent(/M$/);
-    expect(row).toHaveAttribute("aria-selected", "true");
-  });
+  it.each([
+    ["know their mark and tab on macOS", "macos", ["true"], /M$/],
+    // There, both can be in the same folder.
+    ["have nothing of the other file on Linux", "linux", ["false"], /md$/],
+  ] as const)(
+    "%s when Git writes the name in another way",
+    async (_, platform, isChosen, text) => {
+      vi.spyOn(detection, "detectDesktopPlatform").mockReturnValue(platform);
+      folders["/shop"] = ["özet.md".normalize("NFD")];
+      changed["/shop"] = [changedFile("özet.md".normalize("NFC"))];
+      await show();
+      await act(() => editor().openFile(shop, "özet.md".normalize("NFC")));
+      const rows = screen.getAllByRole("treeitem");
+      expect(rows.map((row) => row.ariaSelected)).toEqual(isChosen);
+      expect(rows[0]).toHaveTextContent(text);
+
+      await userEvent.click(rows[0]!);
+      expect(editor().tabs).toHaveLength(platform === "macos" ? 1 : 2);
+      expect(rows[0]).toHaveAttribute("aria-selected", "true");
+    },
+  );
 
   it("show any name as plain text", async () => {
     const evil = "<img src=x>\n\u202Egpj.exe";
@@ -353,6 +368,18 @@ describe("the keyboard", () => {
     folders["/shop"] = ["test/"];
     await renew();
     expect(elsewhere).toHaveFocus();
+  });
+
+  it("is not taken when something else had it last, and is gone as well", async () => {
+    await enter();
+    const field = document.createElement("input");
+    document.body.append(field);
+    act(() => field.focus());
+    field.remove();
+    folders["/shop"] = ["test/"];
+    await renew();
+    // Whoever took the field away gives it on.
+    expect(document.body).toHaveFocus();
   });
 
   it("stays in the tree when that shows another worktree", async () => {

@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils/cn";
 import { closeTab, closeTabInRow } from "./editorActions";
 import {
   absolutePath,
+  diskName,
   fileName,
   hasUnsavedText,
   useEditorStore,
@@ -71,7 +72,8 @@ export function EditorTabs({
         const name = fileName(tab.path);
         const isSelected = tab.id === selectedId;
         const isUnsaved = hasUnsavedText(tab);
-        const isElsewhere = root !== null && tab.root !== root;
+        const isElsewhere =
+          root !== null && diskName(tab.root) !== diskName(root);
         return (
           <div
             key={tab.id}

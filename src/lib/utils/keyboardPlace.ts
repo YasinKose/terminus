@@ -26,3 +26,8 @@ export function whoHasKeyboard(): HTMLElement | null {
   if (now instanceof HTMLElement && !now.matches(NOBODY)) return now;
   return last?.isConnected ? last : null;
 }
+
+/** What had it last and is gone, as long as nothing else has got it since. */
+export function whoLostKeyboard(): HTMLElement | null {
+  return whoHasKeyboard() === null ? last : null;
+}

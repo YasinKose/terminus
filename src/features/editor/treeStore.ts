@@ -6,7 +6,7 @@ import { errorCode, errorMessage } from "@/lib/errors";
 import type { EditorPlace, FolderListing } from "@/lib/tauri/editor";
 import type { GitFileEntry } from "@/lib/tauri/git";
 import { kept } from "@/lib/utils/kept";
-import { areFilesClosing, editorApi } from "./editorStore";
+import { areFilesClosing, diskName, editorApi } from "./editorStore";
 import {
   canOpenFolder,
   folderOf,
@@ -145,12 +145,11 @@ function marksOf(files: GitFileEntry[]): Map<string, string> {
   return marks;
 }
 
-/** On macOS, a letter with an accent can be two on the disk, but not for Git. */
 export const markOf = (
   marks: Record<string, string>,
   path: string,
 ): string | null =>
-  own(marks, path) ?? own(marks, path.normalize("NFC")) ?? null;
+  own(marks, path) ?? own(marks, diskName(path)) ?? null;
 
 export const useTreeStore = create<TreeStoreState>((set, get) => {
   const lookAt = async (place: EditorPlace, paths: string[]): Promise<void> => {

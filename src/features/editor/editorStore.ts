@@ -8,6 +8,7 @@ import {
   type TextFile,
 } from "@/lib/tauri/editor";
 import { tauriSettingsApi } from "@/lib/tauri/settings";
+import { detectDesktopPlatform } from "@/platform/detection";
 
 const SHARE_KEY = "editor.share";
 const TREE_KEY = "editor.tree";
@@ -94,9 +95,21 @@ const loadDocuments = async (): Promise<Documents> =>
   (documents ??= await import("./documents"));
 
 let lastId = 0;
+/**
+ * The same for two ways to write one name. The disk of macOS does not tell a
+ * letter with an accent from the letter and the accent: Finder writes it as two,
+ * Git as one. On other systems these are two files.
+ */
+export function diskName(name: string): string {
+  const composed = name.normalize("NFC");
+  if (composed === name) return name;
+  return detectDesktopPlatform() === "macos" ? composed : name;
+}
+
+const fileKey = ({ root, path }: Pick<EditorTab, "root" | "path">) =>
+  JSON.stringify([diskName(root), diskName(path)]);
 /** Saves that run, per file: its tab may be a new one by now. */
 const saving = new Map<string, Promise<boolean>>();
-const fileKey = ({ root, path }: EditorTab) => JSON.stringify([root, path]);
 
 export const tabOf = (id: string): EditorTab | undefined =>
   useEditorStore.getState().tabs.find((tab) => tab.id === id);
@@ -224,9 +237,9 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
 
   openFile: async (place, path, gitStatus) => {
     const { projectId, root } = place;
+    const key = fileKey({ root, path });
     const known = get().tabs.find(
-      (tab) =>
-        tab.projectId === projectId && tab.root === root && tab.path === path,
+      (tab) => tab.projectId === projectId && fileKey(tab) === key,
     );
     const id = known?.id ?? `editor-tab-${(lastId += 1)}`;
     if (!known) {

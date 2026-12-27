@@ -1,5 +1,9 @@
 import { afterEach, expect, it } from "vitest";
-import { noteKeyboard, whoHasKeyboard } from "./keyboardPlace";
+import {
+  noteKeyboard,
+  whoHasKeyboard,
+  whoLostKeyboard,
+} from "./keyboardPlace";
 
 function add<T extends keyof HTMLElementTagNameMap>(tag: T) {
   const element = document.createElement(tag);
@@ -21,6 +25,20 @@ it("is what has the focus, or had it last when nobody has", () => {
   expect(whoHasKeyboard()).toBe(second);
   second.remove();
   expect(whoHasKeyboard()).toBeNull();
+});
+
+it("knows what has gone with the keyboard, until something else gets it", () => {
+  const [first, second] = [add("button"), add("button")];
+  first.focus();
+  expect(whoLostKeyboard()).toBeNull();
+  first.blur();
+  expect(whoLostKeyboard()).toBeNull();
+  first.remove();
+  expect(whoLostKeyboard()).toBe(first);
+  second.focus();
+  expect(whoLostKeyboard()).toBeNull();
+  second.remove();
+  expect(whoLostKeyboard()).toBe(second);
 });
 
 it("takes the part in the middle for nobody", () => {

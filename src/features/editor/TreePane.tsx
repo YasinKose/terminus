@@ -4,13 +4,11 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
-import { flushSync } from "react-dom";
 import type { EditorPlace } from "@/lib/tauri/editor";
 import { cn } from "@/lib/utils/cn";
-import { whoHasKeyboard } from "@/lib/utils/keyboardPlace";
 import { TREE_WIDTH } from "./arrange";
 import { FileTree } from "./FileTree";
-import { focusEditor, passOnFrom } from "./focusCode";
+import { passOnFrom } from "./focusCode";
 
 /** Beside the code, over it, or in its place when there is no file. */
 export type TreeAt = "beside" | "over" | "alone";
@@ -45,11 +43,7 @@ export function TreePane({
     window.setTimeout(() => {
       const pane = paneRef.current;
       // It also comes when only the window has lost the focus.
-      if (!pane || pane.contains(document.activeElement)) return;
-      const who = whoHasKeyboard();
-      const isLost = who === null || pane.contains(who);
-      flushSync(onLeave);
-      if (isLost) focusEditor();
+      if (pane && !pane.contains(document.activeElement)) onLeave();
     });
   };
   const onKeyDown = (event: KeyboardEvent) => {
@@ -73,7 +67,11 @@ export function TreePane({
       onBlur={isOver ? onBlur : undefined}
       onKeyDown={isOver ? onKeyDown : undefined}
     >
-      <header className="flex h-11 shrink-0 items-center gap-1 border-b border-border/80 bg-chrome pr-2 pl-3">
+      <header
+        className="flex h-11 shrink-0 items-center gap-1 border-b border-border/80 bg-chrome pr-2 pl-3"
+        // A click here takes the keyboard from nothing, not even on the name.
+        onMouseDown={(event) => event.preventDefault()}
+      >
         <h2
           className="min-w-0 flex-1 truncate text-xs font-medium"
           title={place?.root}

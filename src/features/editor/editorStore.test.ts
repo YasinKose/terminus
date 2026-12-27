@@ -1,5 +1,5 @@
 import { undo } from "@codemirror/commands";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   EditorApi,
   EditorPlace,
@@ -7,6 +7,7 @@ import type {
   Written,
 } from "@/lib/tauri/editor";
 import { tauriSettingsApi } from "@/lib/tauri/settings";
+import * as detection from "@/platform/detection";
 import {
   outsideOf,
   replaceText,
@@ -25,6 +26,8 @@ import {
 
 const shop: EditorPlace = { projectId: "shop", root: "/shop" };
 const blog: EditorPlace = { projectId: "blog", root: "/blog" };
+/** Another project in the same folder. */
+const shopAgain: EditorPlace = { projectId: "again", root: "/shop" };
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -167,6 +170,58 @@ describe("opening files", () => {
     await store().openFile({ ...shop, projectId: "blog" }, "a.ts");
     expect(new Set(store().tabs.map((tab) => tab.id)).size).toBe(3);
     expect(api.read).toHaveBeenCalledTimes(3);
+  });
+
+  describe("whose name can be written in two ways", () => {
+    // Finder takes an accent apart, Git puts it together.
+    const apart = "şık/özet.md".normalize("NFD");
+    const together = apart.normalize("NFC");
+    const at = (root: string): EditorPlace => ({ projectId: "shop", root });
+    const on = (platform: detection.DesktopPlatform) =>
+      vi.spyOn(detection, "detectDesktopPlatform").mockReturnValue(platform);
+    afterEach(() => vi.mocked(detection.detectDesktopPlatform).mockRestore());
+
+    it("has one tab on macOS, with the path that came first", async () => {
+      on("macos");
+      const place = at("/işler".normalize("NFD"));
+      const id = await open(apart, place);
+      await store().openFile(at("/işler".normalize("NFC")), together, "added");
+      expect(store().tabs).toMatchObject([
+        { id, root: place.root, path: apart, gitStatus: "added" },
+      ]);
+      expect(api.read).toHaveBeenCalledExactlyOnceWith(place, apart);
+      await open("other.md");
+      expect(store().tabs).toHaveLength(2);
+    });
+
+    it.each(["linux", "windows"] as const)(
+      "is two files on %s",
+      async (platform) => {
+        on(platform);
+        for (const path of [apart, together]) await open(path);
+        expect(paths()).toEqual([apart, together]);
+        expect(api.read).toHaveBeenCalledTimes(2);
+      },
+    );
+
+    it.each([
+      ["one after the other on macOS", "macos", 1],
+      ["at the same time on linux", "linux", 2],
+    ] as const)("is written %s", async (_, platform, count) => {
+      on(platform);
+      const ids = [await open(apart), await open(together, shopAgain)];
+      const first = deferred<Written>();
+      api.write.mockReturnValueOnce(first.promise);
+      api.write.mockResolvedValue(saved(3));
+      for (const id of ids) type(id, "mine");
+      const savings = ids.map((id) => store().save(id));
+      await vi.waitFor(() => expect(api.write).toHaveBeenCalled());
+      await Promise.resolve();
+      expect(api.write).toHaveBeenCalledTimes(count);
+      first.resolve(saved(2));
+      expect(await Promise.all(savings)).toEqual([true, true]);
+      expect(api.write).toHaveBeenCalledTimes(2);
+    });
   });
 
   it("reads a file again that could not be read", async () => {

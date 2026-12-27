@@ -11,6 +11,7 @@ import type { ReadOnlyReason } from "@/lib/tauri/editor";
 import { openFile as openInUsersEditor } from "@/lib/tauri/files";
 import { cn } from "@/lib/utils/cn";
 import { dropMenuKey } from "@/lib/utils/dropHeldKey";
+import { whoHasKeyboard } from "@/lib/utils/keyboardPlace";
 import { CodeEditor, languageOf } from "./CodeEditor";
 import { closeEditor } from "./editorActions";
 import { EditorDivider } from "./EditorDivider";
@@ -75,11 +76,22 @@ export function EditorArea({ projectId, sessionId }: EditorAreaProps) {
   const isClosing = useEditorStore((s) => areFilesClosing(projectId, s));
   useLayoutEffect(noteShownArea, [isClosing]);
 
+  /** The code gets the keyboard, unless something else has it by now. */
+  const leaveTree = () => {
+    const who = whoHasKeyboard();
+    const isFree = !who || who.matches("[data-editor], [data-editor-tree] *");
+    flushSync(() => setTreeOver(false));
+    if (isFree) focusEditor();
+  };
   const toggleTree = () => {
+    if (treeAt === "over") {
+      leaveTree();
+      return;
+    }
     // Drawn at once: only what is there can get the keyboard.
     flushSync(() => {
       if (hasTreeRoom) useEditorStore.getState().setWantsTree(!wantsTree);
-      else setTreeOver(!isTreeOver);
+      else setTreeOver(true);
     });
     if (treeAt === null) focusTree();
   };
@@ -125,14 +137,13 @@ export function EditorArea({ projectId, sessionId }: EditorAreaProps) {
           at={treeAt}
           place={place}
           name={place ? placeName(place.root, project) : ""}
-          onLeave={() => setTreeOver(false)}
+          onLeave={leaveTree}
         >
           {treeAt === "alone" ? (
             closeButton
           ) : selected ? (
             <ToolbarIconButton
               label={t("editor.tree.hide")}
-              onMouseDown={(event) => event.preventDefault()}
               onKeyDown={dropMenuKey}
               onClick={toggleTree}
             >

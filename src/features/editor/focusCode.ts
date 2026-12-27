@@ -103,10 +103,10 @@ export function focusAgain(): void {
  */
 export function passOnFrom(part: Element): () => void {
   return () => {
-    if (!part.contains(document.activeElement)) return;
+    // Also when a click has taken it from there and given it to nobody.
+    if (!part.contains(whoHasKeyboard())) return;
     queueMicrotask(() => {
-      const now = document.activeElement ?? document.body;
-      if (now === document.body && findArea()) focusEditor();
+      if (whoHasKeyboard() === null && findArea()) focusEditor();
     });
   };
 }

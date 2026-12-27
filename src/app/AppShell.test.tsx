@@ -480,15 +480,21 @@ describe("App shell", () => {
 
   describe("with a file open", () => {
     const read = vi.fn<EditorApi["read"]>();
+    /** In the folder of every project. */
+    let names: string[];
     const list: EditorApi["list"] = async () => ({
-      entries: [
-        { name: "README.md", isFolder: false, isIgnored: false, opens: true },
-      ],
+      entries: names.map((name) => ({
+        name,
+        isFolder: false,
+        isIgnored: false,
+        opens: true,
+      })),
       isCut: false,
     });
     let resizeTo: (width: number) => void;
 
     beforeEach(() => {
+      names = ["README.md"];
       vi.spyOn(tauriSettingsApi, "saveSetting").mockResolvedValue(undefined);
       read.mockReset().mockImplementation(async (_, path) => ({
         path,
@@ -1031,6 +1037,76 @@ describe("App shell", () => {
         await keys("{Meta>}w{/Meta}");
         expect(editor()).toBeNull();
         expect(closing()).toBeNull();
+      });
+
+      describe("after the file of their row is gone from the disk", () => {
+        const row = (name: string) => screen.getByRole("treeitem", { name });
+        const toTerminal = () => {
+          terminals().tabIndex = -1;
+          terminals().focus();
+        };
+        /** The row leaves the page while `lose` has happened to it. */
+        async function loseRow(lose: () => void | Promise<void>) {
+          await showShell(1400);
+          await openFile();
+          await hasCode();
+          await screen.findByRole("treeitem", { name: "README.md" });
+          act(() => row("README.md").focus());
+          await act(async () => lose());
+          names = ["other.md"];
+          act(() => void window.dispatchEvent(new Event("focus")));
+          // Also behind a dialog.
+          await screen.findByRole("treeitem", {
+            name: "other.md",
+            hidden: true,
+          });
+          await act(() => new Promise((done) => setTimeout(done, 5)));
+        }
+
+        it.each([
+          // As WebKit does it with a click on a button.
+          ["nobody had them any more", () => row("README.md").blur()],
+          // The browser tells the row so, but it stays the active element.
+          [
+            "only another window had the focus",
+            () => void fireEvent.blur(row("README.md")),
+          ],
+        ])("mean the tree, not a terminal, when %s", async (_, lose) => {
+          await loseRow(lose);
+          expect(row("other.md")).toHaveFocus();
+          await keys("{Meta>}w{/Meta}");
+          expect(closing()).toBeNull();
+          expect(tabs()).toEqual([]);
+        });
+
+        it.each([
+          ["has them", toTerminal],
+          [
+            "had them later, and lost them as well",
+            () => {
+              toTerminal();
+              terminals().blur();
+            },
+          ],
+        ])("stay with a terminal that %s", async (_, lose) => {
+          await loseRow(lose);
+          expect(editor()).not.toContainElement(
+            document.activeElement as HTMLElement,
+          );
+          await keys("{Meta>}w{/Meta}");
+          expect(closing()).toMatchObject({ kind: "terminal", sessionId: "t1" });
+          expect(tabs()).toEqual(["app.ts"]);
+        });
+
+        it("stay with a dialog, and come back to the tree", async () => {
+          await loseRow(async () => {
+            await keys("{Meta>}k{/Meta}");
+            await palette();
+          });
+          expect(await palette()).toHaveFocus();
+          await keys("{Escape}");
+          await waitFor(() => expect(row("other.md")).toHaveFocus());
+        });
       });
 
       it("go to the terminal on the left of the code, and back", async () => {

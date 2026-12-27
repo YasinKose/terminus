@@ -20,7 +20,13 @@ import {
 import { useProjectStore } from "@/features/projects/projectStore";
 import type { EditorPlace } from "@/lib/tauri/editor";
 import { cn } from "@/lib/utils/cn";
-import { areFilesClosing, tabOf, useEditorStore } from "./editorStore";
+import { whoLostKeyboard } from "@/lib/utils/keyboardPlace";
+import {
+  areFilesClosing,
+  diskName,
+  tabOf,
+  useEditorStore,
+} from "./editorStore";
 import { focusEditor, noteShownTree, passOnFrom } from "./focusCode";
 import { placeName } from "./treePlace";
 import {
@@ -70,11 +76,12 @@ export function FileTree({
   const problems = useTreeStore((s) => s.problems);
   const marks = useTreeStore((s) => s.marks);
   const isClosing = useEditorStore((s) => areFilesClosing(place.projectId, s));
-  /** As Git writes it, which is how the Git panel opens files. */
+  const root = diskName(place.root);
+  /** The Git panel can have opened it with its name written another way. */
   const chosen = useEditorStore((s) => {
     const id = s.selected[place.projectId];
     const tab = s.tabs.find((one) => one.id === id);
-    return tab?.root === place.root ? tab.path.normalize("NFC") : null;
+    return tab && diskName(tab.root) === root ? diskName(tab.path) : null;
   });
 
   const rows = useMemo(
@@ -128,8 +135,10 @@ export function FileTree({
     const endWatching = useEditorStore.subscribe((now, before) => {
       if (now.tabs === before.tabs) return;
       const isSaved = before.tabs.some(
-        ({ id, root, isSaving }) =>
-          isSaving && root === place.root && !tabOf(id)?.isSaving,
+        (tab) =>
+          tab.isSaving &&
+          diskName(tab.root) === diskName(place.root) &&
+          !tabOf(tab.id)?.isSaving,
       );
       if (isSaved) look();
     });
@@ -140,7 +149,7 @@ export function FileTree({
   }, [place, isClosing]);
 
   const focusStop = useRef(() => {});
-  /** The row that had the keyboard last, until something else gets it. */
+  /** What had the keyboard here last. It may have lost it since. */
   const focused = useRef<HTMLElement | null>(null);
   const drawn = useRef<TreeRow[]>([]);
   useLayoutEffect(() => {
@@ -160,11 +169,12 @@ export function FileTree({
       );
       if (now >= 0 && now !== top) tree.scrollTop += (now - top) * ROW_HEIGHT;
     }
-    // Its row is gone, or there was none.
-    const now = document.activeElement ?? document.body;
-    const isLost =
-      now === document.body && focused.current?.isConnected === false;
-    if (isLost || now === tree) focusStop.current();
+    // Its row is gone, or there was none. A click on a button or a look at
+    // another window can have taken the keyboard from the row before that, so
+    // it counts who had it last, and not that the row has lost it.
+    const lost = whoLostKeyboard();
+    const isLost = lost !== null && lost === focused.current;
+    if (isLost || document.activeElement === tree) focusStop.current();
   }, [rows]);
   useLayoutEffect(() => {
     const tree = treeRef.current;
@@ -259,9 +269,6 @@ export function FileTree({
       tabIndex={stop.path === null ? 0 : -1}
       className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain py-1 outline-none select-none [overflow-anchor:none]"
       onFocus={onFocus}
-      onBlur={() => {
-        focused.current = null;
-      }}
       onClick={onClick}
       onKeyDown={onKeyDown}
     >
@@ -295,7 +302,7 @@ export function FileTree({
             mark={markOf(marks, path)}
             noteId={row.isOpen ? notes.get(path) : undefined}
             isStop={path === stop.path}
-            isChosen={chosen !== null && path.normalize("NFC") === chosen}
+            isChosen={chosen !== null && diskName(path) === chosen}
           />
         );
       })}

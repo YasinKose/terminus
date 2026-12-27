@@ -575,9 +575,10 @@ describe("saving", () => {
   );
 
   it("says what went wrong, also after a file that was changed outside", async () => {
+    const file = fileOf("a.ts", { text: "theirs", version: "v9" });
     api.write.mockResolvedValueOnce({ kind: "deleted" });
     api.write.mockRejectedValueOnce(new Error("disk full"));
-    api.write.mockResolvedValueOnce({ kind: "deleted" });
+    api.write.mockResolvedValueOnce({ kind: "changed", file });
     await show("a.ts");
     type("x");
     const descriptions = () =>
@@ -586,12 +587,17 @@ describe("saving", () => {
         .mock.calls.map(([, options]) => options?.description);
     for (const count of [1, 2, 3]) {
       saveKeys();
+      if (count > 1) {
+        await userEvent.click(
+          screen.getByRole("button", { name: "Create again" }),
+        );
+      }
       await waitFor(() => expect(toastError).toHaveBeenCalledTimes(count));
     }
     expect(descriptions()).toEqual([
       expect.stringMatching(/deleted outside/),
       "disk full",
-      expect.stringMatching(/deleted outside/),
+      expect.stringMatching(/changed outside/),
     ]);
   });
 

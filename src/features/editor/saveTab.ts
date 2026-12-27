@@ -5,36 +5,47 @@ import {
   areFilesClosing,
   fileName,
   hasUnsavedText,
+  isUndecided,
   tabOf,
   useEditorStore,
+  type EditorTab,
+  type SaveOptions,
 } from "./editorStore";
 
-type SaveOptions = { saysAlways?: boolean; signal?: AbortSignal };
+/** Why the text is not on the disk, after a save that has begun with `before`. */
+function reasonFor(before: EditorTab, after: EditorTab): string | null {
+  const { outside, problem } = after;
+  if (problem) return problem;
+  if (outside && outside !== before.outside) {
+    return i18n.t(`editor.notSaved.${outside.kind}`);
+  }
+  if (isUndecided(after)) return i18n.t("editor.notSaved.undecided");
+  return outside ? i18n.t("editor.notSaved.deleted") : null;
+}
 
 /** Saves, and says why when nothing was written. */
 export async function saveTab(
   id: string,
-  { saysAlways = false, signal }: SaveOptions = {},
+  {
+    saysAlways = false,
+    ...options
+  }: SaveOptions & { saysAlways?: boolean } = {},
 ): Promise<boolean> {
   const before = tabOf(id);
   if (!before) return false;
-  if (await useEditorStore.getState().save(id, signal)) return true;
+  if (await useEditorStore.getState().save(id, options)) return true;
   // The user has given the text up: nobody may say that it is still here.
   if (areFilesClosing(before.projectId)) return false;
 
   // Gone with its text when it was closed meanwhile.
   const after = tabOf(id);
-  const { outside, problem } = after ?? {};
-  const isOutside = outside !== before.outside;
+  const isNew =
+    after !== undefined &&
+    (after.outside !== before.outside || after.problem !== before.problem);
   // It was cancelled while it waited, so nothing was tried.
-  if (signal?.aborted && !isOutside && problem === before.problem) return false;
+  if (options.signal?.aborted && !isNew) return false;
 
-  // Each refused save notes anew what happened outside. An older note says
-  // nothing about this one.
-  const reason =
-    outside && isOutside
-      ? i18n.t(`editor.notSaved.${outside.kind}`)
-      : problem;
+  const reason = after && reasonFor(before, after);
   // More was typed meanwhile. The tab shows that already.
   if (!reason && !saysAlways) return false;
   toast.error(i18n.t("editor.notSaved.title", { name: fileName(before.path) }), {

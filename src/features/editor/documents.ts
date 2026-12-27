@@ -9,6 +9,7 @@ import {
 } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import type { TextFile } from "@/lib/tauri/editor";
+import { changesTo } from "./textChanges";
 
 /** Brings a view back to the place that `EditorView.scrollSnapshot` noted. */
 type Scroll = ReturnType<EditorView["scrollSnapshot"]>;
@@ -27,6 +28,8 @@ type OpenDocument = {
   base: Text;
   /** What somebody else wrote, until the user has decided about it. */
   outside: TextFile | null;
+  /** The one of them that is shown beside the text of the user. */
+  compared: TextFile | null;
   /** Where the user was when another tab was shown, or none. */
   scroll: Scroll | null;
 };
@@ -34,7 +37,7 @@ type OpenDocument = {
 const documents = new Map<string, OpenDocument>();
 
 /** Not `state.toText`: that would also break lines at a lone "\r". */
-const linesOf = (text: string) => Text.of(text.split("\n"));
+export const linesOf = (text: string) => Text.of(text.split("\n"));
 
 /** The tab that a state is of. One view shows all tabs, one after the other. */
 const tabIdOf = Facet.define<string, string | undefined>({
@@ -86,39 +89,6 @@ function detach(document: OpenDocument): void {
 const differs = (document: OpenDocument) =>
   !present(document).doc.eq(document.base);
 
-const isHighSurrogate = (unit: number) => unit >= 0xd800 && unit <= 0xdbff;
-const isLowSurrogate = (unit: number) => unit >= 0xdc00 && unit <= 0xdfff;
-
-/** The one piece that differs, never half a character; null for the same text. */
-export function changeTo(
-  now: string,
-  next: string,
-): { from: number; to: number; insert: string } | null {
-  if (now === next) return null;
-  const shorter = Math.min(now.length, next.length);
-  let from = 0;
-  while (from < shorter && now.charCodeAt(from) === next.charCodeAt(from)) {
-    from += 1;
-  }
-  if (from > 0 && isHighSurrogate(now.charCodeAt(from - 1))) from -= 1;
-
-  let to = now.length;
-  let end = next.length;
-  while (
-    to > from &&
-    end > from &&
-    now.charCodeAt(to - 1) === next.charCodeAt(end - 1)
-  ) {
-    to -= 1;
-    end -= 1;
-  }
-  if (to < now.length && isLowSurrogate(now.charCodeAt(to))) {
-    to += 1;
-    end += 1;
-  }
-  return { from, to, insert: next.slice(from, end) };
-}
-
 /**
  * The state may get other extensions later (`StateEffect.reconfigure`). Its undo
  * history stays, also when they do not name it.
@@ -139,6 +109,7 @@ export function openDocument(
     attached: null,
     base: doc,
     outside: null,
+    compared: null,
     scroll: null,
   });
 }
@@ -192,7 +163,10 @@ export function attachView(tabId: string, view: EditorView): () => void {
   };
 }
 
-/** Changes only what differs, so that the cursor keeps its place. */
+const isAtEnd = ({ scrollTop, scrollHeight, clientHeight }: HTMLElement) =>
+  scrollTop > Math.max(1, scrollHeight - clientHeight - 4);
+
+/** Changes only what differs, so that the cursor and the view keep their place. */
 export function replaceText(
   tabId: string,
   text: string,
@@ -201,18 +175,33 @@ export function replaceText(
   const document = documents.get(tabId);
   if (!document) return;
   const state = present(document);
-  const change = changeTo(state.doc.toString(), text);
-  if (!change) return;
+  const changes = state.changes(
+    changesTo(state.doc.toString(), text).map(({ insert, ...place }) => ({
+      ...place,
+      insert: linesOf(insert),
+    })),
+  );
+  if (changes.empty) return;
+  const view = document.attached?.view;
+  const isShown = view?.state === state;
   const transaction = state.update({
-    changes: { ...change, insert: linesOf(change.insert) },
+    changes,
+    // At its end, CodeMirror would follow what is added there.
+    effects:
+      isShown && isAtEnd(view.scrollDOM)
+        ? view.scrollSnapshot().map(changes)
+        : undefined,
     annotations: [
       Transaction.addToHistory.of(undoable),
       isolateHistory.of("full"),
     ],
   });
-  const view = document.attached?.view;
-  if (view?.state === state) view.dispatch(transaction);
-  else document.state = transaction.state;
+  if (isShown) {
+    view.dispatch(transaction);
+    return;
+  }
+  document.state = transaction.state;
+  document.scroll = document.scroll?.map(changes) ?? null;
 }
 
 /** Notes what the disk has now, and gives whether the text differs from it. */
@@ -233,6 +222,15 @@ export function noteOutside(tabId: string, file: TextFile | null): void {
 
 export function outsideOf(tabId: string): TextFile | null {
   return documents.get(tabId)?.outside ?? null;
+}
+
+export function noteDifference(tabId: string, file: TextFile | null): void {
+  const document = documents.get(tabId);
+  if (document) document.compared = file;
+}
+
+export function differenceOf(tabId: string): TextFile | null {
+  return documents.get(tabId)?.compared ?? null;
 }
 
 export function noteScroll(tabId: string, scroll: Scroll): void {

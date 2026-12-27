@@ -316,6 +316,39 @@ describe("renew", () => {
     expect(store().problems).toBe(problems);
   });
 
+  it("runs once at a time, and once more for who asks meanwhile", async () => {
+    await show(shop);
+    list.mockClear();
+    status.mockClear();
+    const first = deferred<Awaited<ReturnType<GitApi["status"]>>>();
+    const { files: _files, ...clean } = await status("/shop");
+    status.mockClear();
+    status.mockReturnValueOnce(first.promise);
+    const joined = [store().renew(shop), store().renew(shop, { joins: true })];
+    // Saved since: what runs already may not have seen that.
+    const later = [store().renew(shop), store().renew(shop)];
+    files = [changed("a.ts")];
+    await settle();
+    expect(status).toHaveBeenCalledOnce();
+    expect(list).toHaveBeenCalledOnce();
+
+    first.resolve({ ...clean, files: [] });
+    await Promise.all([...joined, ...later]);
+    expect(status).toHaveBeenCalledTimes(2);
+    expect(store().marks).toEqual({ "a.ts": "modified" });
+    await store().renew(shop, { joins: true });
+    expect(status).toHaveBeenCalledTimes(3);
+  });
+
+  it("does not wait for the look at another place", async () => {
+    await show(shop);
+    status.mockReturnValueOnce(new Promise(() => {}));
+    void store().renew(shop);
+    store().show(fix);
+    await store().renew(fix);
+    expect(names("")).toEqual(["src", "FIX.md"]);
+  });
+
   it("is not for a place that is not shown any more", async () => {
     await show(shop);
     const end = store().show(fix);

@@ -35,9 +35,9 @@ export type TreeStoreState = Known & {
   /**
    * Reads all folders in sight and asks Git again. Nothing opens, closes, or
    * is drawn again for it unless the disk has changed. Does nothing for a place
-   * that is not shown.
+   * that is not shown. While it runs, a new one begins after it, or `joins` it.
    */
-  renew: (place: EditorPlace) => Promise<void>;
+  renew: (place: EditorPlace, options?: { joins?: boolean }) => Promise<void>;
 };
 
 const nothing = (): Known => ({
@@ -56,6 +56,8 @@ let lastLook = 0;
 /** Per folder the look that its listing is from: an older one may end later. */
 let lookOf = new Map<string, number>();
 let marksFrom = 0;
+type Renewing = { of: number; now: Promise<void>; next: Promise<void> | null };
+let renewing: Renewing | null = null;
 
 type Found = { path: string } & (
   | { listing: FolderListing }
@@ -235,11 +237,26 @@ export const useTreeStore = create<TreeStoreState>((set, get) => {
       );
     },
 
-    renew: async ({ projectId, root }) => {
+    renew: async (asked, { joins = false } = {}) => {
       const { place, opened } = get();
-      if (place?.projectId !== projectId || place.root !== root) return;
-      if (areFilesClosing(projectId)) return;
-      await Promise.all([lookAt(place, inSight(opened)), mark(place)]);
+      if (place?.projectId !== asked.projectId) return;
+      if (place.root !== asked.root || areFilesClosing(place.projectId)) return;
+      const running = renewing;
+      if (running?.of === showing) {
+        if (joins) return running.now;
+        running.next ??= running.now.then(() => get().renew(asked));
+        return running.next;
+      }
+      const look = async () => {
+        try {
+          await Promise.all([lookAt(place, inSight(opened)), mark(place)]);
+        } finally {
+          if (renewing === own) renewing = null;
+        }
+      };
+      const own: Renewing = { of: showing, now: look(), next: null };
+      renewing = own;
+      return own.now;
     },
   };
 });
@@ -248,5 +265,6 @@ export function resetTreeForTests(): void {
   remembered.clear();
   showing += 1;
   lookOf = new Map();
+  renewing = null;
   useTreeStore.setState(useTreeStore.getInitialState(), true);
 }

@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { useGitStore } from "@/features/git/gitStore";
+import { gitApi, useGitStore } from "@/features/git/gitStore";
 import { useProjectStore } from "@/features/projects/projectStore";
 import { useUiStore } from "@/features/ui/uiStore";
 import type { EditorPlace } from "@/lib/tauri/editor";
@@ -22,6 +22,7 @@ const shop: EditorPlace = { projectId: "p", root: "/shop" };
 const fix: EditorPlace = { projectId: "p", root: "/w/shop-fix" };
 
 const locate = vi.fn<GitApi["locate"]>();
+let folders: Record<string, string[]>;
 let resizeTo: (width: number) => void;
 let saveSetting: ReturnType<typeof vi.spyOn>;
 
@@ -64,11 +65,12 @@ beforeEach(() => {
   resetEditorForTests();
   resetTreeForTests();
   useGitStore.setState(useGitStore.getInitialState(), true);
-  const { status } = fakeDisk({
+  folders = {
     "/shop": ["src/", "a.ts", "b.ts"],
     "/shop/src": ["app.ts"],
     "/w/shop-fix": ["fix.md"],
-  });
+  };
+  const { status } = fakeDisk(folders);
   locate.mockReset().mockImplementation(async ({ sessionId }) => ({
     root: sessionId === "fixer" ? "/w/shop-fix" : "/shop",
     worktrees: [],
@@ -417,6 +419,26 @@ describe("the tree over the code", () => {
     resizeTo(464);
     expect(isOver()).toBe(false);
   });
+});
+
+it("follows the disk while it is shown, and asks Git once at a time", async () => {
+  const status = vi.mocked(gitApi().status);
+  const answer = await status("/shop");
+  status.mockClear();
+  let answerNow = () => {};
+  status.mockReturnValueOnce(
+    new Promise((resolve) => (answerNow = () => resolve(answer))),
+  );
+  await show();
+  expect(status).toHaveBeenCalledOnce();
+  act(() => void window.dispatchEvent(new Event("focus")));
+  await settle();
+  expect(status).toHaveBeenCalledOnce();
+
+  folders["/shop"] = ["new.ts"];
+  answerNow();
+  await waitFor(() => expect(item("new.ts")).toBeVisible());
+  expect(status).toHaveBeenCalledTimes(2);
 });
 
 describe("another worktree", () => {

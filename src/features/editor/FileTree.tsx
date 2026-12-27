@@ -131,8 +131,8 @@ export function FileTree({
     if (isClosing) return;
     const look = () => void useTreeStore.getState().renew(place);
     look();
-    window.addEventListener("focus", look);
-    const endWatching = useEditorStore.subscribe((now, before) => {
+    // All else is seen by `useOutsideChanges`.
+    return useEditorStore.subscribe((now, before) => {
       if (now.tabs === before.tabs) return;
       const isSaved = before.tabs.some(
         (tab) =>
@@ -142,10 +142,6 @@ export function FileTree({
       );
       if (isSaved) look();
     });
-    return () => {
-      window.removeEventListener("focus", look);
-      endWatching();
-    };
   }, [place, isClosing]);
 
   const focusStop = useRef(() => {});

@@ -512,41 +512,16 @@ describe("saving", () => {
     expect(api.write).not.toHaveBeenCalled();
   });
 
-  it("keeps the text and the other version when the file was changed", async () => {
+  it("only says so when the file is being changed just now", async () => {
     const id = await open("a.ts");
     type(id, "mine");
-    const file = fileOf("a.ts", { text: "theirs", version: "v7", stamp: "s7" });
-    api.write.mockResolvedValueOnce({ kind: "changed", file });
-
-    expect(await store().save(id)).toBe(false);
-    expect(tabFor("a.ts")).toMatchObject({
-      outside: { kind: "changed", version: "v7" },
-      difference: { version: "v7" },
-      accepted: "v1",
-      stamp: "s1",
-      isDirty: true,
-      isSaving: false,
-    });
-    expect(textIn(id)).toBe("mine");
-    expect(outsideOf(id)).toBe(file);
-  });
-
-  it.each([
-    ["is being changed just now", "v1", /being changed right now/],
-    ["is too large to be read now", null, /cannot be shown/],
-  ])("only says so when the file %s", async (_, version, problem) => {
-    const id = await open("a.ts");
-    type(id, "mine");
-    api.write.mockResolvedValueOnce({
-      kind: "changed",
-      file: fileOf("a.ts", { version }),
-    });
+    api.write.mockResolvedValueOnce({ kind: "changed", file: fileOf("a.ts") });
 
     expect(await store().save(id)).toBe(false);
     expect(tabFor("a.ts")).toMatchObject({
       outside: null,
       difference: null,
-      problem: expect.stringMatching(problem),
+      problem: expect.stringMatching(/being changed right now/),
       isDirty: true,
       isSaving: false,
     });

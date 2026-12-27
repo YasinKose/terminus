@@ -74,6 +74,48 @@ export const editorTheme: Extension = [
     ".cm-searchMatch.cm-searchMatch-selected": {
       backgroundColor: mix("--status-warning", 48),
     },
+    // The difference: what the file has, and what the user has.
+    ".cm-deletedChunk": {
+      padding: "0 16px 0 10px",
+      backgroundColor: mix("--status-danger", 10),
+    },
+    "&.cm-merge-b .cm-deletedChunk .cm-deletedText": {
+      background: mix("--status-danger", 26),
+    },
+    "&.cm-merge-b .cm-changedLine": {
+      backgroundColor: mix("--status-success", 10),
+    },
+    "&.cm-merge-b .cm-changedText": {
+      background: mix("--status-success", 26),
+    },
+    "&.cm-merge-b .cm-deletedLineGutter": {
+      background: mix("--status-danger", 70),
+    },
+    "&.cm-merge-b .cm-changedLineGutter": {
+      background: mix("--status-success", 70),
+    },
+    // In a row of its own: over the text it would hide what is different.
+    ".cm-deletedChunk .cm-chunkButtons": { position: "static" },
+    ".cm-deletedChunk button": {
+      height: "20px",
+      margin: "2px 0",
+      padding: "0 8px",
+      border: "1px solid var(--border)",
+      borderRadius: "6px",
+      backgroundColor: "var(--surface-raised)",
+      color: "var(--foreground)",
+      fontFamily: "var(--font-ui)",
+      fontSize: "11px",
+      lineHeight: "18px",
+      "&:hover": { backgroundColor: "var(--accent)" },
+    },
+    ".cm-collapsedLines": {
+      padding: "3px 10px",
+      background: "var(--surface-raised)",
+      color: "var(--muted-foreground)",
+      fontFamily: "var(--font-ui)",
+      fontSize: "11px",
+    },
     ".cm-panels": {
       backgroundColor: "var(--chrome)",
       color: "var(--foreground)",

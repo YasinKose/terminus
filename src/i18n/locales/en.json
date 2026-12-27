@@ -581,7 +581,37 @@
       "title": "{{name}} was not saved",
       "changed": "The file was changed outside Terminus. Nothing was written; your text is still here.",
       "deleted": "The file was deleted outside Terminus. Nothing was written; your text is still here.",
+      "undecided": "Choose first which version you want; nothing was written.",
       "meanwhile": "The text was changed meanwhile and is not on the disk yet. Save it once more."
+    },
+    "outside": {
+      "changed": "This file was changed outside.",
+      "tooLarge": "This file was changed outside and is now too large to show here. You can still read and copy your text.",
+      "notText": "This file was changed outside and is no longer a text file. You can still read and copy your text.",
+      "noPermission": "This file was changed outside, and you no longer have permission to change it.",
+      "mixedLineEndings": "This file was changed outside and now mixes different line endings, so your text cannot be saved over it.",
+      "deleted": "This file was deleted outside.",
+      "deletedWithText": "This file was deleted outside. Your text is still here; save it to create the file again.",
+      "difference": "Show difference",
+      "take": "Take the other version",
+      "keep": "Keep mine",
+      "tab": {
+        "changed": "changed outside",
+        "deleted": "deleted outside"
+      }
+    },
+    "difference": {
+      "file": "In the file",
+      "own": "Your text",
+      "take": "Take this change",
+      "unchanged": "$ unchanged lines",
+      "more": "$ more lines",
+      "done": "Done"
+    },
+    "createAgain": {
+      "title": "Create {{name}} again?",
+      "description": "The file was deleted outside. Your text will be written to a new file in the same place.",
+      "create": "Create again"
     },
     "unsavedText": {
       "title_one": "Save {{name}}?",
@@ -622,8 +652,7 @@
     "controlCharacter": "Control character",
     "selectionDeleted": "Selection deleted",
     "problems": {
-      "keepsChanging": "This file is being changed right now. Nothing was saved; try again in a moment.",
-      "notShown": "What is in this file now cannot be shown here: it is too large or not a text file. Nothing was saved."
+      "keepsChanging": "This file is being changed right now. Nothing was saved; try again in a moment."
     }
   },
   "workbench": {

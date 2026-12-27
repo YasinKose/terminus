@@ -37,9 +37,12 @@ import {
 } from "@codemirror/view";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
+import type { TextFile } from "@/lib/tauri/editor";
 import { whoHasKeyboard } from "@/lib/utils/keyboardPlace";
+import { scrollToChange, showDifference } from "./difference";
 import {
   attachView,
+  differenceOf,
   differsFromBase,
   noteScroll,
   scrollOf,
@@ -47,9 +50,8 @@ import {
 } from "./documents";
 import { fileName, useEditorStore } from "./editorStore";
 import { editorTheme } from "./editorTheme";
-import { noteShownFile } from "./focusCode";
+import { noteShownFile, passOnFrom } from "./focusCode";
 import { isInCode } from "./keys";
-import { saveTab } from "./saveTab";
 
 /** Null for a file whose language nobody knows. */
 export const languageOf = (path: string): LanguageDescription | null =>
@@ -84,7 +86,12 @@ const phrases = (t: TFunction) => ({
   unfold: t("editor.fold.unfold"),
   "Control character": t("editor.controlCharacter"),
   "Selection deleted": t("editor.selectionDeleted"),
+  "$ unchanged lines": t("editor.difference.unchanged"),
+  "$ more lines": t("editor.difference.more"),
 });
+
+/** The user has been taken to a change of these already. */
+const visited = new WeakSet<TextFile>();
 
 /** A makefile with spaces does not work. */
 export function indentIn(text: string): string {
@@ -102,8 +109,12 @@ type CodeEditorProps = {
   tabId: string;
   path: string;
   isReadOnly: boolean;
+  /** The version that is shown beside the text: see `differenceOf`. */
+  difference: string | null;
   /** Line and column of the cursor. */
   onPlace: (place: string) => void;
+  /** The user has pressed the keys for it. */
+  onSave: () => void;
 };
 
 /**
@@ -114,7 +125,9 @@ export function CodeEditor({
   tabId,
   path,
   isReadOnly,
+  difference,
   onPlace,
+  onSave,
 }: CodeEditorProps) {
   const { t } = useTranslation();
   const hostRef = useRef<HTMLDivElement>(null);
@@ -155,6 +168,7 @@ export function CodeEditor({
       parent: hostRef.current,
     }));
 
+    const compared = difference === null ? null : differenceOf(tabId);
     const language = new Compartment();
     const description = languageOf(path);
     const extensions: Extension = [
@@ -186,7 +200,7 @@ export function CodeEditor({
           scope: "editor search-panel",
           preventDefault: true,
           run: () => {
-            void saveTab(tabId);
+            onSave();
             return true;
           },
         },
@@ -202,6 +216,17 @@ export function CodeEditor({
         }
         if (docChanged || selectionSet) onPlace(placeOf(state));
       }),
+      compared
+        ? showDifference(
+            compared.text,
+            isReadOnly
+              ? null
+              : {
+                  label: t("editor.difference.take"),
+                  onTaken: () => view.focus(),
+                },
+          )
+        : [],
     ];
     // The search field of the tab before goes. Left with the keyboard, it would
     // still note its text while the view is changing.
@@ -214,7 +239,12 @@ export function CodeEditor({
 
     // Until it was measured, the view is where the tab before it was.
     let isPlaced = false;
-    const scroll = scrollOf(tabId);
+    const known = scrollOf(tabId);
+    const toChange =
+      compared && !visited.has(compared)
+        ? scrollToChange(view, known?.value.range.from ?? 0)
+        : null;
+    const scroll = toChange ?? known;
     if (scroll) {
       view.dispatch({ effects: scroll });
     } else {
@@ -224,6 +254,7 @@ export function CodeEditor({
     view.requestMeasure({
       read: () => {
         isPlaced = true;
+        if (compared) visited.add(compared);
       },
     });
 
@@ -246,16 +277,18 @@ export function CodeEditor({
       if (isPlaced) noteScroll(tabId, view.scrollSnapshot());
       detach();
     };
-  }, [tabId, path, isReadOnly, onPlace, t]);
+  }, [tabId, path, isReadOnly, difference, onPlace, onSave, t]);
 
   // Below the other one: the text is noted before the view goes.
-  useLayoutEffect(
-    () => () => {
+  useLayoutEffect(() => {
+    // The file can become one that has no code, while the user is in it.
+    const passOn = hostRef.current && passOnFrom(hostRef.current);
+    return () => {
+      passOn?.();
       viewRef.current?.destroy();
       viewRef.current = null;
-    },
-    [],
-  );
+    };
+  }, []);
 
   return (
     <div

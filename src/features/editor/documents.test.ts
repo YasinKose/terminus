@@ -5,25 +5,28 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TextFile } from "@/lib/tauri/editor";
 import {
   attachView,
-  changeTo,
+  differenceOf,
   differsFromBase,
   dropDocument,
+  noteDifference,
   noteOutside,
+  noteScroll,
   openDocument,
   outsideOf,
   replaceText,
+  scrollOf,
   setBase,
   setState,
   stateOf,
 } from "./documents";
-
-const HIGH = "\uD83D";
 
 function shown(tabId: string): EditorState {
   const state = stateOf(tabId);
   if (!state) throw new Error(`${tabId} is not open`);
   return state;
 }
+
+type Scroll = Parameters<typeof noteScroll>[1];
 
 const textOf = (tabId: string) => shown(tabId).doc.toString();
 
@@ -62,36 +65,6 @@ function fileWith(text: string): TextFile {
 afterEach(() => {
   dropDocument("a");
   dropDocument("b");
-});
-
-describe("changeTo", () => {
-  it("has nothing to do for the same text", () => {
-    expect(changeTo("abc", "abc")).toBeNull();
-  });
-
-  it.each([
-    ["one\ntwo\nthree", "one\n2\nthree", { from: 4, to: 7, insert: "2" }],
-    ["ab", "axb", { from: 1, to: 1, insert: "x" }],
-    ["aaa", "aa", { from: 2, to: 3, insert: "" }],
-    ["aa", "aaa", { from: 2, to: 2, insert: "a" }],
-    ["", "a", { from: 0, to: 0, insert: "a" }],
-    ["a", "", { from: 0, to: 1, insert: "" }],
-  ])("replaces only what differs: %j to %j", (now, next, change) => {
-    expect(changeTo(now, next)).toEqual(change);
-  });
-
-  it("replaces both halves of an emoji", () => {
-    // The first halves are the same here, the second ones below.
-    expect(changeTo("a😀b", "a😁b")).toEqual({ from: 1, to: 3, insert: "😁" });
-    expect("😀"[1]).toBe("🨀"[1]);
-    expect(changeTo("a😀b", "a🨀b")).toEqual({ from: 1, to: 3, insert: "🨀" });
-  });
-
-  it("does not leave half of an emoji that is added to the same one", () => {
-    const change = changeTo("😀", "😀😀");
-    expect(change).toEqual({ from: 2, to: 2, insert: "😀" });
-    expect(change?.insert.endsWith(HIGH)).toBe(false);
-  });
 });
 
 describe("documents", () => {
@@ -152,6 +125,37 @@ describe("documents", () => {
 
     const { head } = shown("a").selection.main;
     expect(textOf("a").slice(head)).toBe("ree");
+  });
+
+  it("keeps the place of a cursor between two changes from outside", () => {
+    openDocument("a", "import a;\none\ntwo\nthree\nend();\n");
+    const { state } = shown("a").update({
+      selection: { anchor: "import a;\none\nt".length },
+    });
+    setState("a", state);
+    const next = "import a;\nimport b;\none\ntwo\nthree\nstop();\n";
+    replaceText("a", next, false);
+    expect(textOf("a")).toBe(next);
+    const { head } = shown("a").selection.main;
+    expect(textOf("a").slice(head)).toMatch(/^wo\nthree/);
+    expect(undoIn("a").didUndo).toBe(false);
+  });
+
+  it("undoes several changes at once", () => {
+    const text = "import a;\none\ntwo\nthree\nend();\n";
+    openDocument("a", text);
+    replaceText("a", "import b;\none\ntwo\nthree\nstop();\n", true);
+    undoIn("a");
+    expect(textOf("a")).toBe(text);
+  });
+
+  it("takes the noted place along with a change of a tab that is not shown", () => {
+    const lines = Array.from({ length: 50 }, (_, at) => `line ${at}\n`);
+    openDocument("a", lines.join(""));
+    const at = lines.slice(0, 20).join("").length;
+    noteScroll("a", EditorView.scrollIntoView(at) as Scroll);
+    replaceText("a", ["new\n", ...lines, "newer\n"].join(""), false);
+    expect(textOf("a").slice(scrollOf("a")!.value.range.from)).toMatch(/^line 20\n/);
   });
 
   it("gives every tab its own undo history", () => {
@@ -333,6 +337,19 @@ describe("documents", () => {
     expect(outsideOf("a")).toBeNull();
   });
 
+  it("keeps the version that is compared, also when a newer one comes", () => {
+    openDocument("a", "one");
+    expect(differenceOf("a")).toBeNull();
+    const file = fileWith("two");
+    noteOutside("a", file);
+    noteDifference("a", file);
+    noteOutside("a", fileWith("three"));
+    expect(differenceOf("a")).toBe(file);
+    noteDifference("a", null);
+    expect(differenceOf("a")).toBeNull();
+    expect(outsideOf("a")?.text).toBe("three");
+  });
+
   it("does not bring a dropped tab back", () => {
     openDocument("a", "one");
     noteOutside("a", fileWith("two"));
@@ -344,12 +361,14 @@ describe("documents", () => {
     detach();
     replaceText("a", "two", true);
     noteOutside("a", fileWith("two"));
+    noteDifference("a", fileWith("two"));
     expect(setState("a", state)).toBe(false);
     expect(setBase("a", "two")).toBe(false);
     attachView("a", view)();
 
     expect(stateOf("a")).toBeUndefined();
     expect(outsideOf("a")).toBeNull();
+    expect(differenceOf("a")).toBeNull();
     view.destroy();
   });
 

@@ -1,4 +1,10 @@
-import { useId, useLayoutEffect, useMemo, useState } from "react";
+import {
+  useCallback,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useState,
+} from "react";
 import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { ToolbarIconButton } from "@/components/chrome/ToolbarIconButton";
@@ -13,12 +19,15 @@ import { cn } from "@/lib/utils/cn";
 import { dropMenuKey } from "@/lib/utils/dropHeldKey";
 import { whoHasKeyboard } from "@/lib/utils/keyboardPlace";
 import { CodeEditor, languageOf } from "./CodeEditor";
+import { CreateAgainDialog } from "./CreateAgainDialog";
 import { closeEditor } from "./editorActions";
 import { EditorDivider } from "./EditorDivider";
 import {
   absolutePath,
   areFilesClosing,
   fileName,
+  hasNoText,
+  tabOf,
   useEditorStore,
   type EditorTab,
 } from "./editorStore";
@@ -31,8 +40,11 @@ import {
   noteShownFile,
   tabElementId,
 } from "./focusCode";
+import { OutsideBar } from "./OutsideBar";
+import { saveTab } from "./saveTab";
 import { placeName, usePlace } from "./treePlace";
 import { TreePane, type TreeAt } from "./TreePane";
+import { useOutsideChanges } from "./useOutsideChanges";
 import { useRoom } from "./useRoom";
 
 type EditorAreaProps = {
@@ -75,6 +87,7 @@ export function EditorArea({ projectId, sessionId }: EditorAreaProps) {
   const isHidden = useUiStore((s) => s.previewed !== null) && covers;
   const isClosing = useEditorStore((s) => areFilesClosing(projectId, s));
   useLayoutEffect(noteShownArea, [isClosing]);
+  useOutsideChanges(projectId, place, !isHidden && !isClosing);
 
   /** The code gets the keyboard, unless something else has it by now. */
   const leaveTree = () => {
@@ -203,10 +216,12 @@ export function EditorArea({ projectId, sessionId }: EditorAreaProps) {
 function TabContent({ tab }: { tab: EditorTab }) {
   const { t } = useTranslation();
   const [place, setPlace] = useState("");
-  const { id, path, phase, problem, file } = tab;
+  const { id, path, phase, problem, file, outside, difference } = tab;
   const reason = file?.readOnly ?? null;
-  const hasCode =
-    phase === "ready" && reason !== "tooLarge" && reason !== "notText";
+  const hasCode = phase === "ready" && !hasNoText(reason);
+  /** The text of the user is all that is left of the text. */
+  const isLeft = outside?.kind === "changed" && hasNoText(outside.readOnly);
+  const isReadOnly = reason !== null || isLeft;
   const hasNoCode = !hasCode && phase !== "loading";
   useLayoutEffect(
     () =>
@@ -214,16 +229,44 @@ function TabContent({ tab }: { tab: EditorTab }) {
     [hasNoCode, id],
   );
 
+  /** The deleted file about which the user is asked. */
+  const [asked, setAsked] = useState<string | null>(null);
+  const isDeleted = outside?.kind === "deleted";
+  if (asked !== null && !(asked === id && isDeleted)) setAsked(null);
+  const save = useCallback(() => {
+    const now = tabOf(id);
+    const isGone = now?.outside?.kind === "deleted" && !now.difference;
+    if (isGone && !now.file?.readOnly) setAsked(id);
+    else void saveTab(id);
+  }, [id]);
+  const createAgain = () => {
+    setAsked(null);
+    void saveTab(id, { creates: true, saysAlways: true });
+  };
+
   return (
     <>
-      {reason ? <ReadOnlyNotice tab={tab} reason={reason} /> : null}
+      {outside || difference ? (
+        <OutsideBar tab={tab} />
+      ) : reason ? (
+        <ReadOnlyNotice tab={tab} reason={reason} />
+      ) : null}
+      {asked ? (
+        <CreateAgainDialog
+          name={fileName(path)}
+          onCreate={createAgain}
+          onCancel={() => setAsked(null)}
+        />
+      ) : null}
       <div className="min-h-0 flex-1 bg-surface-sunken/45">
         {hasCode ? (
           <CodeEditor
             tabId={id}
             path={path}
-            isReadOnly={reason !== null}
+            isReadOnly={isReadOnly}
+            difference={difference?.version ?? null}
             onPlace={setPlace}
+            onSave={save}
           />
         ) : phase === "failed" ? (
           <ReadProblem tab={tab} problem={problem} />
@@ -240,7 +283,7 @@ function TabContent({ tab }: { tab: EditorTab }) {
         <span className="min-w-0 flex-1 truncate" title={path} translate="no">
           {path}
         </span>
-        {reason ? <span>{t("editor.readOnly.short")}</span> : null}
+        {isReadOnly ? <span>{t("editor.readOnly.short")}</span> : null}
         <span translate="no">
           {languageOf(path)?.name ?? t("editor.plainText")}
         </span>

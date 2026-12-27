@@ -1,6 +1,6 @@
 import { useEffect, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { CircleIcon, XIcon } from "@/components/icons";
+import { CircleIcon, WarningIcon, XIcon } from "@/components/icons";
 import type { ProjectRecord } from "@/lib/tauri/contracts";
 import { cn } from "@/lib/utils/cn";
 import { closeTab, closeTabInRow } from "./editorActions";
@@ -72,6 +72,8 @@ export function EditorTabs({
         const name = fileName(tab.path);
         const isSelected = tab.id === selectedId;
         const isUnsaved = hasUnsavedText(tab);
+        // The chosen one has its bar.
+        const outside = isSelected ? null : tab.outside;
         const isElsewhere =
           root !== null && diskName(tab.root) !== diskName(root);
         return (
@@ -118,6 +120,18 @@ export function EditorTabs({
               ) : null}
               {isUnsaved ? (
                 <span className="sr-only">, {t("editor.unsaved")}</span>
+              ) : null}
+              {outside ? (
+                <>
+                  <WarningIcon
+                    weight="fill"
+                    className="ml-1.5 size-3 shrink-0 text-status-warning"
+                    aria-hidden
+                  />
+                  <span className="sr-only">
+                    , {t(`editor.outside.tab.${outside.kind}`)}
+                  </span>
+                </>
               ) : null}
             </button>
             <button

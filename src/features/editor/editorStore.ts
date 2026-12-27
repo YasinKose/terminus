@@ -5,6 +5,8 @@ import {
   tauriEditorApi,
   type EditorApi,
   type EditorPlace,
+  type KnownFile,
+  type ReadOnlyReason,
   type TextFile,
 } from "@/lib/tauri/editor";
 import { tauriSettingsApi } from "@/lib/tauri/settings";
@@ -12,6 +14,17 @@ import { detectDesktopPlatform } from "@/platform/detection";
 
 const SHARE_KEY = "editor.share";
 const TREE_KEY = "editor.tree";
+
+/** What somebody else did to a file. */
+export type Outside =
+  | {
+      kind: "changed";
+      /** Null when it is too large to be read. */
+      version: string | null;
+      /** Why the text of the user could not be saved over it. */
+      readOnly: ReadOnlyReason | null;
+    }
+  | { kind: "deleted" };
 
 export type EditorTab = {
   id: string;
@@ -26,14 +39,24 @@ export type EditorTab = {
   file: Omit<TextFile, "text" | "version" | "stamp"> | null;
   /** The version that Save may replace; null: there must be no file yet. */
   accepted: string | null;
+  /** Of what was seen last on the disk; null when nothing is there. */
   stamp: string | null;
   /** The text differs from the one on the disk, as far as that is known. */
   isDirty: boolean;
   isSaving: boolean;
-  /** What somebody else did to the file, until the user has decided. */
-  outside: { kind: "changed"; version: string } | { kind: "deleted" } | null;
-  /** The version that is shown beside the text of the user. */
+  /** Until the user has decided about it. */
+  outside: Outside | null;
+  /**
+   * The version that is shown beside the text of the user. It stays the same,
+   * while `outside` tells about newer ones.
+   */
   difference: { version: string } | null;
+};
+
+export type SaveOptions = {
+  /** The user agrees that a deleted file is created again. */
+  creates?: boolean;
+  signal?: AbortSignal;
 };
 
 /** A project whose files are being closed. Null: all, as Terminus quits. */
@@ -78,11 +101,24 @@ export type EditorStoreState = {
   dropProject: (projectId: string) => void;
   noteEdit: (id: string, isDirty: boolean) => void;
   /**
-   * Gives whether the text of the editor is on the disk now. False can come
-   * without a new `problem` or `outside`: more was typed while it was written,
-   * or nothing was, as the files are being closed or `signal` came before.
+   * Gives whether the text of the editor is on the disk now. Nothing is written
+   * while the user has not decided about `outside`. False can also come without
+   * a new `problem` or `outside`: more was typed while it was written, or
+   * nothing was, as the files are being closed or `signal` came before.
    */
-  save: (id: string, signal?: AbortSignal) => Promise<boolean>;
+  save: (id: string, options?: SaveOptions) => Promise<boolean>;
+  /**
+   * What the disk has now, null for a deleted file. Without own changes it is
+   * shown at once; else the user is asked. For a tab that is not being saved.
+   */
+  noteOutside: (id: string, file: TextFile | null) => void;
+  /** Can be undone. */
+  takeOther: (id: string) => void;
+  /** The next Save may replace the version from outside. */
+  keepMine: (id: string) => void;
+  openDifference: (id: string) => void;
+  /** The version that was shown counts as seen, but no newer one. */
+  closeDifference: (id: string) => void;
 };
 
 let api: EditorApi = tauriEditorApi;
@@ -145,18 +181,62 @@ function saveSetting(key: string, value: unknown): void {
     );
 }
 
+/** Too large or no text: there is nothing to show or to compare. */
+export const hasNoText = (reason: ReadOnlyReason | null): boolean =>
+  reason === "tooLarge" || reason === "notText";
+
+/** Until then, Save writes nothing. */
+export const isUndecided = ({ outside, difference }: EditorTab): boolean =>
+  difference !== null || outside?.kind === "changed";
+
+/** What `look` compares with: not what the user has accepted, but the newest. */
+export function lastSeen({
+  path,
+  stamp,
+  accepted,
+  outside,
+}: EditorTab): KnownFile {
+  const version = outside?.kind === "changed" ? outside.version : accepted;
+  return { path, stamp, version: stamp === null ? null : version };
+}
+
+/** It was written again with the same text, or only touched. */
+export const noteStamp = (id: string, stamp: string): void =>
+  change(id, { stamp });
+
+/**
+ * The user has seen this version, so the next Save may replace it. That then
+ * writes line endings as they are there. What was asked about it is answered.
+ */
+function accept(id: string, seen: TextFile): void {
+  if (!documents) return;
+  const { text, version, stamp: _stamp, ...file } = seen;
+  documents.noteDifference(id, null);
+  documents.noteOutside(id, null);
+  const isDirty = documents.setBase(id, text);
+  change(id, {
+    file,
+    accepted: version,
+    problem: null,
+    outside: null,
+    difference: null,
+  });
+  useEditorStore.getState().noteEdit(id, isDirty);
+}
+
 /** Only a version that the user has seen is replaced. */
-async function write(tab: EditorTab): Promise<boolean> {
-  const { id, projectId, root, path, file, accepted } = tab;
+async function write(tab: EditorTab, version: string | null): Promise<boolean> {
+  const { id, projectId, root, path, file } = tab;
   const text = documents?.stateOf(id)?.doc.toString();
   if (!documents || !file || text === undefined) return false;
   change(id, { isSaving: true });
+  const { noteOutside, openDifference } = useEditorStore.getState();
   try {
     const written = await api.write({ projectId, root }, path, {
       text,
       lineEnding: file.lineEnding,
       hasBom: file.hasBom,
-      version: accepted,
+      version,
     });
     if (written.kind === "saved") {
       documents.noteOutside(id, null);
@@ -173,23 +253,18 @@ async function write(tab: EditorTab): Promise<boolean> {
       return !isDirty;
     }
     if (written.kind === "deleted") {
-      documents.noteOutside(id, null);
-      change(id, { outside: { kind: "deleted" }, difference: null });
+      noteOutside(id, null);
       return false;
     }
-    const { version } = written.file;
-    if (version === null) {
-      change(id, { problem: i18n.t("editor.problems.notShown") });
-    } else if (version === accepted) {
+    if (version !== null && written.file.version === version) {
       change(id, { problem: i18n.t("editor.problems.keepsChanging") });
-    } else {
-      documents.noteOutside(id, written.file);
-      change(id, {
-        outside: { kind: "changed", version },
-        difference: { version },
-      });
+      return false;
     }
-    return false;
+    noteOutside(id, written.file);
+    openDifference(id);
+    const now = tabOf(id);
+    // The other one may have written the same.
+    return now !== undefined && !now.outside && !now.isDirty;
   } catch (error) {
     change(id, { problem: errorMessage(error) });
     return false;
@@ -323,11 +398,16 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
     if (tabOf(id)?.isDirty !== isDirty) change(id, { isDirty });
   },
 
-  save: async (id, signal) => {
+  save: async (id, { creates = false, signal } = {}) => {
     for (;;) {
       const tab = tabOf(id);
       if (tab?.phase !== "ready" || tab.file?.readOnly) return false;
       if (signal?.aborted || areFilesClosing(tab.projectId)) return false;
+      if (isUndecided(tab) || (tab.outside && !creates)) {
+        // It was about another try.
+        change(id, { problem: null });
+        return false;
+      }
       const key = fileKey(tab);
       const other = saving.get(key);
       if (!other) {
@@ -338,12 +418,83 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
           change(id, { problem: null });
           return true;
         }
-        const own = write(tab).finally(() => saving.delete(key));
+        const version = tab.outside ? null : tab.accepted;
+        const own = write(tab, version).finally(() => saving.delete(key));
         saving.set(key, own);
         return own;
       }
       await other;
     }
+  },
+
+  noteOutside: (id, file) => {
+    const tab = tabOf(id);
+    if (!documents || tab?.phase !== "ready") return;
+    // Of a deleted one, `read` gives the text of the last commit.
+    if (!file || file.stamp === null) {
+      documents.noteOutside(id, null);
+      change(id, { outside: { kind: "deleted" }, stamp: null, problem: null });
+      return;
+    }
+    const { text, version, stamp, readOnly } = file;
+    change(id, { stamp });
+    // Not the flag: a tab that is not on screen may have been changed.
+    const hasOwn =
+      documents.differsFromBase(id) &&
+      (hasNoText(readOnly) || documents.stateOf(id)?.doc.toString() !== text);
+    if (!hasOwn) {
+      documents.replaceText(id, text, false);
+      accept(id, file);
+      return;
+    }
+    // While a difference is shown, that one counts as seen after it.
+    if (version !== null && version === tab.accepted && !tab.difference) {
+      documents.noteOutside(id, null);
+      change(id, { outside: null, problem: null });
+    } else {
+      documents.noteOutside(id, file);
+      change(id, {
+        outside: { kind: "changed", version, readOnly },
+        problem: null,
+      });
+    }
+    get().noteEdit(id, true);
+  },
+
+  takeOther: (id) => {
+    const file = documents?.outsideOf(id);
+    if (!documents || !file) return;
+    documents.replaceText(id, file.text, true);
+    accept(id, file);
+  },
+
+  keepMine: (id) => {
+    const file = documents?.outsideOf(id);
+    // Nobody could save it over this one.
+    if (file && !file.readOnly) accept(id, file);
+  },
+
+  openDifference: (id) => {
+    const file = documents?.outsideOf(id);
+    if (!file || file.version === null || hasNoText(file.readOnly)) return;
+    documents?.noteDifference(id, file);
+    change(id, { difference: { version: file.version } });
+  },
+
+  closeDifference: (id) => {
+    const tab = tabOf(id);
+    const shown = documents?.differenceOf(id);
+    if (!documents || !tab || !shown) return;
+    const newest = documents.outsideOf(id);
+    const isTaken = documents.stateOf(id)?.doc.toString() === shown.text;
+    if (shown.readOnly && !isTaken) {
+      // Accepted, it could neither be saved nor changed. The bar is still there.
+      documents.noteDifference(id, null);
+      change(id, { difference: null });
+      return;
+    }
+    accept(id, shown);
+    if (newest?.version !== shown.version) get().noteOutside(id, newest);
   },
 }));
 

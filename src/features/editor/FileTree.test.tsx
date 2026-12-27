@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useGitStore } from "@/features/git/gitStore";
@@ -401,12 +401,9 @@ describe("the keyboard", () => {
 });
 
 describe("the look at the disk", () => {
-  it("comes again with the focus of the window, and after a save", async () => {
-    await show();
+  it("comes again after a save", async () => {
     folders["/shop"] = ["new.ts"];
-    act(() => void window.dispatchEvent(new Event("focus")));
-    await waitFor(() => expect(names()).toEqual(["new.ts"]));
-
+    await show();
     await act(() => editor().openFile(shop, "new.ts"));
     const [tab] = editor().tabs;
     act(() => writeMine(tab!.id));
@@ -429,7 +426,6 @@ describe("the look at the disk", () => {
     disk.list.mockClear();
     const closing = [{ projectId: "p", givenUp: [] }];
     act(() => useEditorStore.setState({ closing }));
-    act(() => void window.dispatchEvent(new Event("focus")));
     await userEvent.click(item("src"));
     expect(disk.list).not.toHaveBeenCalled();
     expect(names()).toHaveLength(4);

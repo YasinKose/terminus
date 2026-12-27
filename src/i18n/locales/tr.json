@@ -581,7 +581,37 @@
       "title": "{{name}} kaydedilmedi",
       "changed": "Dosya Terminus dışında değiştirildi. Hiçbir şey yazılmadı; metniniz burada duruyor.",
       "deleted": "Dosya Terminus dışında silindi. Hiçbir şey yazılmadı; metniniz burada duruyor.",
+      "undecided": "Önce hangi sürümü istediğinizi seçin; hiçbir şey yazılmadı.",
       "meanwhile": "Metin bu sırada değişti ve henüz diskte değil. Yeniden kaydedin."
+    },
+    "outside": {
+      "changed": "Bu dosya dışarıdan değiştirildi.",
+      "tooLarge": "Bu dosya dışarıdan değiştirildi ve artık burada gösterilemeyecek kadar büyük. Metninizi hâlâ okuyabilir ve kopyalayabilirsiniz.",
+      "notText": "Bu dosya dışarıdan değiştirildi ve artık bir metin dosyası değil. Metninizi hâlâ okuyabilir ve kopyalayabilirsiniz.",
+      "noPermission": "Bu dosya dışarıdan değiştirildi ve artık onu değiştirme izniniz yok.",
+      "mixedLineEndings": "Bu dosya dışarıdan değiştirildi ve artık farklı satır sonları karışık; metniniz bunun üzerine kaydedilemez.",
+      "deleted": "Bu dosya dışarıdan silindi.",
+      "deletedWithText": "Bu dosya dışarıdan silindi. Metniniz burada duruyor; dosyayı yeniden oluşturmak için kaydedin.",
+      "difference": "Farkı göster",
+      "take": "Öteki sürümü al",
+      "keep": "Benimkini koru",
+      "tab": {
+        "changed": "dışarıdan değiştirildi",
+        "deleted": "dışarıdan silindi"
+      }
+    },
+    "difference": {
+      "file": "Dosyada",
+      "own": "Sizin metniniz",
+      "take": "Bu değişikliği al",
+      "unchanged": "$ aynı satır",
+      "more": "$ satır daha",
+      "done": "Bitti"
+    },
+    "createAgain": {
+      "title": "{{name}} yeniden oluşturulsun mu?",
+      "description": "Dosya dışarıdan silindi. Metniniz aynı yerde yeni bir dosyaya yazılacak.",
+      "create": "Yeniden oluştur"
     },
     "unsavedText": {
       "title_one": "{{name}} kaydedilsin mi?",
@@ -622,8 +652,7 @@
     "controlCharacter": "Denetim karakteri",
     "selectionDeleted": "Seçim silindi",
     "problems": {
-      "keepsChanging": "Bu dosya tam şu anda değiştiriliyor. Hiçbir şey kaydedilmedi; biraz sonra yeniden deneyin.",
-      "notShown": "Bu dosyanın şimdiki içeriği burada gösterilemiyor: çok büyük ya da bir metin dosyası değil. Hiçbir şey kaydedilmedi."
+      "keepsChanging": "Bu dosya tam şu anda değiştiriliyor. Hiçbir şey kaydedilmedi; biraz sonra yeniden deneyin."
     }
   },
   "workbench": {

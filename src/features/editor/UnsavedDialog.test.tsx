@@ -20,6 +20,7 @@ import {
   writeMine,
 } from "@/test/unsavedFiles";
 import {
+  editorApi,
   resetEditorForTests,
   unsavedTabs,
   useEditorStore,
@@ -176,6 +177,26 @@ it.each<[string, () => Promise<Written>, RegExp]>([
   },
 );
 
+it.each<[string, string | null, RegExp]>([
+  ["was deleted", null, /deleted outside/],
+  ["has another version", "theirs", /Choose first which version/],
+])("writes nothing for a file that %s, and shows it", async (_, text, reason) => {
+  const [id] = await openUnsaved("shop", "a.ts");
+  const file = await editorApi().read({ projectId: "shop", root: "/shop" }, "a.ts");
+  store().noteOutside(id!, text === null ? null : { ...file, text, version: "v5" });
+  store().setOpen(false);
+  show([id!]);
+  await userEvent.click(button("Save"));
+  await waitFor(() => expect(onCancel).toHaveBeenCalledOnce());
+  expect(write).not.toHaveBeenCalled();
+  expect(store()).toMatchObject({ isOpen: true, selected: { shop: id } });
+  expect(textOf(id!)).toBe("text of a.ts\nmine");
+  expect(toastError).toHaveBeenCalledExactlyOnceWith(
+    "a.ts was not saved",
+    expect.objectContaining({ description: expect.stringMatching(reason) }),
+  );
+});
+
 it("shows the file also when its project cannot be noted as the last one", async () => {
   const [id] = await openUnsaved("blog", "a.ts");
   write.mockResolvedValue({ kind: "deleted" });
@@ -297,6 +318,16 @@ describe("after Cancel while a save takes too long", () => {
     expect(written()).toEqual(["a.ts"]);
     expect(unsavedTabs()).toEqual([id]);
     // Nothing was tried, so there is nothing to say.
+    expect(toastError).not.toHaveBeenCalled();
+  });
+
+  it("says nothing about a file that was closed since", async () => {
+    const [id] = await openUnsaved("shop", "a.ts");
+    let end = (_: Written) => {};
+    write.mockReturnValueOnce(new Promise((resolve) => (end = resolve)));
+    await cancelSlow([id!]);
+    act(() => store().dropTab(id!));
+    await act(async () => end({ kind: "deleted" }));
     expect(toastError).not.toHaveBeenCalled();
   });
 

@@ -261,7 +261,7 @@ function fadeOut(): void {
   });
 }
 
-it.each(["code", "somewhere else"])(
+it.each(["code", "an area without a file", "somewhere else"])(
   "leaves the keyboard to who had it before: %s",
   async (place) => {
     useUiStore.setState({ finderOpen: false });
@@ -278,25 +278,34 @@ it.each(["code", "somewhere else"])(
     render(
       <>
         <Terminal />
-        <div data-editor-code>
-          <textarea aria-label="code" />
-        </div>
+        <section data-editor aria-label="area" tabIndex={-1}>
+          <div data-editor-code>
+            <textarea aria-label="code" />
+          </div>
+        </section>
         <button type="button">somewhere else</button>
         <TerminalFinder />
       </>,
     );
     const code = screen.getByRole("textbox", { name: "code" });
     const forget = noteShownCode({ tabId: "tab", focus: () => code.focus() });
-    useEditorStore.setState({ isOpen: true, selected: { shop: "tab" } });
-    (place === "code" ? code : screen.getByRole("button")).focus();
+    const area = screen.getByRole("region", { name: "area" });
+    const isEmpty = place === "an area without a file";
+    useEditorStore.setState({
+      isOpen: true,
+      selected: { shop: isEmpty ? null : "tab" },
+    });
+    const before =
+      place === "code" ? code : isEmpty ? area : screen.getByRole("button");
+    before.focus();
     act(() => useUiStore.setState({ finderOpen: true }));
     press("Escape");
     expect(ui().finderOpen).toBe(false);
     await act(async () => {
       await new Promise((done) => setTimeout(done, 20));
     });
-    const name = place === "code" ? "code" : "terminal";
-    expect(screen.getByRole("textbox", { name })).toHaveFocus();
+    const terminal = screen.getByRole("textbox", { name: "terminal" });
+    expect(place === "somewhere else" ? terminal : before).toHaveFocus();
     forget();
     resetEditorForTests();
   },

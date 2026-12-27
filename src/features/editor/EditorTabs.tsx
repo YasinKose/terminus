@@ -2,8 +2,7 @@ import { useEffect, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { CircleIcon, XIcon } from "@/components/icons";
 import { cn } from "@/lib/utils/cn";
-import { dropHeldKey } from "@/lib/utils/dropHeldKey";
-import { focusShownTerminal } from "./editorActions";
+import { closeTab } from "./editorActions";
 import {
   fileName,
   hasUnsavedText,
@@ -11,7 +10,7 @@ import {
   useEditorStore,
   type EditorTab,
 } from "./editorStore";
-import { focusCode, focusTab, tabElementId } from "./focusCode";
+import { focusArea, focusCode, focusTab, tabElementId } from "./focusCode";
 
 type EditorTabsProps = {
   tabs: EditorTab[];
@@ -35,12 +34,12 @@ export function EditorTabs({ tabs, selectedId, panelId }: EditorTabsProps) {
     const index = tabs.indexOf(tab);
     if (event.key === "Delete") {
       event.preventDefault();
-      // Held down it would go on in the next tab, or in the terminal.
-      dropHeldKey(event);
+      // Held down it would close one after the other.
+      if (event.repeat) return;
       requestCloseTab(tab.id);
       const next = useEditorStore.getState().selected[tab.projectId];
       if (next) focusTab(next);
-      else focusShownTerminal();
+      else focusArea();
       return;
     }
     const next = {
@@ -108,7 +107,7 @@ export function EditorTabs({ tabs, selectedId, panelId }: EditorTabsProps) {
               )}
               // The code keeps the keyboard.
               onMouseDown={(event) => event.preventDefault()}
-              onClick={() => requestCloseTab(tab.id)}
+              onClick={(event) => closeTab(tab.id, event.currentTarget)}
             >
               {isUnsaved ? (
                 <CircleIcon

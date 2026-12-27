@@ -26,6 +26,7 @@ import {
   setClaudeApi,
 } from "@/features/claude/resume";
 import { createTerminalLeaf } from "@/features/panes/model";
+import { stateOf } from "@/features/editor/documents";
 import {
   resetEditorForTests,
   useEditorStore,
@@ -841,21 +842,58 @@ describe("App shell", () => {
         );
       });
 
-      it("close the file with the shortcut and with the palette, and no terminal", async () => {
-        await showShell(1400);
+      const closing = () => useCloseRequestStore.getState().request;
+
+      it.each([
+        ["beside the terminals", 1400],
+        ["over the terminals", 464],
+      ])("close the file, then the area %s, then the terminal", async (_, width) => {
+        await showShell(width);
         await openFile();
         await hasCode();
         await keys("{Meta>}w{/Meta}");
         expect(tabs()).toEqual([]);
-        await hasTerminal();
+        expect(editor()).toHaveFocus();
+        // Also after a look at something else.
+        await keys("{Meta>}k{/Meta}");
+        await palette();
+        await keys("{Escape}");
+        await waitFor(() => expect(editor()).toHaveFocus());
 
+        await keys("{Meta>}w{/Meta}");
+        expect(editor()).toBeNull();
+        expect(terminals()).toHaveFocus();
+        expect(closing()).toBeNull();
+        await keys("{Meta>}w{/Meta}");
+        expect(closing()).toMatchObject({ kind: "terminal", sessionId: "t1" });
+      });
+
+      it("close the file from the palette, and stay in the area", async () => {
+        await showShell(1400);
         await openFile();
         await hasCode();
         await keys("{Meta>}k{/Meta}");
         await userEvent.type(await palette(), "close pane{Enter}");
         expect(tabs()).toEqual([]);
-        await hasTerminal();
-        expect(useCloseRequestStore.getState().request).toBeNull();
+        await waitFor(() => expect(editor()).toHaveFocus());
+        expect(closing()).toBeNull();
+      });
+
+      it("type nothing with the Enter that opened the file", async () => {
+        await showShell(1400);
+        const file = screen.getByTitle("src/app.ts").closest("button")!;
+        act(() => file.focus());
+        await keys("{Enter>}");
+        await hasCode();
+        const enter = { key: "Enter", code: "Enter" };
+        fireEvent.keyDown(code()!, { ...enter, repeat: true });
+        const [tab] = useEditorStore.getState().tabs;
+        const lines = () => stateOf(tab!.id)?.doc.lines;
+        expect(lines()).toBe(2);
+        await keys("{/Enter}");
+        fireEvent.keyDown(code()!, enter);
+        fireEvent.keyDown(code()!, { ...enter, repeat: true });
+        expect(lines()).toBe(4);
       });
     });
   });

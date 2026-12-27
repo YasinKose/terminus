@@ -814,11 +814,11 @@ describe("the width", () => {
   });
 });
 
-describe("leaving it with a key", () => {
+describe("closing with a key", () => {
   const focus = vi.fn();
+  const region = () => screen.getByRole("region", { name: "Editor" });
 
   beforeEach(() => {
-    focus.mockClear();
     useUiStore.setState({ previewed: "t" });
     getDefaultTerminalRuntimeRegistry(() => ({
       open: vi.fn(),
@@ -831,23 +831,52 @@ describe("leaving it with a key", () => {
       .attach(document.createElement("div"));
     focus.mockClear();
   });
-  afterEach(() => resetDefaultTerminalRuntimeRegistryForTests());
+  afterEach(() => {
+    expect(focus).toHaveBeenCalledTimes(store().isOpen ? 0 : 1);
+    resetDefaultTerminalRuntimeRegistryForTests();
+  });
 
-  it("gives the keyboard to the terminal after the last tab", async () => {
+  it("closes one tab for one Delete, and keeps the keyboard in the area", async () => {
     await show("a.ts", "b.ts");
     act(() => tab("b.ts").focus());
     await userEvent.keyboard("{Delete}");
     expect(tab("a.ts")).toHaveFocus();
-    expect(focus).not.toHaveBeenCalled();
-    await userEvent.keyboard("{Delete>}");
+    fireEvent.keyDown(tab("a.ts"), held("Delete"));
+    expect(names()).toEqual(["a.ts"]);
+    await userEvent.keyboard("{Delete}");
     expect(names()).toEqual([]);
-    expect(focus).toHaveBeenCalledOnce();
-    // Still held down. The shell would take it.
-    expect(fireEvent.keyDown(document.body, held("Delete"))).toBe(false);
-    await userEvent.keyboard("{/Delete}");
+    expect(region()).toHaveFocus();
   });
 
-  it("does not answer a terminal with the key that closes it", async () => {
+  it("keeps it there from the button of a tab as well", async () => {
+    await show("a.ts", "b.ts", "c.ts");
+    const press = async (name: string) => {
+      act(() => screen.getByRole("button", { name }).focus());
+      await userEvent.keyboard("{Enter}");
+    };
+    // One that is not shown.
+    await press("Close a.ts");
+    expect(names()).toEqual(["b.ts", "c.ts"]);
+    expect(view().contentDOM).toHaveFocus();
+    await press("Close c.ts");
+    expect(shownText()).toBe("text of b.ts\n");
+    expect(view().contentDOM).toHaveFocus();
+    await press("Close b.ts");
+    expect(names()).toEqual([]);
+    expect(region()).toHaveFocus();
+  });
+
+  it("goes to the next tab when that has no code", async () => {
+    api.read.mockImplementation(async (_, path) =>
+      fileOf(path, path === "a.png" ? { text: "", readOnly: "notText" } : {}),
+    );
+    await show("a.png", "b.ts");
+    act(() => screen.getByRole("button", { name: "Close b.ts" }).focus());
+    await userEvent.keyboard("{Enter}");
+    expect(tab("a.png")).toHaveFocus();
+  });
+
+  it("does not answer a terminal with the key that closes the area", async () => {
     await show("a.ts");
     screen.getByRole("button", { name: "Close the editor" }).focus();
     await userEvent.keyboard("{Enter>}");
@@ -855,6 +884,78 @@ describe("leaving it with a key", () => {
     expect(focus).toHaveBeenCalledOnce();
     expect(fireEvent.keyDown(document.body, held("Enter"))).toBe(false);
     await userEvent.keyboard("{/Enter}");
+  });
+});
+
+describe("closing a tab with the mouse", () => {
+  const close = (name: string) =>
+    userEvent.click(screen.getByRole("button", { name }));
+
+  it("keeps the keyboard in the area if it was there", async () => {
+    await show("a.ts", "b.ts");
+    act(() => focusCode());
+    await close("Close a.ts");
+    expect(view().contentDOM).toHaveFocus();
+    await close("Close b.ts");
+    expect(screen.getByRole("region", { name: "Editor" })).toHaveFocus();
+  });
+
+  it("leaves it where it was otherwise", async () => {
+    await show("a.ts");
+    const elsewhere = screen.getByRole("button", { name: "elsewhere" });
+    elsewhere.focus();
+    await close("Close a.ts");
+    expect(names()).toEqual([]);
+    expect(elsewhere).toHaveFocus();
+  });
+});
+
+describe("a key that is held down", () => {
+  const press = (target: Element, key = "Enter") =>
+    fireEvent.keyDown(target, { key, code: key });
+  const repeat = (target: Element, key = "Enter") =>
+    fireEvent.keyDown(target, held(key));
+
+  it("repeats where it was pressed", async () => {
+    await show("a.ts");
+    act(() => focusCode());
+    press(view().contentDOM);
+    repeat(view().contentDOM);
+    repeat(view().contentDOM);
+    expect(shownText()).toBe("\n\n\ntext of a.ts\n");
+  });
+
+  it("does nothing in the code that got the keyboard meanwhile", async () => {
+    await show("a.ts", "b.ts");
+    act(() => tab("a.ts").focus());
+    await userEvent.keyboard("{Enter>}");
+    const { contentDOM } = view();
+    expect(contentDOM).toHaveFocus();
+    expect(repeat(contentDOM)).toBe(false);
+    expect(repeat(contentDOM, "Delete")).toBe(false);
+    expect(shownText()).toBe("text of a.ts\n");
+    // Let go, and pressed again.
+    await userEvent.keyboard("{/Enter}");
+    press(contentDOM);
+    repeat(contentDOM);
+    expect(shownText()).toBe("\n\ntext of a.ts\n");
+  });
+
+  it("does nothing either after it went to a line", async () => {
+    api.read.mockResolvedValue(fileOf("a.ts", { text: "one\ntwo\n" }));
+    await show("a.ts");
+    act(() => focusCode());
+    press(view().contentDOM);
+    act(() => void undo(view()));
+    act(() => void gotoLine(view()));
+    const field = screen.getByRole("textbox", { name: /Go to line/ });
+    act(() => field.focus());
+    fireEvent.change(field, { target: { value: "2" } });
+    // CodeMirror asks for the number of the key here.
+    fireEvent.keyDown(field, { key: "Enter", code: "Enter", keyCode: 13 });
+    expect(view().contentDOM).toHaveFocus();
+    repeat(view().contentDOM);
+    expect(shownText()).toBe("one\ntwo\n");
   });
 });
 

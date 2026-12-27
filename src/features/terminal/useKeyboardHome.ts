@@ -1,21 +1,30 @@
 import { useEffect } from "react";
 import { useOverlays } from "@/components/ui/overlay-mark";
 import { useEditorStore } from "@/features/editor/editorStore";
-import { focusCode, hadKeyboard } from "@/features/editor/focusCode";
+import {
+  focusCode,
+  focusEditor,
+  hadKeyboard,
+} from "@/features/editor/focusCode";
 import { shownTerminal } from "@/features/notifications/goToTerminal";
 import { useUiStore } from "@/features/ui/uiStore";
 import { focusTerminal } from "./focusTerminal";
 
 type Area = { isOpen: boolean; covers: boolean };
 
-/** Whether what the user types is for the code. */
-function isForCode(before: Area): boolean {
+/** Gives the keyboard to the editor, or false when it is for the terminal. */
+function giveToEditor(before: Area): boolean {
   const { isOpen, covers } = useEditorStore.getState();
   // A terminal was chosen, and is on its way.
   if (!isOpen || useUiStore.getState().previewed !== null) return false;
-  // No terminal is in sight, or the user has just opened the area.
-  if (covers || !before.isOpen) return true;
-  return hadKeyboard() && !before.covers;
+  // It was there, or no terminal is in sight.
+  const isHome = covers || (hadKeyboard() && !before.covers);
+  if (isHome) {
+    focusEditor();
+    return true;
+  }
+  // The user has just opened the area, perhaps without a file.
+  return !before.isOpen && focusCode();
 }
 
 /**
@@ -36,7 +45,7 @@ export function useKeyboardHome(): void {
         const isTaken =
           useOverlays.getState().open > 0 ||
           (document.activeElement ?? document.body) !== document.body;
-        if (isTaken || (isForCode(area) && focusCode())) return;
+        if (isTaken || giveToEditor(area)) return;
         const paneId = shownTerminal();
         if (paneId) focusTerminal(paneId);
       });

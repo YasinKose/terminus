@@ -129,7 +129,7 @@ describe("with the editor", () => {
     const { isOpen, tabs, selected } = useEditorStore();
     if (!isOpen) return null;
     return (
-      <section data-editor>
+      <section data-editor aria-label="Editor" tabIndex={-1}>
         {tabs.map(({ id, path }) => (
           <button type="button" key={id} id={tabElementId(id)}>
             {path}
@@ -185,8 +185,12 @@ describe("with the editor", () => {
     useOverlays.setState({ from: null });
   });
 
-  it("closes the tab, never the terminal, while the code has the keyboard", async () => {
+  it.each([
+    ["beside the terminals", false],
+    ["over the terminals", true],
+  ])("closes tab by tab, then the area %s, then the terminal", async (_, covers) => {
     await open("a.ts", "b.ts");
+    act(() => useEditorStore.setState({ covers }));
     const { closePane } = commands();
     goToCode();
     act(closePane);
@@ -196,9 +200,16 @@ describe("with the editor", () => {
     expect(focus).not.toHaveBeenCalled();
     act(closePane);
     expect(paths()).toEqual([]);
-    expect(focus).toHaveBeenCalledOnce();
     expect(store().isOpen).toBe(true);
+    // The next press is not for a terminal yet.
+    expect(screen.getByRole("region", { name: "Editor" })).toHaveFocus();
+    expect(focus).not.toHaveBeenCalled();
+    act(closePane);
+    expect(store().isOpen).toBe(false);
+    expect(focus).toHaveBeenCalledOnce();
     expect(request()).toBeNull();
+    act(closePane);
+    expect(request()).toMatchObject({ kind: "terminal", sessionId: "t1" });
   });
 
   it("closes the tab from the tabs, too, and from a palette over them", async () => {
@@ -223,22 +234,6 @@ describe("with the editor", () => {
     expect(code()).toHaveFocus();
     expect(toast.error).toHaveBeenCalledOnce();
     expect(request()).toBeNull();
-  });
-
-  it("closes the tab of an editor over the terminals, then that, then the terminal", async () => {
-    await open("a.ts");
-    act(() => useEditorStore.setState({ covers: true }));
-    const { closePane } = commands();
-    act(closePane);
-    expect(paths()).toEqual([]);
-    expect(store().isOpen).toBe(true);
-    focus.mockClear();
-    act(closePane);
-    expect(store().isOpen).toBe(false);
-    expect(focus).toHaveBeenCalledOnce();
-    expect(request()).toBeNull();
-    act(closePane);
-    expect(request()).toMatchObject({ kind: "terminal", sessionId: "t1" });
   });
 
   it("means the terminal while one is looked at", async () => {

@@ -96,7 +96,7 @@ describe("with an editor", () => {
     useKeyboardHome();
     return (
       <>
-        <section data-editor>
+        <section data-editor aria-label="area" tabIndex={-1}>
           <button type="button">a.ts</button>
           <div data-editor-code>
             <textarea aria-label="code" />
@@ -223,13 +223,40 @@ describe("with an editor", () => {
     expect(code()).toHaveFocus();
   });
 
-  it("gives it to the terminal when no file is chosen", () => {
+  const noFile = () =>
+    act(() => useEditorStore.setState({ selected: { p: null } }));
+  const region = () => screen.getByRole("region", { name: "area" });
+
+  it("gives it to the area when its last file was closed from there", () => {
     const open = show();
     code().focus();
     open(1);
-    act(() => useEditorStore.setState({ selected: { p: null } }));
+    noFile();
+    open(0);
+    settle();
+    expect(region()).toHaveFocus();
+    // And again, as no file is there.
+    open(1);
+    open(0);
+    settle();
+    expect(region()).toHaveFocus();
+    expect(focus).not.toHaveBeenCalled();
+  });
+
+  it("gives it to an area without a file only when that covers the terminals", () => {
+    const open = show();
+    noFile();
+    editor({ isOpen: false });
+    open(1);
+    editor({ isOpen: true });
     open(0);
     settle();
     expect(focus).toHaveBeenCalledOnce();
+    editor({ covers: true });
+    open(1);
+    open(0);
+    settle();
+    expect(focus).toHaveBeenCalledOnce();
+    expect(region()).toHaveFocus();
   });
 });

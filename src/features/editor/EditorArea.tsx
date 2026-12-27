@@ -37,8 +37,10 @@ export function EditorArea({ projectId }: { projectId: string }) {
     <section
       aria-label={t("editor.region")}
       data-editor
+      // Has the keyboard when no file does.
+      tabIndex={-1}
       className={cn(
-        "z-10 flex min-h-0 flex-col bg-background",
+        "z-10 flex min-h-0 flex-col bg-background -outline-offset-2",
         covers
           ? "absolute inset-0"
           : "relative shrink-0 border-l border-border/90",

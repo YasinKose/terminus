@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, type KeyboardEvent } from "react";
 import {
   defaultKeymap,
   historyKeymap,
@@ -112,6 +112,22 @@ export function CodeEditor({
   const { t } = useTranslation();
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
+  /** Keys that were pressed since the text, or a field of it, was entered. */
+  const pressed = useRef(new Set<string>());
+
+  /**
+   * One that was pressed somewhere else, as the Enter that opened the file, and
+   * still is held down must not go on in the text.
+   */
+  const dropForeignRepeat = (event: KeyboardEvent) => {
+    const name = event.code || event.key;
+    if (!event.repeat) {
+      pressed.current.add(name);
+    } else if (!pressed.current.has(name)) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  };
 
   useLayoutEffect(() => {
     const state = stateOf(tabId);
@@ -226,6 +242,8 @@ export function CodeEditor({
     <div
       ref={hostRef}
       data-editor-code
+      onFocusCapture={() => pressed.current.clear()}
+      onKeyDownCapture={dropForeignRepeat}
       className="h-full min-h-0 overflow-hidden"
     />
   );

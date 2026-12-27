@@ -15,6 +15,10 @@ export const tabElementId = (id: string) => `${id}-tab`;
 export const focusTab = (id: string) =>
   document.getElementById(tabElementId(id))?.focus();
 
+/** Without a file, or for one without code. */
+export const focusArea = () =>
+  document.querySelector<HTMLElement>("[data-editor]")?.focus();
+
 /** The file that the user sees when the area is open. */
 export function chosenTab(): string | null {
   const { activeProjectId } = useProjectStore.getState();
@@ -40,6 +44,11 @@ export function focusCode(): boolean {
   return tabs.some(({ id, phase }) => id === tabId && phase === "loading");
 }
 
+/** Without a file to write in, the area itself has the keyboard. */
+export function focusEditor(): void {
+  if (!focusCode()) focusArea();
+}
+
 function giveKeyboard(): void {
   if (!wanted || shown?.tabId !== wanted.tabId) return;
   const { from } = wanted;
@@ -59,8 +68,14 @@ export function noteShownCode(code: ShownCode): () => void {
   };
 }
 
-/** Whether the code had the keyboard before the open dialogs and menus. */
-export const hadKeyboard = (): boolean => isInCode(useOverlays.getState().from);
+/**
+ * Whether the code, or the area without a file, had the keyboard before the
+ * open dialogs and menus.
+ */
+export function hadKeyboard(): boolean {
+  const { from } = useOverlays.getState();
+  return isInCode(from) || Boolean(from?.matches("[data-editor]"));
+}
 
 /** The keyboard is in the editor, or was before the palette was opened. */
 export const isEditorMeant = (): boolean =>

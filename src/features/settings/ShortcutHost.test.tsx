@@ -64,7 +64,8 @@ function ShortcutHarness() {
       findInTerminal: () => setLastCommand("find"),
       findInTerminals: () => undefined,
       askForTerminal: () => undefined,
-      goToCommand: (direction) => setLastCommand(direction),
+      goToCommand: (direction) =>
+        setLastCommand((before) => `${before} ${direction}`),
       focusNeighborPane: () => undefined,
       nextWorkspace: () => undefined,
       prevWorkspace: () => undefined,
@@ -153,6 +154,44 @@ describe("ShortcutHost", () => {
     );
     expect(screen.getByLabelText("Last command")).not.toHaveTextContent(
       "close close",
+    );
+  });
+
+  it.each([
+    ["e", "KeyE", {}],
+    ["w", "KeyW", {}],
+    ["k", "KeyK", {}],
+    ["ArrowDown", "ArrowDown", { shiftKey: true }],
+  ])("types no %s when Command is let go before it", (key, code, more) => {
+    render(<ShortcutHarness />);
+    const input = screen.getByRole("textbox", { name: "Terminal input" });
+    const seen = vi.fn();
+    input.addEventListener("keydown", seen);
+    const press = { key, code };
+    fireEvent.keyDown(window, { ...press, metaKey: true, ...more });
+    const command = screen.getByLabelText("Last command").textContent;
+    expect(command).not.toBe("none");
+    for (const rest of [more, {}, {}]) {
+      const held = { ...press, ...rest, repeat: true };
+      expect(fireEvent.keyDown(input, held)).toBe(false);
+    }
+    expect(seen).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Last command")).toHaveTextContent(command!);
+
+    // Pressed again it is theirs, however long.
+    for (const repeat of [false, true, true]) {
+      expect(fireEvent.keyDown(input, { ...press, repeat })).toBe(true);
+    }
+    expect(seen).toHaveBeenCalledTimes(3);
+  });
+
+  it("goes on through the commands for as long as all its keys are held", () => {
+    render(<ShortcutHarness />);
+    const next = { key: "ArrowDown", metaKey: true, shiftKey: true };
+    fireEvent.keyDown(window, next);
+    fireEvent.keyDown(window, { ...next, repeat: true });
+    expect(screen.getByLabelText("Last command")).toHaveTextContent(
+      "none next next",
     );
   });
 

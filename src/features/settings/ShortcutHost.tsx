@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useOverlays } from "@/components/ui/overlay-mark";
 import type { CommandContext } from "@/features/command-palette/commandRegistry";
 import { isInCode, ownsChord } from "@/features/editor/keys";
@@ -6,8 +6,10 @@ import { isDropped } from "@/lib/utils/dropHeldKey";
 import { detectDesktopPlatform } from "@/platform/detection";
 import {
   chordFromKeyboardEvent,
+  chordsEqual,
   isUnmodifiedTerminalKeystroke,
   matchCommand,
+  type ShortcutChord,
   type ShortcutCommandId,
 } from "./shortcutModel";
 import { useSettingsStore } from "./settingsStore";
@@ -122,10 +124,26 @@ function runCommand(id: ShortcutCommandId, ctx: CommandContext): void {
 export function ShortcutHost({ context }: { context: CommandContext }) {
   const shortcuts = useSettingsStore((s) => s.shortcuts);
   const shortcutRecording = useSettingsStore((s) => s.shortcutRecording);
+  /** The last shortcut, until its key is pressed for something else. */
+  const last = useRef<{ code: string; chord: ShortcutChord } | null>(null);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (shortcutRecording) return;
+
+      const chord = chordFromKeyboardEvent(e);
+      const code = e.code || chord.key;
+      if (last.current?.code === code) {
+        if (!e.repeat) {
+          last.current = null;
+        } else if (!chordsEqual(chord, last.current.chord)) {
+          // Command was let go first. The letter alone would be typed into what
+          // has the keyboard now, as the question of an agent.
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
+      }
 
       const target = e.target as HTMLElement | null;
       const hasCode = target instanceof Element && isInCode(target);
@@ -137,7 +155,6 @@ export function ShortcutHost({ context }: { context: CommandContext }) {
         return;
       }
 
-      const chord = chordFromKeyboardEvent(e);
       if (isUnmodifiedTerminalKeystroke(chord)) {
         return;
       }
@@ -147,6 +164,7 @@ export function ShortcutHost({ context }: { context: CommandContext }) {
       if (!id || id === "switchTerminal") return;
       e.preventDefault();
       e.stopPropagation();
+      last.current = { code, chord };
       // What it would act on is behind a dialog or a menu.
       if (useOverlays.getState().open > 0) return;
       // Held down it would close one after the other, or open and close.

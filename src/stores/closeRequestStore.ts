@@ -1,5 +1,9 @@
 import { create } from "zustand";
-import { unsavedTabs, useEditorStore } from "@/features/editor/editorStore";
+import {
+  areFilesClosing,
+  unsavedTabs,
+  useEditorStore,
+} from "@/features/editor/editorStore";
 
 /** Only the text of these may be lost; another one needs a new answer. */
 type DiscardedTabs = string[];
@@ -54,9 +58,12 @@ export const useCloseRequestStore = create<CloseRequestStoreState>((set) => ({
   request: null,
   allowExit: false,
 
-  // One question at a time.
   requestClose: (request) => {
-    if (!useEditorStore.getState().closingTab) set({ request });
+    // One question at a time.
+    if (useEditorStore.getState().closingTab) return;
+    // It closes already, so no answer would change anything.
+    if (request.kind === "project" && areFilesClosing(request.projectId)) return;
+    set({ request });
   },
   cancel: () => set({ request: null }),
   clear: () => set({ request: null }),

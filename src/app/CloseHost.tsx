@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { CloseApplicationDialog } from "@/app/CloseApplicationDialog";
 import { closeAskedTab } from "@/features/editor/editorActions";
-import { useEditorStore } from "@/features/editor/editorStore";
+import { isGivenUp, useEditorStore } from "@/features/editor/editorStore";
 import { UnsavedDialog } from "@/features/editor/UnsavedDialog";
 import { CloseProjectDialog } from "@/features/projects/CloseProjectDialog";
 import { useSettingsStore } from "@/features/settings/settingsStore";
@@ -22,8 +22,13 @@ export function CloseHost({ destroyWindow }: CloseHostProps) {
   const cancel = useCloseRequestStore((s) => s.cancel);
   const closingTab = useEditorStore((s) => s.closingTab);
   // Only when a question is made: it must not become another one in the moment
-  // of the click.
-  const unsaved = useMemo(() => (request ? textAtRisk(request) : []), [request]);
+  // of the click. Should a text stay that goes with its project now,
+  // `executeClose` asks about it.
+  const unsaved = useMemo(
+    () =>
+      request ? textAtRisk(request).filter((id) => !isGivenUp(id)) : [],
+    [request],
+  );
   const confirmTerminalClose = useSettingsStore(
     (s) => s.confirmTerminalClose,
   );

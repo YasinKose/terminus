@@ -9,6 +9,8 @@ import {
 import {
   focusEditor,
   hadKeyboard,
+  noteShownArea,
+  noteShownFile,
   tabElementId,
 } from "@/features/editor/focusCode";
 import { useAttentionStore } from "@/features/notifications/attention";
@@ -298,6 +300,68 @@ describe("with the editor", () => {
         expect(request()).toMatchObject({ kind: "terminal", sessionId: "t1" });
       },
     );
+
+    describe("from the palette", () => {
+      /** With the field that has the keyboard. */
+      const openPalette = () => {
+        render(
+          <>
+            <OverlayMark />
+            <input aria-label="palette" />
+          </>,
+        );
+        screen.getByRole("textbox", { name: "palette" }).focus();
+      };
+
+      it.each([
+        ["where it was", () => undefined],
+        ["at nobody", loseKeyboard],
+      ])("closes the file, with the keyboard %s", (_, click) => {
+        const { closePane } = commands();
+        click();
+        openFile();
+        openPalette();
+        closePane();
+        expect(paths()).toEqual([]);
+        expect(request()).toBeNull();
+      });
+
+      it.each([
+        ["alone", false],
+        ["with its file", true],
+      ])("closes the file when the area is drawn behind it %s", async (_, hasFile) => {
+        const { closePane } = commands();
+        openFile();
+        openPalette();
+        render(<section data-editor aria-label="Editor" tabIndex={-1} />);
+        const show = vi.fn();
+        const file = { tabId: store().tabs[0]!.id, focus: show };
+        // What is inside the area is there first.
+        const end = hasFile ? noteShownFile(file) : () => undefined;
+        noteShownArea();
+        await act(async () => undefined);
+        // Who writes in the palette is not interrupted.
+        expect(screen.getByRole("textbox", { name: "palette" })).toHaveFocus();
+        expect(show).not.toHaveBeenCalled();
+        // Goes there when the palette closes.
+        expect(hadKeyboard()).toBe(true);
+        closePane();
+        expect(paths()).toEqual([]);
+        expect(request()).toBeNull();
+        end();
+      });
+
+      it("means the terminal that got the keyboard before it", () => {
+        const { closePane } = commands();
+        openFile();
+        render(<button type="button">another terminal</button>);
+        screen.getByRole("button", { name: "another terminal" }).focus();
+        openPalette();
+        closePane();
+        expect(request()).toMatchObject({ kind: "terminal", sessionId: "t1" });
+        expect(paths()).toEqual(["a.ts"]);
+      });
+    });
 
     it("means the terminal that got the keyboard meanwhile", async () => {
       const { closePane, focusNeighborPane } = commands();

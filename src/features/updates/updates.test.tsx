@@ -1,15 +1,24 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { resetEditorForTests } from "@/features/editor/editorStore";
+import {
+  resetEditorForTests,
+  useEditorStore,
+} from "@/features/editor/editorStore";
 import { useProjectStore } from "@/features/projects/projectStore";
 import { useSettingsStore } from "@/features/settings/settingsStore";
 import { useTerminalStore } from "@/features/terminal/terminalStore";
 import type { DownloadProgress, UpdatesApi } from "@/lib/tauri/updates";
+import { closesSettled } from "@/stores/executeClose";
 import { openUnsaved, stubEditorApi, textOf } from "@/test/unsavedFiles";
 import { UpdateHost } from "./UpdateHost";
 import { UpdateSettings } from "./UpdateSettings";
 import { resetUpdateStoreForTests, useUpdateStore } from "./updateStore";
+
+vi.mock("@/stores/executeClose", async (original) => ({
+  ...(await original<object>()),
+  closesSettled: vi.fn(async () => undefined),
+}));
 
 function createApi(installable = true) {
   const api = {
@@ -99,7 +108,10 @@ describe("updates", () => {
       stubEditorApi({ write });
       useProjectStore.setState({ activeProjectId: "shop" });
     });
-    afterEach(() => useProjectStore.setState({ activeProjectId: null }));
+    afterEach(() => {
+      resetEditorForTests();
+      useProjectStore.setState({ activeProjectId: null });
+    });
 
     it("asks first, and installs nothing after Cancel", async () => {
       const { api, id } = await prepare();
@@ -148,6 +160,27 @@ describe("updates", () => {
       expect(toast.error).toHaveBeenCalledOnce();
       expect(screen.getByTestId("update-dialog")).toBeVisible();
       expect(api.install).not.toHaveBeenCalled();
+    });
+
+    it("names no file that goes with its project, but asks when that stays", async () => {
+      const { api, id } = await prepare();
+      const closing = { projectId: "shop", givenUp: [id] };
+      useEditorStore.setState({ closing: [closing] });
+      let end = () => {};
+      vi.mocked(closesSettled).mockReturnValueOnce(
+        new Promise((resolve) => (end = resolve)),
+      );
+      press("Install and restart");
+      expect(question()).toBeNull();
+      expect(useUpdateStore.getState().phase).toBe("installing");
+      // It could not be closed.
+      useEditorStore.setState({ closing: [] });
+      await act(async () => end());
+      expect(api.install).not.toHaveBeenCalled();
+      expect(useUpdateStore.getState().phase).toBe("ready");
+      expect(screen.getByRole("listitem")).toHaveTextContent("a.ts");
+      press("Discard");
+      await waitFor(() => expect(api.install).toHaveBeenCalledOnce());
     });
 
     it("asks about what was changed since as well", async () => {

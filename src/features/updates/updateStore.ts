@@ -1,4 +1,5 @@
 import { freezeSessions } from "@/features/claude/resume";
+import { unsavedTabs } from "@/features/editor/editorStore";
 import { useSessionMemory } from "@/features/sessions/sessionMemory";
 import { create } from "zustand";
 import { closesSettled } from "@/stores/executeClose";
@@ -30,7 +31,11 @@ export type UpdateStoreState = {
   loadCurrentVersion: () => Promise<void>;
   check: () => Promise<void>;
   download: () => Promise<void>;
-  install: () => Promise<void>;
+  /**
+   * Terminus starts again after it. So it installs nothing, and gives the files,
+   * when text would be lost that is not in `givenUp`.
+   */
+  install: (givenUp?: string[]) => Promise<string[]>;
   setDialogOpen: (open: boolean) => void;
 };
 
@@ -92,18 +97,25 @@ export const useUpdateStore = create<UpdateStoreState>((set, get) => ({
     }
   },
 
-  install: async () => {
-    if (get().phase !== "ready") return;
+  install: async (givenUp = []) => {
+    if (get().phase !== "ready") return [];
     set({ phase: "installing", error: null });
     try {
       // Installing ends every terminal and restarts the app.
       await closesSettled();
+      // A project that could not be closed has kept its files.
+      const atRisk = unsavedTabs().filter((id) => !givenUp.includes(id));
+      if (atRisk.length > 0) {
+        set({ phase: "ready" });
+        return atRisk;
+      }
       await freezeSessions();
       await api.install();
     } catch (error) {
       useSessionMemory.getState().thaw();
       set({ phase: "ready", error: errorMessage(error) });
     }
+    return [];
   },
 
   setDialogOpen: (dialogOpen) => {

@@ -1,7 +1,7 @@
 import { passKeyboardTo, useOverlays } from "@/components/ui/overlay-mark";
 import { useProjectStore } from "@/features/projects/projectStore";
 import { whoHasKeyboard } from "@/lib/utils/keyboardPlace";
-import { useEditorStore } from "./editorStore";
+import { areFilesClosing, useEditorStore } from "./editorStore";
 import { isInEditor } from "./keys";
 
 type ShownFile = { tabId: string; focus: () => void };
@@ -31,10 +31,16 @@ export const focusTab = (id: string) =>
 
 const findArea = () => document.querySelector<HTMLElement>("[data-editor]");
 
+/** Its files are being closed: nothing in it can get the keyboard. */
+function isAreaOff(): boolean {
+  const { activeProjectId } = useProjectStore.getState();
+  return activeProjectId !== null && areFilesClosing(activeProjectId);
+}
+
 /** For a file without code, or when there is none. */
 export function focusArea(): void {
   const area = findArea();
-  if (!area) return;
+  if (!area || isAreaOff()) return;
   area.focus();
   passKeyboardTo(area);
 }
@@ -59,7 +65,7 @@ export function focusCode(): boolean {
     ({ id, phase }) => id === tabId && phase === "loading",
   );
   // Until the next drawing it can still be another file, or the last try.
-  if (shown?.tabId === tabId && !isLoading) shown.focus();
+  if (shown?.tabId === tabId && !isLoading && !isAreaOff()) shown.focus();
   else want(tabId);
   return true;
 }
@@ -67,8 +73,8 @@ export function focusCode(): boolean {
 /** Until there is code, and without any, the area has the keyboard. */
 export function focusEditor(): void {
   focusArea();
-  // Without both, it is not drawn yet.
-  if (!focusCode() && !findArea()) want(null);
+  // Without both, it is not drawn yet, or works again later.
+  if (!focusCode() && (!findArea() || isAreaOff())) want(null);
 }
 
 /** The user goes somewhere else before it is there. */
@@ -84,24 +90,35 @@ function isStillFree({ from, last }: Wanted): boolean {
   return who === last || who === null;
 }
 
+/** Only a dialog or menu came since: behind it, the user is where they were. */
+function isFreeBehind({ last }: Wanted): boolean {
+  const { from } = useOverlays.getState();
+  return from !== null && (from.length === 0 || from[0] === last);
+}
+
 /** The editor was opened to go there, and gets the keyboard when it can. */
 function isOnItsWay(): boolean {
   if (!wanted || !useEditorStore.getState().isOpen) return false;
-  return wanted.tabId === chosenTab() && isStillFree(wanted);
+  if (wanted.tabId !== chosenTab()) return false;
+  return isStillFree(wanted) || isFreeBehind(wanted);
 }
 
 function giveKeyboard(): void {
-  if (!wanted || shown?.tabId !== wanted.tabId) return;
-  const isFree = isStillFree(wanted);
+  if (!wanted || shown?.tabId !== wanted.tabId || isAreaOff()) return;
+  const before = wanted;
   wanted = null;
-  if (isFree) shown.focus();
+  if (isStillFree(before)) shown.focus();
+  else if (isFreeBehind(before)) passKeyboardTo(findArea());
 }
 
-/** For the area, once it is drawn: a file can still take a while. */
+/** For the area, once it is drawn or works again: a file can take a while. */
 export function noteShownArea(): void {
   // After its file, if that is there already.
   queueMicrotask(() => {
-    if (isOnItsWay()) focusEditor();
+    if (!wanted || !isOnItsWay()) return;
+    if (isStillFree(wanted)) focusEditor();
+    // Not now: the field of the palette would lose it.
+    else passKeyboardTo(findArea());
   });
 }
 

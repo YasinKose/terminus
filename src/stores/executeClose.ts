@@ -1,3 +1,4 @@
+import { flushSync } from "react-dom";
 import { parseRoot } from "@/features/panes/parseRoot";
 import { removePane } from "@/features/panes/tree";
 import {
@@ -5,7 +6,10 @@ import {
   freezeSessions,
   lookOnceMore,
 } from "@/features/claude/resume";
-import { useEditorStore } from "@/features/editor/editorStore";
+import {
+  useEditorStore,
+  type ClosingFiles,
+} from "@/features/editor/editorStore";
 import { findLiveSession } from "@/features/terminal/liveSession";
 import { getDefaultTerminalRuntimeRegistryIfInitialized } from "@/features/terminal/runtime";
 import { forgetTerminal } from "@/features/notifications/attention";
@@ -140,6 +144,32 @@ async function closeWorkspaces(
     useSessionMemory.getState().forget(id);
   }
   return true;
+}
+
+/**
+ * While `close` runs, nothing is done in the files that go with it. They work
+ * again when it gives false or fails, before anything is asked or said.
+ */
+async function withFilesOff(
+  files: ClosingFiles,
+  close: () => Promise<boolean>,
+): Promise<boolean> {
+  const setClosing = (change: (closing: ClosingFiles[]) => ClosingFiles[]) =>
+    useEditorStore.setState(({ closing }) => ({ closing: change(closing) }));
+  setClosing((closing) => [...closing, files]);
+  let isGone = false;
+  try {
+    isGone = await close();
+    return isGone;
+  } finally {
+    // Once Terminus ends, nothing works again. Otherwise drawn at once, so that
+    // the keyboard is back before a question takes it.
+    if (!isGone || files.projectId !== null) {
+      flushSync(() =>
+        setClosing((closing) => closing.filter((other) => other !== files)),
+      );
+    }
+  }
 }
 
 /** Asks about the same thing again, unless the user is being asked another. */
@@ -421,14 +451,19 @@ async function close(
       break;
     }
     case "project": {
-      const { projectId } = request;
-      const closed = await closeWorkspaces(
-        () => workspacesOf(projectId).map(({ id }) => id),
-        request.terminalIds,
-        losesText,
-        () => useProjectStore.getState().removeProject(projectId),
-        ptyApi,
-        registry,
+      const { projectId, discarded: givenUp = [] } = request;
+      const closed = await withFilesOff({ projectId, givenUp }, () =>
+        closeWorkspaces(
+          () => workspacesOf(projectId).map(({ id }) => id),
+          request.terminalIds,
+          losesText,
+          async () => {
+            await useProjectStore.getState().removeProject(projectId);
+            useEditorStore.getState().dropProject(projectId);
+          },
+          ptyApi,
+          registry,
+        ),
       );
       if (!closed) {
         const workspaces = workspacesOf(projectId);
@@ -439,16 +474,18 @@ async function close(
         });
         return;
       }
-      useEditorStore.getState().dropProject(projectId);
       break;
     }
     case "application": {
-      const quit = await closeApplication(
-        request.terminalIds,
-        losesText,
-        ptyApi,
-        registry,
-        async () => deps.destroyWindow?.(),
+      const files = { projectId: null, givenUp: request.discarded ?? [] };
+      const quit = await withFilesOff(files, () =>
+        closeApplication(
+          request.terminalIds,
+          losesText,
+          ptyApi,
+          registry,
+          async () => deps.destroyWindow?.(),
+        ),
       );
       if (!quit) {
         askAgain(request, {

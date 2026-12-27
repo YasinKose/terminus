@@ -8,7 +8,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useProjectStore } from "@/features/projects/projectStore";
 import i18n from "@/i18n";
 import type { ProjectRecord } from "@/lib/tauri/contracts";
@@ -269,4 +269,65 @@ it("waits for a save, but not for one that never ends", async () => {
   expect(onCancel).toHaveBeenCalledOnce();
   expect(store().isOpen).toBe(false);
   expect(unsavedTabs()).toEqual(ids);
+});
+
+describe("after Cancel while a save takes too long", () => {
+  /** Save, until Cancel can be pressed, and Cancel. */
+  async function cancelSlow(ids: string[]) {
+    vi.useFakeTimers();
+    const { unmount } = show(ids);
+    fireEvent.click(button("Save"));
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    fireEvent.click(button("Cancel"));
+    unmount();
+    store().setOpen(false);
+  }
+
+  it("writes nothing that waited for an older save", async () => {
+    const [id] = await openUnsaved("shop", "a.ts");
+    let end = (_: Written) => {};
+    write.mockReturnValueOnce(new Promise((resolve) => (end = resolve)));
+    const older = store().save(id!);
+    writeMine(id!);
+    await cancelSlow([id!]);
+    await act(async () => {
+      end(saved);
+      await older;
+    });
+    expect(written()).toEqual(["a.ts"]);
+    expect(unsavedTabs()).toEqual([id]);
+    // Nothing was tried, so there is nothing to say.
+    expect(toastError).not.toHaveBeenCalled();
+  });
+
+  it("takes nobody to the file once its project is there", async () => {
+    const [id] = await openUnsaved("blog", "a.ts");
+    await openUnsaved("blog", "b.ts");
+    write.mockResolvedValue({ kind: "deleted" });
+    let arrive = () => {};
+    selectProject.mockReturnValueOnce(
+      new Promise((resolve) => (arrive = resolve)),
+    );
+    await cancelSlow([id!]);
+    await act(async () => arrive());
+    expect(store().isOpen).toBe(false);
+    expect(store().selected.blog).not.toBe(id);
+  });
+});
+
+it("counts a file that went while it was written as not saved", async () => {
+  const [a, b] = await openUnsaved("shop", "a.ts", "b.ts");
+  write.mockImplementationOnce(async () => {
+    store().dropTab(a!);
+    return { kind: "deleted" };
+  });
+  show([a!, b!]);
+  await userEvent.click(button("Save"));
+  await waitFor(() => expect(onCancel).toHaveBeenCalledOnce());
+  expect(onSettled).not.toHaveBeenCalled();
+  expect(written()).toEqual(["a.ts"]);
+  expect(toastError).toHaveBeenCalledExactlyOnceWith(
+    "a.ts was not saved",
+    expect.objectContaining({ description: undefined }),
+  );
 });

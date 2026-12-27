@@ -35,6 +35,13 @@ export type EditorTab = {
   difference: { version: string } | null;
 };
 
+/** A project whose files are being closed. Null: all, as Terminus quits. */
+export type ClosingFiles = {
+  projectId: string | null;
+  /** Tabs whose text the user has agreed to lose with it. */
+  givenUp: string[];
+};
+
 export type EditorStoreState = {
   isOpen: boolean;
   /** Of the space without the side panel; null until the user chose one. */
@@ -51,6 +58,8 @@ export type EditorStoreState = {
   selected: Record<string, string | null>;
   /** The user is asked whether its text is saved before it closes. */
   closingTab: string | null;
+  /** From the last answer of the user on, nothing is done in these files. */
+  closing: ClosingFiles[];
   setApi: (api: EditorApi) => void;
   hydrate: (settings: Record<string, unknown>) => void;
   setOpen: (isOpen: boolean) => void;
@@ -69,9 +78,10 @@ export type EditorStoreState = {
   noteEdit: (id: string, isDirty: boolean) => void;
   /**
    * Gives whether the text of the editor is on the disk now. False can come
-   * without `problem` and `outside`: more was typed while it was written.
+   * without a new `problem` or `outside`: more was typed while it was written,
+   * or nothing was, as the files are being closed or `signal` came before.
    */
-  save: (id: string) => Promise<boolean>;
+  save: (id: string, signal?: AbortSignal) => Promise<boolean>;
 };
 
 let api: EditorApi = tauriEditorApi;
@@ -173,6 +183,7 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
   tabs: [],
   selected: {},
   closingTab: null,
+  closing: [],
 
   setApi: (next) => {
     api = next;
@@ -287,10 +298,11 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
     if (tabOf(id)?.isDirty !== isDirty) change(id, { isDirty });
   },
 
-  save: async (id) => {
+  save: async (id, signal) => {
     for (;;) {
       const tab = tabOf(id);
       if (tab?.phase !== "ready" || tab.file?.readOnly) return false;
+      if (signal?.aborted || areFilesClosing(tab.projectId)) return false;
       const key = fileKey(tab);
       const other = saving.get(key);
       if (!other) {
@@ -326,6 +338,23 @@ export function unsavedTabs(projectId?: string): string[] {
     .filter(hasUnsavedText)
     .map(({ id }) => id);
 }
+
+/**
+ * What the user has agreed to lose must stay what is lost. So nothing is
+ * written, saved, or closed in these files until they are gone, or stay.
+ */
+export function areFilesClosing(
+  projectId: string,
+  { closing } = useEditorStore.getState(),
+): boolean {
+  return closing.some(
+    (files) => files.projectId === null || files.projectId === projectId,
+  );
+}
+
+/** Goes with its project: there is nothing left to ask about it. */
+export const isGivenUp = (id: string): boolean =>
+  useEditorStore.getState().closing.some(({ givenUp }) => givenUp.includes(id));
 
 export function hidesTerminals(): boolean {
   const { isOpen, covers } = useEditorStore.getState();

@@ -220,6 +220,8 @@ describe("closing what the user agreed to", () => {
     vi.mocked(fakePtyApi.closePty).mockResolvedValue(undefined);
     resetTerminalStoreForTests();
     resetCloseRequestStoreForTests();
+    // Once Terminus has ended, nothing would work in its files.
+    resetEditorForTests();
     useUiStore.setState({
       focusedPanes: {},
       closingWorkspaces: [],
@@ -635,7 +637,6 @@ describe("closing what the user agreed to", () => {
     const paths = () => useEditorStore.getState().tabs.map(({ path }) => path);
 
     beforeEach(() => {
-      resetEditorForTests();
       stubEditorApi();
       removeProject.mockReset().mockResolvedValue(undefined);
       destroyWindow.mockReset().mockResolvedValue(undefined);

@@ -10,7 +10,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { unsavedTabs } from "@/features/editor/editorStore";
+import { isGivenUp, unsavedTabs } from "@/features/editor/editorStore";
 import { UnsavedDialog } from "@/features/editor/UnsavedDialog";
 import { useSettingsStore } from "@/features/settings/settingsStore";
 import {
@@ -42,11 +42,14 @@ export function UpdateHost() {
     discarded: string[];
   } | null>(null);
 
-  /** Terminus starts again after it, so no other text may be there. */
-  const installWithout = (discarded: string[]) => {
-    const tabIds = unsavedTabs().filter((id) => !discarded.includes(id));
-    setQuestion(tabIds.length > 0 ? { tabIds, discarded } : null);
-    if (tabIds.length === 0) void install();
+  const installWithout = async (discarded: string[]) => {
+    const ask = (tabIds: string[]) =>
+      setQuestion(tabIds.length > 0 ? { tabIds, discarded } : null);
+    const unsaved = unsavedTabs().filter(
+      (id) => !discarded.includes(id) && !isGivenUp(id),
+    );
+    ask(unsaved);
+    if (unsaved.length === 0) ask(await install(discarded));
   };
 
   useEffect(() => {
@@ -59,7 +62,9 @@ export function UpdateHost() {
       <UnsavedDialog
         key={question.tabIds.join(" ")}
         tabIds={question.tabIds}
-        onSettled={(more) => installWithout([...question.discarded, ...more])}
+        onSettled={(more) =>
+          void installWithout([...question.discarded, ...more])
+        }
         onCancel={() => setQuestion(null)}
       />
     );
@@ -114,7 +119,7 @@ export function UpdateHost() {
               {t("updates.dialog.openPage")}
             </Button>
           ) : phase === "ready" || phase === "installing" ? (
-            <Button disabled={busy} onClick={() => installWithout([])}>
+            <Button disabled={busy} onClick={() => void installWithout([])}>
               {t("updates.dialog.install")}
             </Button>
           ) : (

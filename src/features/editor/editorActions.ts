@@ -7,7 +7,12 @@ import i18n from "@/i18n";
 import { reportError } from "@/lib/errors";
 import { whoHasKeyboard } from "@/lib/utils/keyboardPlace";
 import { useCloseRequestStore } from "@/stores/closeRequestStore";
-import { hasUnsavedText, tabOf, useEditorStore } from "./editorStore";
+import {
+  areFilesClosing,
+  hasUnsavedText,
+  tabOf,
+  useEditorStore,
+} from "./editorStore";
 import {
   chosenTab,
   focusArea,
@@ -44,7 +49,10 @@ export function toggleEditor(): void {
 }
 
 /** Brings a file in front of the user, whatever is on screen. */
-export async function showTab(id: string): Promise<void> {
+export async function showTab(
+  id: string,
+  signal?: AbortSignal,
+): Promise<void> {
   const tab = tabOf(id);
   if (!tab) return;
   const { activeProjectId, selectProject } = useProjectStore.getState();
@@ -53,6 +61,7 @@ export async function showTab(id: string): Promise<void> {
       reportError(i18n.t("errors.selectProject"), error),
     );
   }
+  if (signal?.aborted) return;
   // Drawn at once: only what is there can get the keyboard.
   flushSync(() => {
     const { selectTab, setOpen } = useEditorStore.getState();
@@ -71,7 +80,7 @@ let afterClosing: () => void = () => undefined;
  */
 export function requestCloseTab(id: string, giveKeyboard: () => void): void {
   const tab = tabOf(id);
-  if (!tab) return;
+  if (!tab || areFilesClosing(tab.projectId)) return;
   if (!hasUnsavedText(tab)) {
     useEditorStore.getState().dropTab(id);
     giveKeyboard();

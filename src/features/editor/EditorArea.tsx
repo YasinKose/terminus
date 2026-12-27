@@ -12,7 +12,12 @@ import { dropMenuKey } from "@/lib/utils/dropHeldKey";
 import { CodeEditor, languageOf } from "./CodeEditor";
 import { closeEditor } from "./editorActions";
 import { EditorDivider } from "./EditorDivider";
-import { fileName, useEditorStore, type EditorTab } from "./editorStore";
+import {
+  areFilesClosing,
+  fileName,
+  useEditorStore,
+  type EditorTab,
+} from "./editorStore";
 import { EditorTabs } from "./EditorTabs";
 import {
   focusArea,
@@ -38,7 +43,8 @@ export function EditorArea({ projectId }: { projectId: string }) {
     useRoom();
   // The terminal that the user looks at is behind it.
   const isHidden = useUiStore((s) => s.previewed !== null) && covers;
-  useLayoutEffect(noteShownArea, []);
+  const isClosing = useEditorStore((s) => areFilesClosing(projectId, s));
+  useLayoutEffect(noteShownArea, [isClosing]);
 
   return (
     <section
@@ -55,7 +61,7 @@ export function EditorArea({ projectId }: { projectId: string }) {
       )}
       style={covers ? undefined : { width }}
       aria-hidden={isHidden || undefined}
-      inert={isHidden || undefined}
+      inert={isHidden || isClosing || undefined}
     >
       {covers ? null : (
         <EditorDivider

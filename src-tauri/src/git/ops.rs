@@ -296,7 +296,7 @@ fn decode_source(
 }
 
 pub fn read_file(project_root: &Path, pathspec: &str) -> Result<GitFileDocument, AppError> {
-    let repo = open_repo_at(project_root)?;
+    open_repo_at(project_root)?;
     let rel = safe_rel_path(project_root, pathspec)?;
     let rel_str = rel.to_string_lossy().replace('\\', "/");
     let absolute = project_root.join(&rel);
@@ -326,17 +326,25 @@ pub fn read_file(project_root: &Path, pathspec: &str) -> Result<GitFileDocument,
         }
     }
 
+    let bytes = read_head(project_root, &rel)?;
+    decode_source(&rel_str, bytes, GitFileSource::Head)
+}
+
+/// A file as it is in the last commit. The caller has checked the path, which is
+/// relative to the root.
+pub fn read_head(project_root: &Path, path: &Path) -> Result<Vec<u8>, AppError> {
+    let repo = open_repo_at(project_root)?;
+    let shown = path.to_string_lossy().replace('\\', "/");
+    let missing = |_| AppError::git_op_failed(format!("source file not found: {shown}"));
     let head = repo
         .head()
         .and_then(|reference| reference.peel_to_tree())
-        .map_err(|_| AppError::git_op_failed(format!("source file not found: {rel_str}")))?;
-    let entry = head
-        .get_path(&rel)
-        .map_err(|_| AppError::git_op_failed(format!("source file not found: {rel_str}")))?;
+        .map_err(missing)?;
+    let entry = head.get_path(path).map_err(missing)?;
     let blob = repo
         .find_blob(entry.id())
-        .map_err(|_| AppError::git_op_failed(format!("source path is not a file: {rel_str}")))?;
-    decode_source(&rel_str, blob.content().to_vec(), GitFileSource::Head)
+        .map_err(|_| AppError::git_op_failed(format!("source path is not a file: {shown}")))?;
+    Ok(blob.content().to_vec())
 }
 
 pub fn stage_paths(project_root: &Path, paths: &[String]) -> Result<(), AppError> {

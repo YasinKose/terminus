@@ -28,6 +28,10 @@ pub enum AppError {
     #[error("the repository has changed meanwhile")]
     GitChanged,
     #[error("{0}")]
+    FileDenied(String),
+    #[error("{0}")]
+    FileOpFailed(String),
+    #[error("{0}")]
     TmuxUnavailable(String),
     #[error("{0}")]
     TmuxOpFailed(String),
@@ -61,6 +65,14 @@ impl AppError {
 
     pub fn git_path_denied(message: impl Into<String>) -> Self {
         AppError::GitPathDenied(message.into())
+    }
+
+    pub fn file_denied(message: impl Into<String>) -> Self {
+        AppError::FileDenied(message.into())
+    }
+
+    pub fn file_op_failed(message: impl Into<String>) -> Self {
+        AppError::FileOpFailed(message.into())
     }
 
     pub fn tmux_unavailable(message: impl Into<String>) -> Self {
@@ -122,6 +134,18 @@ impl AppError {
             AppError::GitChanged => ErrorPayload {
                 code: "GIT_CHANGED",
                 message: self.to_string(),
+                details: None,
+                recoverable: true,
+            },
+            AppError::FileDenied(message) => ErrorPayload {
+                code: "FILE_DENIED",
+                message,
+                details: None,
+                recoverable: true,
+            },
+            AppError::FileOpFailed(message) => ErrorPayload {
+                code: "FILE_OP_FAILED",
+                message,
                 details: None,
                 recoverable: true,
             },
@@ -199,6 +223,18 @@ impl AppError {
             AppError::GitChanged => ErrorPayload {
                 code: "GIT_CHANGED",
                 message: self.to_string(),
+                details: None,
+                recoverable: true,
+            },
+            AppError::FileDenied(message) => ErrorPayload {
+                code: "FILE_DENIED",
+                message: message.clone(),
+                details: None,
+                recoverable: true,
+            },
+            AppError::FileOpFailed(message) => ErrorPayload {
+                code: "FILE_OP_FAILED",
+                message: message.clone(),
                 details: None,
                 recoverable: true,
             },
@@ -306,6 +342,20 @@ mod tests {
             AppError::git_path_denied("x").into_payload().code,
             "GIT_PATH_DENIED"
         );
+    }
+
+    #[test]
+    fn file_error_codes() {
+        for (error, code) in [
+            (AppError::file_denied("x"), "FILE_DENIED"),
+            (AppError::file_op_failed("x"), "FILE_OP_FAILED"),
+        ] {
+            assert_eq!(error.as_payload().code, code);
+            let payload = error.into_payload();
+            assert_eq!(payload.code, code);
+            assert_eq!(payload.message, "x");
+            assert!(payload.recoverable);
+        }
     }
 
     #[test]

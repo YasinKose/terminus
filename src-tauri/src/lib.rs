@@ -18,6 +18,7 @@ mod quit_menu;
 pub mod snippets;
 mod state;
 pub mod tasks;
+mod text_files;
 pub mod tmux;
 #[cfg(windows)]
 mod wsl;

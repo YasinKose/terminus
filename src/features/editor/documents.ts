@@ -1,11 +1,13 @@
 import { history, isolateHistory } from "@codemirror/commands";
 import {
   EditorState,
+  Facet,
+  StateEffect,
   Text,
   Transaction,
   type Extension,
 } from "@codemirror/state";
-import type { EditorView } from "@codemirror/view";
+import { EditorView } from "@codemirror/view";
 import type { TextFile } from "@/lib/tauri/editor";
 
 /**
@@ -13,9 +15,11 @@ import type { TextFile } from "@/lib/tauri/editor";
  * along: import it only where the editor is loaded already.
  */
 type OpenDocument = {
-  /** Not the present one while a view shows it. */
+  tabId: string;
+  /** The last one that was noted: ask `present`. */
   state: EditorState;
-  view: EditorView | null;
+  /** One object for each time that a view was attached. */
+  attached: { view: EditorView } | null;
   /** What the disk has. */
   base: Text;
   /** What somebody else wrote, until the user has decided about it. */
@@ -27,7 +31,48 @@ const documents = new Map<string, OpenDocument>();
 /** Not `state.toText`: that would also break lines at a lone "\r". */
 const linesOf = (text: string) => Text.of(text.split("\n"));
 
-const present = ({ view, state }: OpenDocument) => view?.state ?? state;
+/** The tab that a state is of. One view shows all tabs, one after the other. */
+const tabIdOf = Facet.define<string, string | undefined>({
+  combine: ([tabId]) => tabId,
+});
+
+/** Every state of a tab keeps these, whatever extensions it is given later. */
+function ownExtensions(tabId: string): Extension {
+  const own: Extension = [
+    history(),
+    tabIdOf.of(tabId),
+    EditorView.updateListener.of(({ view }) => {
+      const document = documents.get(tabId);
+      if (document) noteState(document, view.state);
+    }),
+    EditorState.transactionExtender.of(({ effects }) =>
+      effects.some((effect) => effect.is(StateEffect.reconfigure))
+        ? { effects: StateEffect.appendConfig.of(own) }
+        : null,
+    ),
+  ];
+  return own;
+}
+
+const isStateOf = ({ tabId }: OpenDocument, state: EditorState) =>
+  state.facet(tabIdOf) === tabId;
+
+/** The text of another tab would be saved into this file. */
+function noteState(document: OpenDocument, state: EditorState): void {
+  if (isStateOf(document, state)) document.state = state;
+}
+
+/** What the attached view has, while it shows this document. */
+function present(document: OpenDocument): EditorState {
+  const { attached } = document;
+  if (attached) noteState(document, attached.view.state);
+  return document.state;
+}
+
+function detach(document: OpenDocument): void {
+  present(document);
+  document.attached = null;
+}
 
 const differs = (document: OpenDocument) =>
   !present(document).doc.eq(document.base);
@@ -66,8 +111,8 @@ export function changeTo(
 }
 
 /**
- * Who gives the state other extensions later (`StateEffect.reconfigure`) has to
- * name `history()` among them. Without it the undo history is gone.
+ * The state may get other extensions later (`StateEffect.reconfigure`). Its undo
+ * history stays, also when they do not name it.
  */
 export function openDocument(
   tabId: string,
@@ -77,9 +122,15 @@ export function openDocument(
   const doc = linesOf(text);
   const state = EditorState.create({
     doc,
-    extensions: [history(), extensions],
+    extensions: [ownExtensions(tabId), extensions],
   });
-  documents.set(tabId, { state, view: null, base: doc, outside: null });
+  documents.set(tabId, {
+    tabId,
+    state,
+    attached: null,
+    base: doc,
+    outside: null,
+  });
 }
 
 export function stateOf(tabId: string): EditorState | undefined {
@@ -87,26 +138,45 @@ export function stateOf(tabId: string): EditorState | undefined {
   return document && present(document);
 }
 
-/** Gives whether the text differs from the base. Quick enough for every key. */
+export function differsFromBase(tabId: string): boolean {
+  const document = documents.get(tabId);
+  return document !== undefined && differs(document);
+}
+
+/**
+ * Notes a state that was made from the one of `stateOf`, and gives whether the
+ * text differs from the base. Quick enough for every key.
+ */
 export function setState(tabId: string, state: EditorState): boolean {
   const document = documents.get(tabId);
   if (!document) return false;
+  if (!isStateOf(document, state)) {
+    throw new Error(`${tabId} was given the state of another tab`);
+  }
   document.state = state;
   return differs(document);
 }
 
 /**
  * While a view shows the tab, its state is the one that counts. The function
- * that it gives has to be called before the view shows another tab.
+ * that it gives ends that; so does attaching the view to another tab. It does
+ * not matter whether the view shows the other tab before or after that.
  */
 export function attachView(tabId: string, view: EditorView): () => void {
   const document = documents.get(tabId);
   if (!document) return () => {};
-  document.view = view;
+  for (const other of documents.values()) {
+    if (other.attached?.view === view) detach(other);
+  }
+  const { state } = view;
+  // It still shows the text from before a change that did not go through it.
+  if (isStateOf(document, state) && !state.doc.eq(document.state.doc)) {
+    view.setState(document.state);
+  }
+  const attached = { view };
+  document.attached = attached;
   return () => {
-    if (document.view !== view) return;
-    document.state = view.state;
-    document.view = null;
+    if (document.attached === attached) detach(document);
   };
 }
 
@@ -128,7 +198,8 @@ export function replaceText(
       isolateHistory.of("full"),
     ],
   });
-  if (document.view) document.view.dispatch(transaction);
+  const view = document.attached?.view;
+  if (view?.state === state) view.dispatch(transaction);
   else document.state = transaction.state;
 }
 

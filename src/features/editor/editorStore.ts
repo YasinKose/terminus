@@ -65,7 +65,10 @@ export type EditorStoreState = {
   dropTab: (id: string) => void;
   dropProject: (projectId: string) => void;
   noteEdit: (id: string, isDirty: boolean) => void;
-  /** Gives whether the text is on the disk now. */
+  /**
+   * Gives whether the text of the editor is on the disk now. False can come
+   * without `problem` and `outside`: more was typed while it was written.
+   */
   save: (id: string) => Promise<boolean>;
 };
 
@@ -116,16 +119,17 @@ async function write(tab: EditorTab): Promise<boolean> {
     });
     if (written.kind === "saved") {
       documents.noteOutside(id, null);
+      // More may have been typed since. Nothing has when the tab is gone.
+      const isDirty = documents.setBase(id, text);
       change(id, {
         accepted: written.version,
         stamp: written.stamp,
-        // More may have been typed since.
-        isDirty: documents.setBase(id, text),
+        isDirty,
         problem: null,
         outside: null,
         difference: null,
       });
-      return true;
+      return !isDirty;
     }
     if (written.kind === "deleted") {
       documents.noteOutside(id, null);
@@ -280,8 +284,10 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
       const key = fileKey(tab);
       const other = saving.get(key);
       if (!other) {
-        const isOnDisk = tab.accepted !== null && !tab.outside && !tab.isDirty;
-        if (isOnDisk) {
+        // Not the flag: a tab that is not on screen may have been changed.
+        const isDirty = documents?.differsFromBase(id) ?? false;
+        get().noteEdit(id, isDirty);
+        if (!isDirty && tab.accepted !== null && !tab.outside) {
           change(id, { problem: null });
           return true;
         }
@@ -293,6 +299,14 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
     }
   },
 }));
+
+/**
+ * To be asked before a tab goes. While a text is written, the present one may be
+ * what the disk had before: `isDirty` is false then, and true after it.
+ */
+export function hasUnsavedText({ isDirty, isSaving }: EditorTab): boolean {
+  return isDirty || isSaving;
+}
 
 export function hidesTerminals(): boolean {
   const { isOpen, covers } = useEditorStore.getState();

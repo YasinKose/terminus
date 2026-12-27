@@ -1,11 +1,12 @@
 import { history, undo } from "@codemirror/commands";
 import { EditorState, StateEffect } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { TextFile } from "@/lib/tauri/editor";
 import {
   attachView,
   changeTo,
+  differsFromBase,
   dropDocument,
   noteOutside,
   openDocument,
@@ -163,23 +164,39 @@ describe("documents", () => {
     expect(textOf("a")).toBe("a");
   });
 
-  it("keeps text and undo history when the view layer sets its extensions", () => {
+  it.each([
+    ["with a history of their own", history()],
+    ["without one", []],
+  ])("keeps text and undo history under new extensions %s", (_, more) => {
     openDocument("a", "one", EditorState.tabSize.of(8));
     expect(shown("a").tabSize).toBe(8);
     type("a", 3, "!");
 
-    const { state } = shown("a").update({
-      effects: StateEffect.reconfigure.of([
-        history(),
-        EditorState.tabSize.of(2),
-      ]),
-    });
-    expect(setState("a", state)).toBe(true);
+    // Twice, as when the language has been loaded.
+    for (const size of [4, 2]) {
+      const { state } = shown("a").update({
+        effects: StateEffect.reconfigure.of([
+          more,
+          EditorState.tabSize.of(size),
+        ]),
+      });
+      expect(setState("a", state)).toBe(true);
+    }
 
     expect(shown("a").tabSize).toBe(2);
     expect(textOf("a")).toBe("one!");
     expect(undoIn("a")).toEqual({ isDirty: false, didUndo: true });
     expect(textOf("a")).toBe("one");
+  });
+
+  it("tells whether the text differs without a new state", () => {
+    openDocument("a", "one");
+    expect(differsFromBase("a")).toBe(false);
+    replaceText("a", "two", true);
+    expect(differsFromBase("a")).toBe(true);
+    replaceText("a", "one", true);
+    expect(differsFromBase("a")).toBe(false);
+    expect(differsFromBase("nothing")).toBe(false);
   });
 
   it("compares with the new base", () => {
@@ -193,13 +210,14 @@ describe("documents", () => {
 
   it("goes through the view while the tab is on screen", () => {
     openDocument("a", "one");
-    const view = new EditorView({ state: shown("a") });
+    const opened = shown("a");
+    const view = new EditorView({ state: opened });
     const detach = attachView("a", view);
 
     view.dispatch({ changes: { from: 3, insert: "!" } });
     expect(textOf("a")).toBe("one!");
     // An older state does not count: what is on screen does.
-    expect(setState("a", EditorState.create({ doc: "one" }))).toBe(true);
+    expect(setState("a", opened)).toBe(true);
     expect(textOf("a")).toBe("one!");
 
     replaceText("a", "two", true);
@@ -207,8 +225,9 @@ describe("documents", () => {
     expect(setBase("a", "two")).toBe(false);
 
     detach();
-    view.dispatch({ changes: { from: 0, insert: "not here " } });
-    expect(textOf("a")).toBe("two");
+    replaceText("a", "three", true);
+    expect(view.state.doc.toString()).toBe("two");
+    expect(textOf("a")).toBe("three");
     view.destroy();
   });
 
@@ -222,6 +241,8 @@ describe("documents", () => {
 
     detachFirst();
     expect(textOf("a")).toBe("one!");
+    replaceText("a", "two", true);
+    expect(second.state.doc.toString()).toBe("two");
     first.destroy();
     second.destroy();
   });
@@ -255,5 +276,149 @@ describe("documents", () => {
     expect(stateOf("a")).toBeUndefined();
     expect(outsideOf("a")).toBeNull();
     view.destroy();
+  });
+
+  it("refuses the state of another tab", () => {
+    openDocument("a", "one");
+    openDocument("b", "two");
+    expect(() => setState("a", shown("b"))).toThrow(/another tab/);
+    const foreign = EditorState.create({ doc: "two" });
+    expect(() => setState("a", foreign)).toThrow(/another tab/);
+    expect(textOf("a")).toBe("one");
+    expect(differsFromBase("a")).toBe(false);
+  });
+});
+
+describe("one view for two tabs", () => {
+  let view: EditorView;
+  let detachA: () => void;
+
+  /** What the view layer gives every state: nothing of `documents.ts`. */
+  const show = (tabId: string) => {
+    view.setState(shown(tabId));
+    view.dispatch({
+      effects: StateEffect.reconfigure.of(EditorState.tabSize.of(2)),
+    });
+  };
+  const typeInView = (insert: string) =>
+    view.dispatch({
+      changes: { from: view.state.doc.length, insert },
+      selection: { anchor: view.state.doc.length + insert.length },
+    });
+
+  beforeEach(() => {
+    openDocument("a", "text of a");
+    openDocument("b", "text of b");
+    view = new EditorView();
+    show("a");
+    detachA = attachView("a", view);
+    // Nobody has called `setState` for this.
+    typeInView("!");
+  });
+  afterEach(() => view.destroy());
+
+  function expectTwoTexts(): void {
+    expect(textOf("a")).toBe("text of a!");
+    expect(textOf("b")).toBe("text of b?");
+    expect(differsFromBase("a")).toBe(true);
+    expect(shown("a").selection.main.head).toBe("text of a!".length);
+    undoIn("a");
+    expect(textOf("a")).toBe("text of a");
+    expect(textOf("b")).toBe("text of b?");
+  }
+
+  it.each<[string, () => void]>([
+    [
+      "lets go of the first one, then shows the second",
+      () => {
+        detachA();
+        show("b");
+        attachView("b", view);
+      },
+    ],
+    [
+      "lets go of the first one too late",
+      () => {
+        show("b");
+        expect(textOf("a")).toBe("text of a!");
+        detachA();
+        attachView("b", view);
+      },
+    ],
+    [
+      "never lets go of the first one",
+      () => {
+        show("b");
+        attachView("b", view);
+      },
+    ],
+    [
+      "is attached to the second one before it shows it",
+      () => {
+        attachView("b", view);
+        expect(textOf("a")).toBe("text of a!");
+        expect(textOf("b")).toBe("text of b");
+        show("b");
+      },
+    ],
+    [
+      "lets go of the first one after all else",
+      () => {
+        show("b");
+        attachView("b", view);
+        detachA();
+      },
+    ],
+  ])("keeps their texts apart when it %s", (_, change) => {
+    change();
+    typeInView("?");
+    expectTwoTexts();
+  });
+
+  it("does not show a change of the tab that it has left", () => {
+    show("b");
+    replaceText("a", "new text of a", true);
+    expect(view.state.doc.toString()).toBe("text of b");
+    expect(textOf("a")).toBe("new text of a");
+    expect(textOf("b")).toBe("text of b");
+  });
+
+  it("lets go of the first tab when it is attached to the second", () => {
+    const old = shown("a");
+    attachView("b", view);
+    replaceText("a", "from outside", false);
+    view.setState(old);
+    expect(textOf("a")).toBe("from outside");
+  });
+
+  it.each<[string, () => void]>([
+    ["is attached again", () => {}],
+    ["shows it again before that", () => view.setState(shown("a"))],
+  ])("has what changed while it was away when it %s", (_, change) => {
+    detachA();
+    replaceText("a", "from outside", false);
+    change();
+    attachView("a", view);
+    expect(textOf("a")).toBe("from outside");
+    expect(view.state.doc.toString()).toBe("from outside");
+    expect(view.state.tabSize).toBe(2);
+  });
+
+  it("loses nothing that is typed before it is attached", () => {
+    show("b");
+    typeInView("?");
+    attachView("b", view);
+    expectTwoTexts();
+  });
+
+  it("stays with a tab that it shows again when the first end comes late", () => {
+    show("b");
+    attachView("b", view);
+    show("a");
+    attachView("a", view);
+    detachA();
+    typeInView("?");
+    expect(textOf("a")).toBe("text of a!?");
+    expect(textOf("b")).toBe("text of b");
   });
 });

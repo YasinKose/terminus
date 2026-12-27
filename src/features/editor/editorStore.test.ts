@@ -1,3 +1,4 @@
+import { undo } from "@codemirror/commands";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   EditorApi,
@@ -13,6 +14,7 @@ import {
   stateOf,
 } from "./documents";
 import {
+  hasUnsavedText,
   hidesTerminals,
   resetEditorForTests,
   revealTerminals,
@@ -296,9 +298,54 @@ describe("saving", () => {
     type(id, "one two");
     writing.resolve(saved(2));
 
-    expect(await saving).toBe(true);
+    // A tab may be closed on `true`, and this text is nowhere else.
+    expect(await saving).toBe(false);
     expect(textIn(id)).toBe("one two");
-    expect(tabFor("a.ts")).toMatchObject({ isDirty: true, accepted: "v2" });
+    expect(tabFor("a.ts")).toMatchObject({
+      isDirty: true,
+      accepted: "v2",
+      problem: null,
+      outside: null,
+    });
+  });
+
+  it("counts as unsaved while it writes what the user has undone", async () => {
+    const id = await open("a.ts");
+    type(id, "one");
+    const writing = deferred<Written>();
+    api.write.mockReturnValueOnce(writing.promise);
+    const saving = store().save(id);
+    undo({
+      state: stateOf(id)!,
+      dispatch: ({ state }) => store().noteEdit(id, setState(id, state)),
+    });
+    expect(textIn(id)).toBe("text of a.ts\n");
+    // Like the disk before the write, not like the one after it.
+    expect(tabFor("a.ts").isDirty).toBe(false);
+    expect(hasUnsavedText(tabFor("a.ts"))).toBe(true);
+
+    writing.resolve(saved(2));
+    expect(await saving).toBe(false);
+    expect(tabFor("a.ts")).toMatchObject({ isDirty: true, isSaving: false });
+    expect(hasUnsavedText(tabFor("a.ts"))).toBe(true);
+
+    api.write.mockResolvedValueOnce(saved(3));
+    expect(await store().save(id)).toBe(true);
+    expect(hasUnsavedText(tabFor("a.ts"))).toBe(false);
+  });
+
+  it("asks the text itself whether there is something to save", async () => {
+    const id = await open("a.ts");
+    replaceText(id, "changed, and nobody noted it", true);
+    api.write.mockRejectedValueOnce(new Error("no permission"));
+    expect(await store().save(id)).toBe(false);
+    expect(api.write).toHaveBeenCalledTimes(1);
+    expect(tabFor("a.ts").isDirty).toBe(true);
+
+    replaceText(id, "text of a.ts\n", true);
+    expect(await store().save(id)).toBe(true);
+    expect(api.write).toHaveBeenCalledTimes(1);
+    expect(tabFor("a.ts").isDirty).toBe(false);
   });
 
   it("never writes a file twice at a time", async () => {
@@ -324,8 +371,8 @@ describe("saving", () => {
     );
     second.resolve(saved(3));
 
-    // The third one finds its text on the disk already.
-    expect(await Promise.all(savings)).toEqual([true, true, true]);
+    // More was typed during the first one; the third one has nothing to do.
+    expect(await Promise.all(savings)).toEqual([false, true, true]);
     expect(api.write).toHaveBeenCalledTimes(2);
     expect(tabFor("a.ts")).toMatchObject({ isDirty: false, accepted: "v3" });
   });

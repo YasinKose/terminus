@@ -45,7 +45,10 @@ export function OutsideBar({ tab }: { tab: EditorTab }) {
             {t("editor.difference.own")}
           </Colour>
         </p>
-        {choice(t("editor.difference.done"), closeDifference)}
+        <div className="flex flex-wrap gap-1.5">
+          {choice(t("editor.outside.take"), takeOther)}
+          {choice(t("editor.difference.done"), closeDifference)}
+        </div>
       </Bar>
     );
   }

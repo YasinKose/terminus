@@ -363,6 +363,41 @@ describe("the difference", () => {
     });
   });
 
+  it("takes the version that it shows, then the newer one", async () => {
+    await openWithMine();
+    store().noteOutside(id, theirs(2, "theirs\n"));
+    store().openDifference(id);
+    store().noteOutside(id, theirs(3, "newer\n"));
+    store().takeOther(id);
+    // There are no own changes any more.
+    expect(text()).toBe("newer\n");
+    expect(tab()).toMatchObject({
+      accepted: "v3",
+      stamp: "s3",
+      isDirty: false,
+      outside: null,
+      difference: null,
+    });
+    expect(press(undo)).toBe(true);
+    expect(text()).toContain("mine");
+    expect(tab().isDirty).toBe(true);
+  });
+
+  it("says that the file was deleted after its version was taken", async () => {
+    await openWithMine();
+    store().noteOutside(id, theirs(2, "theirs\n"));
+    store().openDifference(id);
+    store().noteOutside(id, null);
+    store().takeOther(id);
+    expect(text()).toBe("theirs\n");
+    expect(tab()).toMatchObject({
+      accepted: "v2",
+      stamp: null,
+      outside: { kind: "deleted" },
+      difference: null,
+    });
+  });
+
   it("leaves nothing to save when all of it was taken", async () => {
     await openWithMine();
     store().noteOutside(id, theirs(2, "theirs"));

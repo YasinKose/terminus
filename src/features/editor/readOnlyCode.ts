@@ -1,0 +1,62 @@
+import { historyKeymap, redo, undo } from "@codemirror/commands";
+import {
+  Compartment,
+  EditorState,
+  type Extension,
+  type StateCommand,
+  type Transaction,
+} from "@codemirror/state";
+import { EditorView, keymap, type Command } from "@codemirror/view";
+
+const lock = new Compartment();
+const locked = EditorState.readOnly.of(true);
+
+/** For this one command, the text can be changed. */
+const unlocked =
+  (command: StateCommand): Command =>
+  (view) => {
+    const opening = view.state.update({ effects: lock.reconfigure([]) });
+    let done: Transaction | undefined;
+    command({
+      state: opening.state,
+      dispatch: (transaction) => (done = transaction),
+    });
+    if (!done) return false;
+    const closing = done.state.update({ effects: lock.reconfigure(locked) });
+    // At once: nobody ever sees a view that is open.
+    view.update([opening, done, closing]);
+    return true;
+  };
+
+const undoLocked = unlocked(undo);
+const redoLocked = unlocked(redo);
+const instead = new Map<Command, Command>([
+  [undo, undoLocked],
+  [redo, redoLocked],
+]);
+
+/**
+ * Code that the user cannot change. What they did before it became so can still
+ * be undone, which CodeMirror refuses: their own text comes back that way after
+ * they have taken a version that they may not write. For a place before the
+ * other keys.
+ */
+export const readOnlyCode: Extension = [
+  lock.of(locked),
+  EditorView.editable.of(false),
+  // One that cannot be changed would not get the keyboard at all.
+  EditorView.contentAttributes.of({ tabindex: "0" }),
+  keymap.of(
+    historyKeymap.flatMap((binding) => {
+      const run = binding.run && instead.get(binding.run);
+      return run ? [{ ...binding, run }] : [];
+    }),
+  ),
+  // From the menu of macOS.
+  EditorView.domEventHandlers({
+    beforeinput: (event, view) => {
+      if (event.inputType === "historyUndo") return undoLocked(view);
+      return event.inputType === "historyRedo" && redoLocked(view);
+    },
+  }),
+];

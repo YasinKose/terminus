@@ -52,6 +52,7 @@ import { fileName, useEditorStore } from "./editorStore";
 import { editorTheme } from "./editorTheme";
 import { noteShownFile, passOnFrom } from "./focusCode";
 import { isInCode } from "./keys";
+import { readOnlyCode } from "./readOnlyCode";
 
 /** Null for a file whose language nobody knows. */
 export const languageOf = (path: string): LanguageDescription | null =>
@@ -185,14 +186,11 @@ export function CodeEditor({
       EditorState.tabSize.of(2),
       indentUnit.of(indentIn(state.sliceDoc(0, 20_000))),
       EditorState.phrases.of(phrases(t)),
-      EditorState.readOnly.of(isReadOnly),
-      EditorView.editable.of(!isReadOnly),
+      isReadOnly ? readOnlyCode : [],
       EditorView.contentAttributes.of({
         "aria-label": t("editor.code", { path }),
         spellcheck: "false",
         translate: "no",
-        // One that cannot be changed would not get the keyboard at all.
-        ...(isReadOnly ? { tabindex: "0" } : {}),
       }),
       keymap.of([
         {

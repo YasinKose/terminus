@@ -1,3 +1,5 @@
+import { undo } from "@codemirror/commands";
+import type { Transaction } from "@codemirror/state";
 import {
   act,
   fireEvent,
@@ -19,6 +21,7 @@ import {
   textOf,
   writeMine,
 } from "@/test/unsavedFiles";
+import { setState, stateOf } from "./documents";
 import {
   editorApi,
   resetEditorForTests,
@@ -194,6 +197,31 @@ it.each<[string, string | null, RegExp]>([
   expect(toastError).toHaveBeenCalledExactlyOnceWith(
     "a.ts was not saved",
     expect.objectContaining({ description: expect.stringMatching(reason) }),
+  );
+});
+
+it("says why a text cannot be saved that was brought back by undo", async () => {
+  const [id] = await openUnsaved("shop", "a.ts");
+  const mine = textOf(id!)!;
+  const place = { projectId: "shop", root: "/shop" };
+  const file = await editorApi().read(place, "a.ts");
+  const theirs = { text: "theirs", version: "v5", readOnly: "noPermission" };
+  store().noteOutside(id!, { ...file, ...theirs } as typeof file);
+  store().takeOther(id!);
+  const dispatch = ({ state }: Transaction) =>
+    store().noteEdit(id!, setState(id!, state));
+  undo({ state: stateOf(id!)!, dispatch });
+  expect(textOf(id!)).toBe(mine);
+  show([id!]);
+  await userEvent.click(button("Save"));
+  await waitFor(() => expect(onCancel).toHaveBeenCalledOnce());
+  expect(write).not.toHaveBeenCalled();
+  expect(textOf(id!)).toBe(mine);
+  expect(toastError).toHaveBeenCalledExactlyOnceWith(
+    "a.ts was not saved",
+    expect.objectContaining({
+      description: expect.stringMatching(/no permission.*cannot be saved/),
+    }),
   );
 });
 

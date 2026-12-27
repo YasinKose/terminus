@@ -20,6 +20,7 @@ import { dropMenuKey } from "@/lib/utils/dropHeldKey";
 import { whoHasKeyboard } from "@/lib/utils/keyboardPlace";
 import { CodeEditor, languageOf } from "./CodeEditor";
 import { CreateAgainDialog } from "./CreateAgainDialog";
+import { hasHistory } from "./documents";
 import { closeEditor } from "./editorActions";
 import { EditorDivider } from "./EditorDivider";
 import {
@@ -218,7 +219,10 @@ function TabContent({ tab }: { tab: EditorTab }) {
   const [place, setPlace] = useState("");
   const { id, path, phase, problem, file, outside, difference } = tab;
   const reason = file?.readOnly ?? null;
-  const hasCode = phase === "ready" && !hasNoText(reason);
+  // Without a text there is no code, but what the user has done to the one before
+  // can be undone.
+  const hasCode =
+    phase === "ready" && (!hasNoText(reason) || hasHistory(id));
   /** The text of the user is all that is left of the text. */
   const isLeft = outside?.kind === "changed" && hasNoText(outside.readOnly);
   const isReadOnly = reason !== null || isLeft;

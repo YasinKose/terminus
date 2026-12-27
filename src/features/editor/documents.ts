@@ -1,4 +1,9 @@
-import { history, isolateHistory } from "@codemirror/commands";
+import {
+  history,
+  isolateHistory,
+  redoDepth,
+  undoDepth,
+} from "@codemirror/commands";
 import {
   EditorState,
   Facet,
@@ -124,6 +129,12 @@ export function differsFromBase(tabId: string): boolean {
   return document !== undefined && differs(document);
 }
 
+/** The user has changed the text since it was opened, so there is a way back. */
+export function hasHistory(tabId: string): boolean {
+  const state = stateOf(tabId);
+  return state !== undefined && undoDepth(state) + redoDepth(state) > 0;
+}
+
 /**
  * Notes a state that was made from the one of `stateOf`, and gives whether the
  * text differs from the base. Quick enough for every key. Not for the updates of
@@ -182,6 +193,10 @@ export function replaceText(
     })),
   );
   if (changes.empty) return;
+  const { scroll } = document;
+  // It is from before the tab was shown: the text can have become shorter since.
+  const isInText = scroll && scroll.value.range.to <= state.doc.length;
+  const nextScroll = (isInText && scroll.map(changes)) || null;
   const view = document.attached?.view;
   const isShown = view?.state === state;
   const transaction = state.update({
@@ -196,12 +211,9 @@ export function replaceText(
       isolateHistory.of("full"),
     ],
   });
-  if (isShown) {
-    view.dispatch(transaction);
-    return;
-  }
-  document.state = transaction.state;
-  document.scroll = document.scroll?.map(changes) ?? null;
+  if (isShown) view.dispatch(transaction);
+  else document.state = transaction.state;
+  document.scroll = nextScroll;
 }
 
 /** Notes what the disk has now, and gives whether the text differs from it. */

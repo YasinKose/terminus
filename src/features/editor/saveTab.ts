@@ -14,13 +14,18 @@ import {
 
 /** Why the text is not on the disk, after a save that has begun with `before`. */
 function reasonFor(before: EditorTab, after: EditorTab): string | null {
-  const { outside, problem } = after;
+  const { outside, problem, difference, file } = after;
   if (problem) return problem;
   if (outside && outside !== before.outside) {
     return i18n.t(`editor.notSaved.${outside.kind}`);
   }
+  if (difference) return i18n.t("editor.notSaved.inDifference");
   if (isUndecided(after)) return i18n.t("editor.notSaved.undecided");
-  return outside ? i18n.t("editor.notSaved.deleted") : null;
+  if (outside) return i18n.t("editor.notSaved.deleted");
+  // Undo has brought it back.
+  if (!file?.readOnly || !hasUnsavedText(after)) return null;
+  const reason = i18n.t(`editor.readOnly.${file.readOnly}`);
+  return i18n.t("editor.notSaved.readOnly", { reason });
 }
 
 /** Saves, and says why when nothing was written. */

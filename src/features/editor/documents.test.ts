@@ -158,6 +158,24 @@ describe("documents", () => {
     expect(textOf("a").slice(scrollOf("a")!.value.range.from)).toMatch(/^line 20\n/);
   });
 
+  it.each([
+    ["by the user", (view: EditorView) =>
+      view.dispatch({ changes: { from: 0, to: view.state.doc.length } })],
+    ["from outside", () => replaceText("a", "", false)],
+  ])("does without a noted place when the text got shorter %s", (_, shorten) => {
+    openDocument("a", "one\ntwo\nthree\n");
+    noteScroll("a", EditorView.scrollIntoView(12) as Scroll);
+    const view = new EditorView();
+    view.setState(shown("a"));
+    const detach = attachView("a", view);
+    shorten(view);
+    detach();
+    replaceText("a", "four\n", false);
+    expect(textOf("a")).toBe("four\n");
+    expect(scrollOf("a")?.value.range.from ?? 0).toBeLessThanOrEqual(5);
+    view.destroy();
+  });
+
   it("gives every tab its own undo history", () => {
     openDocument("a", "a");
     openDocument("b", "b");

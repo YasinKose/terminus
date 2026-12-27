@@ -112,7 +112,7 @@ export type EditorStoreState = {
    * shown at once; else the user is asked. For a tab that is not being saved.
    */
   noteOutside: (id: string, file: TextFile | null) => void;
-  /** Can be undone. */
+  /** Of the difference the one that it shows. Can be undone. */
   takeOther: (id: string) => void;
   /** The next Save may replace the version from outside. */
   keepMine: (id: string) => void;
@@ -207,8 +207,9 @@ export const noteStamp = (id: string, stamp: string): void =>
 /**
  * The user has seen this version, so the next Save may replace it. That then
  * writes line endings as they are there. What was asked about it is answered.
+ * The disk can have a newer one, with the stamp that is given.
  */
-function accept(id: string, seen: TextFile): void {
+function accept(id: string, seen: TextFile, stamp: string | null): void {
   if (!documents) return;
   const { text, version, stamp: _stamp, ...file } = seen;
   documents.noteDifference(id, null);
@@ -217,11 +218,21 @@ function accept(id: string, seen: TextFile): void {
   change(id, {
     file,
     accepted: version,
+    stamp,
     problem: null,
     outside: null,
     difference: null,
   });
   useEditorStore.getState().noteEdit(id, isDirty);
+}
+
+/** For the version of a question. One that came after it is a new question. */
+function acceptAsked(tab: EditorTab, asked: TextFile): void {
+  const newest = documents?.outsideOf(tab.id) ?? null;
+  accept(tab.id, asked, tab.stamp);
+  if (newest?.version !== asked.version) {
+    useEditorStore.getState().noteOutside(tab.id, newest);
+  }
 }
 
 /** Only a version that the user has seen is replaced. */
@@ -437,23 +448,24 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
       return;
     }
     const { text, version, stamp, readOnly } = file;
-    change(id, { stamp });
     // Not the flag: a tab that is not on screen may have been changed.
     const hasOwn =
       documents.differsFromBase(id) &&
       (hasNoText(readOnly) || documents.stateOf(id)?.doc.toString() !== text);
     if (!hasOwn) {
+      // First: when it fails, the next look has to find the file once more.
       documents.replaceText(id, text, false);
-      accept(id, file);
+      accept(id, file, stamp);
       return;
     }
     // While a difference is shown, that one counts as seen after it.
     if (version !== null && version === tab.accepted && !tab.difference) {
       documents.noteOutside(id, null);
-      change(id, { outside: null, problem: null });
+      change(id, { stamp, outside: null, problem: null });
     } else {
       documents.noteOutside(id, file);
       change(id, {
+        stamp,
         outside: { kind: "changed", version, readOnly },
         problem: null,
       });
@@ -462,16 +474,18 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
   },
 
   takeOther: (id) => {
-    const file = documents?.outsideOf(id);
-    if (!documents || !file) return;
+    const tab = tabOf(id);
+    const file = documents?.differenceOf(id) ?? documents?.outsideOf(id);
+    if (!documents || !tab || !file) return;
     documents.replaceText(id, file.text, true);
-    accept(id, file);
+    acceptAsked(tab, file);
   },
 
   keepMine: (id) => {
+    const tab = tabOf(id);
     const file = documents?.outsideOf(id);
     // Nobody could save it over this one.
-    if (file && !file.readOnly) accept(id, file);
+    if (tab && file && !file.readOnly) acceptAsked(tab, file);
   },
 
   openDifference: (id) => {
@@ -485,7 +499,6 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
     const tab = tabOf(id);
     const shown = documents?.differenceOf(id);
     if (!documents || !tab || !shown) return;
-    const newest = documents.outsideOf(id);
     const isTaken = documents.stateOf(id)?.doc.toString() === shown.text;
     if (shown.readOnly && !isTaken) {
       // Accepted, it could neither be saved nor changed. The bar is still there.
@@ -493,8 +506,7 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
       change(id, { difference: null });
       return;
     }
-    accept(id, shown);
-    if (newest?.version !== shown.version) get().noteOutside(id, newest);
+    acceptAsked(tab, shown);
   },
 }));
 

@@ -19,6 +19,7 @@ import type { EditorApi, EditorPlace, TextFile } from "@/lib/tauri/editor";
 import { tauriSettingsApi } from "@/lib/tauri/settings";
 import { stubWorkspaceWidth } from "@/test/workspaceWidth";
 import { EditorArea } from "./EditorArea";
+import { scrollOf } from "./documents";
 import { resetEditorForTests, tabOf, useEditorStore } from "./editorStore";
 
 const shop: EditorPlace = { projectId: "shop", root: "/shop" };
@@ -90,6 +91,23 @@ const saveKeys = () =>
       ctrlKey: true,
     });
   });
+/** With the key, or with the menu of macOS. */
+const undoBy = {
+  key: () =>
+    fireEvent.keyDown(view().contentDOM, { key: "z", code: "KeyZ", ctrlKey: true }),
+  menu: () => fireFromMenu("historyUndo"),
+};
+const redoBy = {
+  key: () =>
+    fireEvent.keyDown(view().contentDOM, { key: "y", code: "KeyY", ctrlKey: true }),
+  menu: () => fireFromMenu("historyRedo"),
+};
+function fireFromMenu(inputType: string): void {
+  const init = { inputType, bubbles: true, cancelable: true };
+  fireEvent(view().contentDOM, new InputEvent("beforeinput", init));
+}
+const oneFrame = () =>
+  act(() => new Promise<void>((done) => requestAnimationFrame(() => done())));
 const isCodeFocused = () => document.activeElement === view().contentDOM;
 
 const area = () => (
@@ -158,6 +176,47 @@ describe("a file without own changes", () => {
   });
 });
 
+describe("a tab that is left before it was drawn", () => {
+  it("still gets all that comes from outside", async () => {
+    const long = Array.from({ length: 200 }, (_, at) => `line ${at}\n`).join("");
+    api.read.mockImplementation(async (_, path) => fileOf({ path, text: long }));
+    await show(null);
+    await oneFrame();
+    view().scrollDOM.scrollTop = 1_000;
+    fireEvent.scroll(view().scrollDOM);
+    await oneFrame();
+    await act(() => store().openFile(shop, "b.ts"));
+    const other = store().tabs.at(-1)!.id;
+    const { from } = scrollOf(id)!.value.range;
+    expect(from).toBeGreaterThan(100);
+
+    act(() => store().selectTab(id));
+    note(theirs(2, "short\n"));
+    act(() => store().selectTab(other));
+    note(theirs(3, "shorter\n"));
+
+    expect(tab()).toMatchObject({ accepted: "v3", stamp: "s3", isDirty: false });
+    act(() => store().selectTab(id));
+    expect(text()).toBe("shorter\n");
+    expect(bar()).toBeNull();
+  });
+
+  it("changes nothing of a file when its text cannot be changed", async () => {
+    await show(null);
+    const before = tab();
+    vi.spyOn(view(), "dispatch").mockImplementationOnce(() => {
+      throw new Error("not now");
+    });
+    expect(() => store().noteOutside(id, theirs(2))).toThrow("not now");
+    expect(tab()).toEqual(before);
+    expect(text()).toBe(TEXT);
+    // So the next look finds it once more.
+    note(theirs(2));
+    expect(tab()).toMatchObject({ accepted: "v2", stamp: "s2", isDirty: false });
+    expect(text()).toBe(THEIRS);
+  });
+});
+
 describe("the bar", () => {
   it("asks about a change from outside, and touches nothing", async () => {
     await show();
@@ -212,9 +271,13 @@ describe("the bar", () => {
   });
 
   it.each([
-    ["undecided", () => undefined],
-    ["the difference", () => userEvent.click(button("Show difference"))],
-  ])("lets no Save through while it is open: %s", async (_, prepare) => {
+    ["undecided", () => undefined, /^Choose first which version/],
+    [
+      "the difference",
+      () => userEvent.click(button("Show difference")),
+      /“Done” or “Take the other version”.*nothing was written/,
+    ],
+  ])("lets no Save through while it is open: %s", async (_, prepare, reason) => {
     await show();
     note(theirs(2));
     await prepare();
@@ -224,7 +287,7 @@ describe("the bar", () => {
     expect(toastError).toHaveBeenLastCalledWith(
       "a.ts was not saved",
       expect.objectContaining({
-        description: expect.stringMatching(/^Choose first which version/),
+        description: expect.stringMatching(reason),
       }),
     );
   });
@@ -254,12 +317,85 @@ describe("the bar", () => {
       expect(document.querySelector("footer")).toHaveTextContent("Read only");
 
       await userEvent.click(button("Take the other version"));
-      expect(document.querySelector(".cm-editor")).toBeNull();
+      expect(text()).toBe("");
       expect(bar()).toBeNull();
       expect(button("Open in my editor")).toBeVisible();
-      expect(screen.getByRole("region", { name: "Editor" })).toHaveFocus();
+      // Where the user can undo it.
+      expect(isCodeFocused()).toBe(true);
     },
   );
+
+  const reasons = [
+    ["noPermission", THEIRS, /no permission to change/],
+    ["mixedLineEndings", THEIRS, /mixes different line endings/],
+    ["tooLarge", "", /larger than 2 MiB/],
+    ["notText", "", /not a UTF-8 text file/],
+  ] as const;
+  it.each(
+    reasons.flatMap((row) => [
+      [...row, "key"] as const,
+      [...row, "menu"] as const,
+    ]),
+  )(
+    "gives the own text back also when nobody may write the other: %s, %j, %s, by %s",
+    async (readOnly, other, reason, by) => {
+      await show();
+      note(theirs(2, other, { readOnly }));
+      await userEvent.click(button("Take the other version"));
+      expect(text()).toBe(other);
+
+      undoBy[by]();
+      expect(text()).toBe(MINE);
+      expect(screen.getByRole("tab", { name: "a.ts, not saved" })).toBeVisible();
+      expect(screen.getByText(reason)).toBeVisible();
+      expect(bar()).toBeNull();
+      await saveKeys();
+      expect(api.write).not.toHaveBeenCalled();
+      expect(toastError).toHaveBeenCalledExactlyOnceWith(
+        "a.ts was not saved",
+        expect.objectContaining({ description: expect.stringMatching(reason) }),
+      );
+
+      redoBy[by]();
+      expect(text()).toBe(other);
+      expect(screen.getByRole("tab", { name: "a.ts" })).toBeVisible();
+      // Nothing is lost, so there is nothing to say.
+      await saveKeys();
+      expect(toastError).toHaveBeenCalledOnce();
+    },
+  );
+
+  it.each(reasons)(
+    "lets the user undo, but change nothing: %s",
+    async (readOnly, other) => {
+      await show();
+      note(theirs(2, other, { readOnly }));
+      await userEvent.click(button("Take the other version"));
+      await act(() => store().openFile(shop, "b.ts"));
+      await act(async () => store().selectTab(id));
+      undoBy.key();
+      expect(text()).toBe(MINE);
+
+      expect(view().state.readOnly).toBe(true);
+      expect(view().contentDOM).toHaveAttribute("contenteditable", "false");
+      const code = view().contentDOM;
+      fireEvent.keyDown(code, { key: "Backspace", code: "Backspace" });
+      fireEvent.keyDown(code, { key: "Enter", code: "Enter" });
+      const clipboardData = { getData: () => "pasted" };
+      fireEvent.paste(code, { clipboardData });
+      expect(text()).toBe(MINE);
+    },
+  );
+
+  it("has nothing to undo in a file that was opened read only", async () => {
+    api.read.mockResolvedValue(fileOf({ readOnly: "noPermission" }));
+    await show(null);
+    undoBy.key();
+    undoBy.menu();
+    redoBy.key();
+    expect(text()).toBe(TEXT);
+    expect(tab().isDirty).toBe(false);
+  });
 
   it.each([
     ["noPermission", /no longer have permission/],
@@ -307,7 +443,7 @@ describe("the difference", () => {
     expect(text()).toBe(MINE);
     expect(isCodeFocused()).toBe(true);
     expect(bar()).toHaveTextContent(/In the file.*Your text/);
-    expect(barButtons()).toEqual(["Done"]);
+    expect(barButtons()).toEqual(["Take the other version", "Done"]);
     expect(takes()).toHaveLength(2);
     expect(
       screen.queryByRole("button", { name: /accept|reject/i }),
@@ -339,6 +475,19 @@ describe("the difference", () => {
     // The way back is not longer than before.
     act(() => void undo(view()));
     expect(text()).toBe(MINE);
+  });
+
+  it("takes all of the version that it shows, which can be undone", async () => {
+    await open();
+    await userEvent.click(button("Take the other version"));
+    expect(text()).toBe(THEIRS);
+    expect(bar()).toBeNull();
+    expect(getChunks(view().state)).toBeNull();
+    expect(isCodeFocused()).toBe(true);
+    expect(tab()).toMatchObject({ accepted: "v2", isDirty: false });
+    undoBy.key();
+    expect(text()).toBe(MINE);
+    expect(api.write).not.toHaveBeenCalled();
   });
 
   it("takes a change with a key, too", async () => {

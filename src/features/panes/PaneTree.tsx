@@ -43,6 +43,7 @@ import {
   hideSession,
   requestCloseSession,
 } from "@/features/sessions/sessionActions";
+import { IssueChip } from "@/features/jira/IssueChip";
 import { startAgain } from "@/features/terminal/stopped";
 import { reportError } from "@/lib/errors";
 import { detectDesktopPlatform } from "@/platform/detection";
@@ -282,8 +283,8 @@ function TerminalLeafView({
             <div
               className={
                 focused
-                  ? "flex h-8 shrink-0 items-center gap-1 border-b border-border/90 bg-surface-raised px-1.5"
-                  : "flex h-8 shrink-0 items-center gap-1 border-b border-border/70 bg-chrome/75 px-1.5"
+                  ? "@container/header flex h-8 shrink-0 items-center gap-1 border-b border-border/90 bg-surface-raised px-1.5"
+                  : "@container/header flex h-8 shrink-0 items-center gap-1 border-b border-border/70 bg-chrome/75 px-1.5"
               }
             >
               <button
@@ -297,7 +298,11 @@ function TerminalLeafView({
               </button>
               <button
                 type="button"
-                className="group/title flex min-w-0 flex-1 items-center gap-1 rounded-md px-1 py-0.5 text-left outline-none transition-colors duration-150 hover:bg-accent/65 focus-visible:ring-2 focus-visible:ring-ring/35"
+                className={cn(
+                  "group/title flex min-w-0 items-center gap-1 rounded-md px-1 py-0.5 text-left outline-none transition-colors duration-150 hover:bg-accent/65 focus-visible:ring-2 focus-visible:ring-ring/35",
+                  // The issue stands right beside the name.
+                  !memory?.jira && "flex-1",
+                )}
                 aria-label={t("panes.renameNamed", { name: displayTitle })}
                 title={t("panes.rename")}
                 onClick={(event) => {
@@ -311,6 +316,12 @@ function TerminalLeafView({
                   className="min-w-0 flex-1"
                 />
               </button>
+              {memory?.jira ? (
+                <>
+                  <IssueChip link={memory.jira} />
+                  <span className="flex-1" />
+                </>
+              ) : null}
               {/* In a narrow pane the name needs the room more. */}
               <div
                 className={cn(

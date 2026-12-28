@@ -4,9 +4,11 @@ import { cn } from "@/lib/utils/cn";
 import { canGive, GiveButton } from "./GiveButton";
 import type { IssueGroup } from "./groupIssues";
 import { IssueMark } from "./IssueMarks";
+import { IssueWork } from "./IssueWork";
 import { useJiraStore } from "./jiraStore";
 import { PersonMark } from "./PersonMark";
 import { focusIssue } from "./places";
+import { useIssueWork } from "./useIssueWork";
 import { useRoving } from "./useRoving";
 
 /** Work goes from the left to the right, unlike in the list. */
@@ -69,6 +71,8 @@ const Card = memo(function Card({
   const { key, title, priority, issueType, assignee } = row;
   const id = useId();
   const isSelected = useJiraStore((s) => s.selected === key);
+  const work = useIssueWork(key);
+  const hasTerminal = Boolean(work.start ?? work.terminal);
   return (
     <li
       className={cn(
@@ -104,7 +108,7 @@ const Card = memo(function Card({
           {assignee ? <PersonMark name={assignee} className="ml-auto" /> : null}
         </span>
       </button>
-      {canGive(row) && !isSelected ? (
+      {canGive(row, null, hasTerminal) && !isSelected ? (
         <GiveButton
           issueKey={key}
           describedBy={id}
@@ -112,6 +116,11 @@ const Card = memo(function Card({
           className="absolute right-1.5 bottom-1.5 @max-[250px]/card:px-[6px]"
         />
       ) : null}
+      <IssueWork
+        {...work}
+        isStop={isStop}
+        className="h-[30px] rounded-b-[7px] border-t border-border/50 *:px-[11px]"
+      />
     </li>
   );
 });

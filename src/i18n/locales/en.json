@@ -1344,7 +1344,33 @@
       "start": "Start",
       "failed": "Claude could not be started",
       "copy": "Copy text",
-      "copied": "Text copied"
+      "copied": "Text copied",
+      "again": "A new terminal opens. The one before stays open.",
+      "problem": {
+        "unconfirmed": "Claude was not seen to start. The terminal shows why; look there before you give the issue again.",
+        "input": "You typed something in the terminal before Claude could start. Try again.",
+        "busy": "The terminal was not ready in time, or another shell was started in it. Try again.",
+        "shell": "Claude cannot be started from here in this shell. Choose another profile for the terminals.",
+        "folder": "The terminal did not open in the folder of the project.",
+        "file": "The text could not be saved for the start.",
+        "text": "This text cannot be sent."
+      }
+    },
+    "work": {
+      "label": "Terminal of this issue",
+      "go": "Go to terminal",
+      "goNamed": "Go to terminal: {{name}}, {{state}}",
+      "answer": "Answer",
+      "changeStatus": "Change status",
+      "again": "Give again",
+      "unlink": "Unlink",
+      "noClaude": "Claude is not running",
+      "ended": "Claude is not running in this terminal now.",
+      "resumable": "In the terminal, Claude can go on where it left off.",
+      "starting": "Claude is starting",
+      "startingText": "The text goes to Claude in the new terminal.",
+      "mayAsk": "Claude may be asking something in the terminal.",
+      "openIssue": "Open the issue: {{key}} {{title}}"
     },
     "setup": {
       "title": "Connect to Jira",

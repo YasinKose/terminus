@@ -1341,7 +1341,33 @@
       "start": "Başlat",
       "failed": "Claude başlatılamadı",
       "copy": "Metni kopyala",
-      "copied": "Metin kopyalandı"
+      "copied": "Metin kopyalandı",
+      "again": "Yeni bir terminal açılır. Önceki açık kalır.",
+      "problem": {
+        "unconfirmed": "Claude'un başladığı görülmedi. Nedeni terminalde yazar; işi yeniden vermeden önce oraya bakın.",
+        "input": "Claude başlamadan önce terminale bir şey yazdınız. Yeniden deneyin.",
+        "busy": "Terminal zamanında hazır olmadı ya da içinde başka bir kabuk başlatıldı. Yeniden deneyin.",
+        "shell": "Bu kabukta Claude buradan başlatılamıyor. Terminaller için başka bir profil seçin.",
+        "folder": "Terminal, projenin klasöründe açılmadı.",
+        "file": "Metin, başlatmak için kaydedilemedi.",
+        "text": "Bu metin gönderilemez."
+      }
+    },
+    "work": {
+      "label": "Bu işin terminali",
+      "go": "Terminale git",
+      "goNamed": "Terminale git: {{name}}, {{state}}",
+      "answer": "Cevapla",
+      "changeStatus": "Durumu değiştir",
+      "again": "Yeniden ver",
+      "unlink": "Bağı kaldır",
+      "noClaude": "Claude çalışmıyor",
+      "ended": "Claude şu an bu terminalde çalışmıyor.",
+      "resumable": "Terminalde Claude kaldığı yerden devam edebilir.",
+      "starting": "Claude başlıyor",
+      "startingText": "Metin, yeni terminalde Claude'a gidiyor.",
+      "mayAsk": "Claude terminalde bir şey soruyor olabilir.",
+      "openIssue": "İşi aç: {{key}} {{title}}"
     },
     "setup": {
       "title": "Jira'ya bağlanın",

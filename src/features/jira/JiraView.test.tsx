@@ -1,8 +1,18 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useOverlays } from "@/components/ui/overlay-mark";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { goToTerminal } from "@/features/notifications/goToTerminal";
+import { createTerminalLeaf } from "@/features/panes/model";
+import { useProjectStore } from "@/features/projects/projectStore";
+import {
+  resetSessionMemoryForTests,
+  setSessionMemoryApi,
+  useSessionMemory,
+} from "@/features/sessions/sessionMemory";
+import { useUiStore } from "@/features/ui/uiStore";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import i18n from "@/i18n";
 import { copyText } from "@/lib/tauri/clipboard";
@@ -25,7 +35,10 @@ import { groupIssues } from "./groupIssues";
 import { IssueDetail } from "./IssueDetail";
 import { IssueMark } from "./IssueMarks";
 import { JiraView } from "./JiraView";
+import { launchIssue } from "./launch";
+import { HINT_AFTER_MS } from "./LinkedTerminal";
 import {
+  issueId,
   resetJiraStoreForTests,
   setJiraApi,
   useJiraStore,
@@ -33,6 +46,14 @@ import {
 
 vi.mock("@/lib/tauri/clipboard", () => ({ copyText: vi.fn(async () => true) }));
 vi.mock("@/lib/tauri/links", () => ({ openWebUrl: vi.fn() }));
+vi.mock("@/features/notifications/goToTerminal", async (original) => ({
+  ...(await original<object>()),
+  goToTerminal: vi.fn(),
+}));
+vi.mock("./launch", async (original) => ({
+  ...(await original<object>()),
+  launchIssue: vi.fn(async () => undefined),
+}));
 
 const OPEN = { name: "Open", category: "new" } as const;
 const DOING = { name: "Doing", category: "indeterminate" } as const;
@@ -1122,5 +1143,370 @@ describe("a target", () => {
 
     await user.click(within(note).getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("an issue that Claude works on", () => {
+  const start = () => screen.getByRole("button", { name: /^Start/ });
+  const note = () => screen.getByRole("textbox", { name: "Note to Claude" });
+  const box = () => screen.queryByRole("region", { name: "Give to Claude" });
+  const work = () =>
+    screen.queryByRole("region", { name: "Terminal of this issue" });
+  const place = (key: string) => row(key).closest("li")!;
+  const inPlace = (key: string) =>
+    within(place(key))
+      .getAllByRole("button")
+      .map((one) => one.getAttribute("aria-label"))
+      .filter(Boolean);
+  const LINKED = "Go to terminal: Refunds, Not started yet";
+  const memory = () => useSessionMemory.getState();
+  const link = (key: string, terminal = "t1") =>
+    act(
+      () =>
+        void memory().linkIssue(terminal, { site: SITE, key, title: key }, null),
+    );
+  const starts = (key: string, terminal: string | null, since = Date.now()) =>
+    act(() =>
+      useJiraStore.setState({
+        starting: { [issueId({ site: SITE, key })]: { terminal, since } },
+      }),
+    );
+  const failsWith = (key: string, reason: string, terminal: string | null) =>
+    act(() =>
+      useJiraStore.setState({
+        starting: {},
+        failed: { [issueId({ site: SITE, key })]: { reason, terminal } },
+      }),
+    );
+
+  beforeEach(() => {
+    vi.mocked(goToTerminal).mockReset();
+    vi.mocked(launchIssue).mockReset().mockResolvedValue(undefined);
+    resetSessionMemoryForTests();
+    setSessionMemoryApi({ saveSetting: async () => undefined });
+    vi.spyOn(detection, "detectDesktopPlatform").mockReturnValue("macos");
+    useProjectStore.setState({
+      projects: [
+        {
+          id: "shop",
+          canonicalPath: "/work/shop",
+          displayName: "shop",
+          color: "#2DD4BF",
+          lastActiveWorkspaceId: null,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+    });
+    useWorkspaceStore.setState({
+      workspaces: ["t1", "t2"].map((id) => ({
+        id: `w-${id}`,
+        projectId: "shop",
+        name: id,
+        rootJson: JSON.stringify(
+          createTerminalLeaf(id, { titleOverride: "Refunds" }),
+        ),
+        activePaneId: id,
+        position: 0,
+        createdAt: 1,
+        updatedAt: 1,
+        initialized: true,
+      })),
+    });
+  });
+  afterEach(() => {
+    useProjectStore.setState({ projects: [] });
+    useWorkspaceStore.setState({ workspaces: [] });
+    resetSessionMemoryForTests();
+  });
+
+  it("shows its terminal in the row and on the card, and leads there", async () => {
+    const rows = [
+      jiraRow("ABC-1"),
+      jiraRow("ABC-2", { mine: false }),
+      jiraRow("ABC-3"),
+    ];
+    api.list.mockResolvedValue(page({ rows }));
+    const { user } = await show();
+    link("ABC-1");
+    link("ABC-2", "t2");
+    for (const name of ["List", "Board"]) {
+      await user.click(screen.getByRole("button", { name }));
+      expect(inPlace("ABC-1")).toEqual([LINKED]);
+      // Also the issue of somebody else.
+      expect(inPlace("ABC-2")).toEqual([LINKED]);
+      expect(inPlace("ABC-3")).toEqual(["Give to Claude"]);
+      vi.mocked(goToTerminal).mockReset();
+      await user.click(
+        within(place("ABC-2")).getByRole("button", { name: LINKED }),
+      );
+      expect(goToTerminal).toHaveBeenCalledExactlyOnceWith("t2");
+      expect(jira().selected).toBeNull();
+      // It is there also when the issue is chosen.
+      await user.click(row("ABC-1"));
+      expect(inPlace("ABC-1")).toEqual([LINKED]);
+      expect(work()).toBeVisible();
+      expect(box()).toBeNull();
+      await user.keyboard("{Escape}");
+      // Only that of the row that Tab goes to is reached with it.
+      act(() => row("ABC-1").focus());
+      await user.keyboard("{Tab}");
+      expect(place("ABC-1")).toContainElement(
+        document.activeElement as HTMLElement,
+      );
+      await user.keyboard("{Tab}");
+      expect(place("ABC-2")).not.toContainElement(
+        document.activeElement as HTMLElement,
+      );
+    }
+  });
+
+  it("does not take one of another site for it", async () => {
+    await show();
+    act(
+      () =>
+        void memory().linkIssue(
+          "t1",
+          { site: OTHER_SITE, key: "ABC-1", title: "Another" },
+          null,
+        ),
+    );
+    expect(inPlace("ABC-1")).toEqual(["Give to Claude"]);
+  });
+
+  it("gives the issue as it was read, in place of no other terminal", async () => {
+    api.issue.mockResolvedValue(jiraIssue("ABC-1", { title: "Read title" }));
+    const { user } = await show();
+    await user.click(row("ABC-1"));
+    await user.type(note(), "Hello");
+    act(() => {
+      jira().setDraft("ABC-1", {
+        ...jira().drafts["ABC-1"]!,
+        projectId: "shop",
+      });
+    });
+    await user.click(start());
+    expect(launchIssue).toHaveBeenCalledExactlyOnceWith(
+      { site: SITE, key: "ABC-1", title: "Read title" },
+      "shop",
+      expect.stringContaining("Hello"),
+      null,
+    );
+  });
+
+  it("is given once while Claude starts, wherever one looks", async () => {
+    const { user } = await show();
+    await user.click(row("ABC-1"));
+    expect(box()).toBeVisible();
+    starts("ABC-1", null);
+    expect(box()).toBeNull();
+    expect(work()).toHaveTextContent("Claude is starting");
+    expect(
+      within(work()!).getByRole("button", { name: "Go to terminal" }),
+    ).toBeDisabled();
+    starts("ABC-1", "t1");
+    await user.keyboard("{Meta>}{Enter}{/Meta}");
+    expect(launchIssue).not.toHaveBeenCalled();
+    for (const name of ["List", "Board"]) {
+      await user.click(screen.getByRole("button", { name }));
+      expect(inPlace("ABC-1")).toEqual(["Claude is starting. Go to terminal"]);
+    }
+    // Another issue is given meanwhile.
+    await user.click(row("ABC-2"));
+    expect(box()).toBeVisible();
+    await user.click(row("ABC-1"));
+    expect(box()).toBeNull();
+    await user.click(
+      within(work()!).getByRole("button", { name: "Go to terminal" }),
+    );
+    expect(goToTerminal).toHaveBeenCalledExactlyOnceWith("t1");
+    // The terminal was closed, and Rust has not answered yet.
+    act(() => useWorkspaceStore.setState({ workspaces: [] }));
+    expect(box()).toBeVisible();
+  });
+
+  it("says after a while that Claude may be asking something", async () => {
+    await show();
+    await act(() => jira().select("ABC-1"));
+    vi.useFakeTimers();
+    try {
+      starts("ABC-1", "t1");
+      const hint = "Claude may be asking something in the terminal.";
+      act(() => vi.advanceTimersByTime(HINT_AFTER_MS - 1));
+      expect(work()).not.toHaveTextContent(hint);
+      act(() => vi.advanceTimersByTime(1));
+      expect(within(work()!).getByRole("status")).toHaveTextContent(hint);
+      // Opened again, it says so at once.
+      await act(() => jira().select(null));
+      await act(() => jira().select("ABC-1"));
+      act(() => vi.advanceTimersByTime(0));
+      expect(work()).toHaveTextContent(hint);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("says in the box why it failed, with the text that was written", async () => {
+    const { user } = await show();
+    await user.click(row("ABC-1"));
+    await user.type(note(), "Hello");
+    starts("ABC-1", "t1");
+    failsWith("ABC-1", "The terminal was not ready.", "t1");
+    expect(note()).toHaveValue("Hello");
+    expect(box()).toHaveTextContent(
+      "Claude could not be started. The terminal was not ready.",
+    );
+    await user.click(
+      within(box()!).getByRole("button", { name: "Go to terminal" }),
+    );
+    expect(goToTerminal).toHaveBeenCalledExactlyOnceWith("t1");
+    // It shows nothing any more once it is closed.
+    act(() => useWorkspaceStore.setState({ workspaces: [] }));
+    expect(
+      within(box()!).queryByRole("button", { name: "Go to terminal" }),
+    ).toBeNull();
+    expect(box()).toHaveTextContent("The terminal was not ready.");
+  });
+
+  it("says it elsewhere only when the box is not there to say it", async () => {
+    const error = vi.spyOn(toast, "error");
+    let fail = (_reason: Error) => undefined as void;
+    vi.mocked(launchIssue).mockImplementation(
+      () => new Promise((_resolve, reject) => (fail = reject)),
+    );
+    const { user } = await show();
+    act(() => useUiStore.getState().openJira());
+    const give = async () => {
+      act(() => {
+        jira().setDraft("ABC-1", {
+          mode: "implement",
+          note: "",
+          edited: null,
+          projectId: "shop",
+        });
+      });
+      await user.click(row("ABC-1"));
+      await user.click(start());
+      starts("ABC-1", "t1");
+    };
+    const notReady = async () => {
+      failsWith("ABC-1", "The terminal was not ready.", "t1");
+      await act(async () => fail(new Error("The terminal was not ready.")));
+    };
+
+    await give();
+    await notReady();
+    expect(box()).toHaveTextContent("The terminal was not ready.");
+    expect(error).not.toHaveBeenCalled();
+
+    const leave = [
+      () => user.click(row("ABC-2")),
+      async () => act(() => useUiStore.getState().closeJira()),
+    ];
+    for (const go of leave) {
+      await give();
+      await go();
+      await notReady();
+      expect(error).toHaveBeenCalledExactlyOnceWith(
+        "Claude could not be started",
+        expect.objectContaining({ description: "The terminal was not ready." }),
+      );
+      error.mockClear();
+    }
+    error.mockRestore();
+  });
+
+  it("is given again only when the user says so in the box", async () => {
+    const { user } = await show();
+    link("ABC-1");
+    await user.click(row("ABC-1"));
+    await user.click(screen.getByRole("button", { name: "Give again" }));
+    expect(launchIssue).not.toHaveBeenCalled();
+    expect(work()).toBeNull();
+    expect(note()).toHaveFocus();
+    expect(box()).toHaveTextContent("The one before stays open.");
+
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(box()).toBeNull();
+    expect(work()).toBeVisible();
+    expect(detail()).toContainElement(document.activeElement as HTMLElement);
+
+    await user.click(screen.getByRole("button", { name: "Give again" }));
+    act(() => {
+      jira().setDraft("ABC-1", {
+        mode: "implement",
+        note: "",
+        edited: null,
+        projectId: "shop",
+      });
+    });
+    await user.keyboard("{Meta>}{Enter}{/Meta}");
+    expect(launchIssue).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ key: "ABC-1" }),
+      "shop",
+      expect.any(String),
+      "t1",
+    );
+    // It failed: the box stays, and the old terminal has the issue.
+    failsWith("ABC-1", "The terminal was not ready.", "t2");
+    expect(box()).toHaveTextContent("The terminal was not ready.");
+    expect(inPlace("ABC-1")).toEqual([LINKED]);
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(work()).toBeVisible();
+    expect(jira().failed).toEqual({});
+    // It worked: the new one is shown.
+    await user.click(screen.getByRole("button", { name: "Give again" }));
+    act(
+      () =>
+        void memory().linkIssue(
+          "t2",
+          { site: SITE, key: "ABC-1", title: "x" },
+          "t1",
+        ),
+    );
+    expect(box()).toBeNull();
+    expect(work()).toBeVisible();
+  });
+
+  it("is not given again when it is done or somebody else's", async () => {
+    const rows = [
+      jiraRow("ABC-1", { status: DONE }),
+      jiraRow("ABC-2", { mine: false }),
+    ];
+    api.list.mockResolvedValue(page({ rows }));
+    const { user } = await show();
+    link("ABC-1");
+    link("ABC-2", "t2");
+    for (const key of ["ABC-1", "ABC-2"]) {
+      await user.click(row(key));
+      expect(work()).toBeVisible();
+      expect(screen.queryByRole("button", { name: "Give again" })).toBeNull();
+    }
+  });
+
+  it("can be given as before once it is unlinked", async () => {
+    const { user } = await show();
+    link("ABC-1");
+    await user.click(row("ABC-1"));
+    await user.click(screen.getByRole("button", { name: "Unlink" }));
+    expect(work()).toBeNull();
+    expect(box()).toBeVisible();
+    expect(memory().entries.t1?.jira).toBeUndefined();
+    expect(detail()).toContainElement(document.activeElement as HTMLElement);
+  });
+
+  it("names the key for the box of the issue that something else opens", async () => {
+    const give = "⌘↵ give to Claude";
+    const { user, retarget } = await show();
+    await user.click(row("ABC-1"));
+    expect(row("ABC-1")).toHaveFocus();
+    expect(hints()).toContain(give);
+    // As the button of a terminal does it, without a click in here.
+    await retarget({ site: SITE, key: "ABC-2" });
+    expect(row("ABC-1")).toHaveFocus();
+    expect(box()).toBeVisible();
+    expect(hints()).not.toContain(give);
+    await retarget({ site: SITE, key: "ABC-1" });
+    expect(hints()).toContain(give);
   });
 });

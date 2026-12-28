@@ -5,9 +5,11 @@ import { cn } from "@/lib/utils/cn";
 import { canGive, GiveButton } from "./GiveButton";
 import type { IssueGroup } from "./groupIssues";
 import { IssueMark } from "./IssueMarks";
+import { IssueWork } from "./IssueWork";
 import { useJiraStore } from "./jiraStore";
 import { PersonMark } from "./PersonMark";
 import { focusIssue } from "./places";
+import { useIssueWork } from "./useIssueWork";
 import { useRoving } from "./useRoving";
 
 /**
@@ -59,6 +61,9 @@ export function IssueList({ groups }: { groups: IssueGroup[] }) {
 
 /** As wide in every row, so that what is there begins below each other. */
 const END = "w-[clamp(132px,22cqw,262px)] shrink-0";
+/** For a button there, over the one of the issue. */
+const AT_END =
+  "absolute top-1 left-[calc(100%-1rem-clamp(132px,22cqw,262px))] @max-[560px]/issues:right-3 @max-[560px]/issues:left-auto";
 
 /** Looks itself whether it is chosen, so that the others are not drawn again. */
 const Issue = memo(function Issue({
@@ -72,7 +77,9 @@ const Issue = memo(function Issue({
   const { key, title, priority, issueType } = row;
   const id = useId();
   const isSelected = useJiraStore((s) => s.selected === key);
-  const isGivable = canGive(row);
+  const work = useIssueWork(key);
+  const hasTerminal = Boolean(work.start ?? work.terminal);
+  const isGivable = canGive(row, null, hasTerminal);
   return (
     <li
       className={cn(
@@ -107,20 +114,29 @@ const Issue = memo(function Issue({
         <span title={title} className="min-w-0 flex-1 truncate">
           {title}
         </span>{" "}
-        {isGivable ? (
+        {isGivable || hasTerminal ? (
           // Free for the button that lies over it.
           <span className={cn(END, "@max-[560px]/issues:w-[26px]")} />
         ) : null}
-        {row.mine ? null : <Assignee name={row.assignee} />}
+        {row.mine || hasTerminal ? null : <Assignee name={row.assignee} />}
       </button>
       {isGivable && !isSelected ? (
         <GiveButton
           issueKey={key}
           describedBy={id}
           isStop={isStop}
-          className="absolute top-1 left-[calc(100%-1rem-clamp(132px,22cqw,262px))] @max-[560px]/issues:right-3 @max-[560px]/issues:left-auto @max-[560px]/issues:px-[6px]"
+          className={cn(AT_END, "@max-[560px]/issues:px-[6px]")}
         />
       ) : null}
+      <IssueWork
+        {...work}
+        isStop={isStop}
+        // Its text begins where the button above has its edge.
+        className={cn(
+          AT_END,
+          "right-2 -ml-2 h-[26px] rounded-[6px] @max-[560px]/issues:ml-0 @max-[560px]/issues:w-[26px]",
+        )}
+      />
     </li>
   );
 });

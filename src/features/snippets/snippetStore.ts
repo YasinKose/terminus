@@ -66,7 +66,7 @@ const START_MS = 20_000;
 const PASTE_MODE_MS = 2000;
 
 /** Whether the terminal has a shell, once that is known. */
-function hasStarted(sessionId: string): Promise<boolean> {
+export function hasStarted(sessionId: string): Promise<boolean> {
   return new Promise((resolve) => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let stop = () => undefined as void;

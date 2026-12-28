@@ -12,13 +12,16 @@ import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { EyeIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
+import { findTerminal } from "@/features/notifications/findTerminal";
+import { goToTerminal } from "@/features/notifications/goToTerminal";
 import { useProjectStore } from "@/features/projects/projectStore";
+import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import { resolveSupportedLanguage } from "@/i18n";
 import { reportError } from "@/lib/errors";
 import { copyText } from "@/lib/tauri/clipboard";
 import type { JiraIssue } from "@/lib/tauri/jira";
 import { cn } from "@/lib/utils/cn";
-import { dropHeldKey } from "@/lib/utils/dropHeldKey";
+import { dropHeldKey, dropMenuKey } from "@/lib/utils/dropHeldKey";
 import { isComposing } from "@/lib/utils/isComposing";
 import { detectDesktopPlatform } from "@/platform/detection";
 import {
@@ -27,7 +30,7 @@ import {
   useFolder,
   useRememberFolder,
 } from "./FolderChoice";
-import { useJiraStore } from "./jiraStore";
+import { useJiraStore, type JiraFailure } from "./jiraStore";
 import { Modes } from "./Modes";
 import {
   giveKeys,
@@ -48,17 +51,28 @@ import {
 const FIELD =
   "block w-full resize-none bg-transparent px-[13px] pt-[9px] pb-1 outline-none placeholder:text-(--jira-dim)";
 
+/** In the middle of a text. */
+const LINK =
+  "cursor-pointer rounded-[3px] text-primary underline decoration-primary/40 underline-offset-[3px] outline-none hover:decoration-primary focus-visible:ring-2 focus-visible:ring-ring/60";
+
 /**
  * Where an issue is given to Claude. What the user writes here is kept with the
  * issue, and what `onStart` gets is what they can see before.
  */
 export function ClaudeBox({
   issue,
+  failure = null,
   onStart,
+  onCancel,
   onReady,
 }: {
   issue: JiraIssue;
+  /** Why the last start failed. */
+  failure?: JiraFailure | null;
+  /** Fails with a reason for the user. Can take long, and outlive the box. */
   onStart?: (projectId: string, text: string) => Promise<void>;
+  /** A terminal has the issue already, and keeps it if the user calls this. */
+  onCancel?: () => void;
   /** Hears whether the key for it does something, also when the box goes. */
   onReady?: (isReady: boolean) => void;
 }) {
@@ -259,7 +273,7 @@ export function ClaudeBox({
           {t("jira.give.edited")}{" "}
           <button
             type="button"
-            className="cursor-pointer rounded-[3px] text-primary underline decoration-primary/40 underline-offset-[3px] outline-none hover:decoration-primary focus-visible:ring-2 focus-visible:ring-ring/60"
+            className={LINK}
             onClick={() => {
               flushSync(() => change({ edited: null }));
               focusField();
@@ -269,7 +283,7 @@ export function ClaudeBox({
           </button>
         </p>
       ) : null}
-      <State prepared={prepared} />
+      <State prepared={prepared} failure={failure} isAgain={Boolean(onCancel)} />
       <div className="flex items-center gap-1.5 py-1.5 pr-1.5 pl-2">
         <Button
           ref={toggle}
@@ -294,6 +308,16 @@ export function ClaudeBox({
           />
         )}
         <span className="flex-1" />
+        {onCancel ? (
+          <Button
+            type="button"
+            variant="ghost"
+            className={QUIET}
+            onClick={onCancel}
+          >
+            {t("common.actions.cancel")}
+          </Button>
+        ) : null}
         <Button
           type="button"
           size="sm"
@@ -316,10 +340,18 @@ export function ClaudeBox({
 }
 
 /**
- * Why the text cannot be sent, and what is not in it. Also there without any of
- * that: a screen reader only reads what comes into it later.
+ * Why the text cannot be sent or was not, and what is not in it. Also there
+ * without any of that: a screen reader only reads what comes into it later.
  */
-function State({ prepared }: { prepared: Prepared }) {
+function State({
+  prepared,
+  failure,
+  isAgain,
+}: {
+  prepared: Prepared;
+  failure: JiraFailure | null;
+  isAgain: boolean;
+}) {
   const { t, i18n } = useTranslation();
   const { text, bytes, omitted, valid } = prepared;
   const limit = MAX_BYTES / 1024;
@@ -339,6 +371,33 @@ function State({ prepared }: { prepared: Prepared }) {
         </p>
       ) : null}
       {problem ? <p className="pb-1 text-status-danger">{problem}</p> : null}
+      {failure ? <Failed {...failure} /> : null}
+      {isAgain ? (
+        <p className="pb-1 text-muted-foreground">{t("jira.give.again")}</p>
+      ) : null}
     </div>
+  );
+}
+
+/** The terminal of a start that failed stays open, as it can show more. */
+function Failed({ reason, terminal }: JiraFailure) {
+  const { t } = useTranslation();
+  const isThere = useWorkspaceStore(
+    (s) => terminal !== null && findTerminal(s.workspaces, terminal) !== null,
+  );
+  return (
+    <p className="pb-1 text-status-danger">
+      {t("jira.give.failed")}. {reason}{" "}
+      {terminal && isThere ? (
+        <button
+          type="button"
+          className={LINK}
+          onKeyDown={dropMenuKey}
+          onClick={() => goToTerminal(terminal)}
+        >
+          {t("jira.work.go")}
+        </button>
+      ) : null}
+    </p>
   );
 }

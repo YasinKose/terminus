@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { JiraTarget } from "@/lib/tauri/jira";
 import { tauriSettingsApi, type SettingsApi } from "@/lib/tauri/settings";
 
 export const SESSION_MEMORY_KEY = "sessionMemory";
@@ -12,6 +13,9 @@ export function isClaudeSessionId(value: unknown): value is string {
   return typeof value === "string" && CLAUDE_ID.test(value);
 }
 
+/** An issue of Jira that a terminal works on, and nothing more of it. */
+export type JiraLink = JiraTarget & { title: string };
+
 /** What is known about a terminal before its shell runs again. */
 export type SessionMemory = {
   title?: string;
@@ -24,6 +28,8 @@ export type SessionMemory = {
   stopped?: boolean;
   /** Where the shell of a stopped terminal was. */
   cwd?: string;
+  /** Belongs to the terminal, whichever conversation it has open. */
+  jira?: JiraLink;
 };
 
 type SessionMemoryState = {
@@ -31,6 +37,16 @@ type SessionMemoryState = {
   hydrate: (raw: unknown, knownIds: ReadonlySet<string>) => void;
   /** Merges `patch`; a key set to undefined is removed. */
   remember: (sessionId: string, patch: SessionMemory) => void;
+  /**
+   * Gives an issue to a terminal and takes it from `previous`, at once: no issue
+   * has two terminals. False when another one has got it since, or when nothing
+   * can be noted any more.
+   */
+  linkIssue: (
+    sessionId: string,
+    link: JiraLink,
+    previous: string | null,
+  ) => boolean;
   forget: (sessionId: string) => void;
   /**
    * Writes pending changes now; they stay pending when that fails. Settles only
@@ -55,10 +71,51 @@ export function setSessionMemoryApi(
   api = next;
 }
 
+const SITE = /^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)+$/;
+const ISSUE_KEY = /^[A-Z][A-Z0-9_]*-[0-9]+$/;
+const SPACE = /[\s\p{Cc}]+/gu;
+/**
+ * What nobody sees, or what turns the letters after it around. Three of them
+ * belong to letters and emoji.
+ */
+const UNSEEN =
+  /(?![\u200c\u200d\ufe0f])[\p{Default_Ignorable_Code_Point}\p{Bidi_Control}]/gu;
+
+/** One line of a title that others have written. */
+const plainTitle = (title: string): string =>
+  title
+    .replace(SPACE, " ")
+    .replace(UNSEEN, "")
+    .trim()
+    .slice(0, MAX_TITLE_LENGTH)
+    // Half of an emoji could not be saved, and nothing else with it.
+    .replace(/[\ud800-\udbff]$/, "");
+
+function parseLink(raw: unknown): JiraLink | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const { site, key, title } = raw as Record<string, unknown>;
+  if (typeof site !== "string" || !SITE.test(site)) return null;
+  if (typeof key !== "string" || !ISSUE_KEY.test(key)) return null;
+  const shown = typeof title === "string" ? plainTitle(title) : "";
+  return shown ? { site, key, title: shown } : null;
+}
+
+const isSameIssue = (link: JiraLink | undefined, { site, key }: JiraTarget) =>
+  link?.site === site && link.key === key;
+
+/** The terminal that works on an issue, or that did last. */
+export const terminalOf = (
+  entries: Record<string, SessionMemory>,
+  issue: JiraTarget,
+): string | null =>
+  Object.keys(entries).find((id) => isSameIssue(entries[id].jira, issue)) ??
+  null;
+
 function parseEntry(raw: unknown): SessionMemory | null {
   if (typeof raw !== "object" || raw === null) return null;
-  const { title, claude, claudeTitle, autoResume, stopped, cwd } =
+  const { title, claude, claudeTitle, autoResume, stopped, cwd, jira } =
     raw as Record<string, unknown>;
+  const link = parseLink(jira);
   const entry: SessionMemory = {
     ...(typeof title === "string" && title
       ? { title: title.slice(0, MAX_TITLE_LENGTH) }
@@ -72,8 +129,15 @@ function parseEntry(raw: unknown): SessionMemory | null {
       : {}),
     ...(stopped === true ? { stopped } : {}),
     ...(stopped === true && typeof cwd === "string" && cwd ? { cwd } : {}),
+    ...(link ? { jira: link } : {}),
   };
   return Object.keys(entry).length > 0 ? entry : null;
+}
+
+/** Without the issue, and null when nothing else was known. */
+function unlinked(entry: SessionMemory): SessionMemory | null {
+  const { jira: _issue, ...others } = entry;
+  return Object.keys(others).length > 0 ? others : null;
 }
 
 function clean(entry: SessionMemory): SessionMemory {
@@ -103,7 +167,11 @@ export const useSessionMemory = create<SessionMemoryState>((set, get) => {
       const entries: Record<string, SessionMemory> = {};
       if (typeof raw === "object" && raw !== null) {
         for (const [id, value] of Object.entries(raw)) {
-          const entry = knownIds.has(id) ? parseEntry(value) : null;
+          let entry = knownIds.has(id) ? parseEntry(value) : null;
+          // The first one keeps it.
+          if (entry?.jira && terminalOf(entries, entry.jira)) {
+            entry = unlinked(entry);
+          }
           if (entry) entries[id] = entry;
         }
       }
@@ -121,6 +189,25 @@ export const useSessionMemory = create<SessionMemoryState>((set, get) => {
         entries: { ...s.entries, [sessionId]: clean({ ...current, ...patch }) },
       }));
       schedule();
+    },
+
+    linkIssue: (sessionId, link, previous) => {
+      const jira = parseLink(link);
+      if (frozen || !jira) return false;
+      const { entries } = get();
+      const owner = terminalOf(entries, jira);
+      // It can also have been closed or unlinked since, and then nobody has it.
+      if (owner && owner !== previous && owner !== sessionId) return false;
+      const next = { ...entries };
+      if (owner) {
+        const rest = unlinked(entries[owner]);
+        if (rest) next[owner] = rest;
+        else delete next[owner];
+      }
+      next[sessionId] = { ...next[sessionId], jira };
+      set({ entries: next });
+      schedule();
+      return true;
     },
 
     forget: (sessionId) => {

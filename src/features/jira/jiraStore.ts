@@ -25,6 +25,25 @@ export type Cached<T> = {
   at: number;
 };
 
+/** A terminal in which Claude is being started with an issue. */
+export type JiraStart = {
+  /** Null until it is open. */
+  terminal: string | null;
+  /** Milliseconds since 1970. */
+  since: number;
+};
+
+export type JiraFailure = {
+  /** For the user. */
+  reason: string;
+  /** Shows more, if it is still there. */
+  terminal: string | null;
+};
+
+/** An issue as a key of a record. A key of Jira alone can be of any site. */
+export const issueId = ({ site, key }: JiraTarget): string =>
+  `${site}/browse/${key}`;
+
 export type JiraState = {
   /** Whose Jira all of this is from. */
   context: JiraContext | null;
@@ -42,6 +61,13 @@ export type JiraState = {
   drafts: Record<string, JiraDraft>;
   /** The issue that is to be given to Claude, until its box has the keyboard. */
   giving: string | null;
+  /**
+   * By `issueId`, as it goes on without the view and with another account. That
+   * can take minutes, and none of these issues is given a second time meanwhile.
+   */
+  starting: Record<string, JiraStart>;
+  /** Why the last start of an issue failed, until the next one. By `issueId`. */
+  failed: Record<string, JiraFailure>;
   /** The numbers of the requests whose answers still count. */
   pending: Partial<Record<Lane, number>>;
   /** Why something could not be read. What was read before is still here. */
@@ -109,6 +135,8 @@ const INITIAL = {
   query: "",
   selected: null,
   giving: null,
+  starting: {},
+  failed: {},
   pending: {},
   error: null,
   detailError: null,
@@ -127,6 +155,9 @@ const NO_WISH: Wish = { target: null, force: false, isSecond: false };
 let api: JiraApi = tauriJiraApi;
 export function setJiraApi(next: JiraApi): void {
   api = next;
+}
+export function getJiraApi(): JiraApi {
+  return api;
 }
 
 /** That of the last request, of whatever kind. */

@@ -17,8 +17,17 @@ import {
   resetTerminalStoreForTests,
   useTerminalStore,
 } from "@/features/terminal/terminalStore";
+import { resetJiraStoreForTests, useJiraStore } from "@/features/jira/jiraStore";
+import { useSessionMemory } from "@/features/sessions/sessionMemory";
 import { useUiStore } from "@/features/ui/uiStore";
 import { whoHasKeyboard } from "@/lib/utils/keyboardPlace";
+import {
+  jiraContext,
+  jiraIssue,
+  jiraPage,
+  jiraRow,
+  OTHER_SITE,
+} from "@/test/jiraApi";
 import { stubTerminal } from "@/test/terminalRuntime";
 import { PaneTree, type PaneTreeProps } from "./PaneTree";
 import {
@@ -94,6 +103,86 @@ function applyTo(
     onTreeChange(next.value, options);
   };
 }
+
+describe("the issue that a terminal works on", () => {
+  const jira = {
+    site: "https://example.atlassian.net",
+    key: "ABC-1",
+    title: "Refund twice",
+  };
+  const openJira = vi.fn();
+  const chip = () =>
+    screen.queryByRole("button", { name: "Open the issue: ABC-1 Refund twice" });
+  const show = () =>
+    render(
+      <PaneTree
+        root={createTerminalLeaf("t1", { titleOverride: "Refunds" })}
+        projectId="p1"
+        workspaceId="ws-1"
+        onTreeChange={() => undefined}
+      />,
+    );
+  beforeEach(() => {
+    openJira.mockReset();
+    useUiStore.setState({ openJira });
+    resetJiraStoreForTests();
+    useSessionMemory.setState({ entries: { t1: { jira } } });
+  });
+  afterEach(() => {
+    useUiStore.setState(useUiStore.getInitialState());
+    useSessionMemory.setState({ entries: {} });
+    resetJiraStoreForTests();
+  });
+
+  it("stands beside its name and opens in Jira", async () => {
+    show();
+    // Nothing is known of it but this, as Jira was not open yet.
+    expect(chip()).toHaveTextContent("ABC-1 Refund twice");
+    expect(chip()!.querySelector("[data-sign]")).toHaveAttribute(
+      "data-sign",
+      "other",
+    );
+    const was = document.createElement("input");
+    document.body.append(was);
+    was.focus();
+    await userEvent.click(chip()!);
+    expect(openJira).toHaveBeenCalledExactlyOnceWith({
+      site: jira.site,
+      key: "ABC-1",
+    });
+    // The terminal keeps the keyboard until Jira takes it, and gets it back.
+    expect(was).toHaveFocus();
+    was.remove();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    act(() => useSessionMemory.setState({ entries: { t1: { title: "x" } } }));
+    expect(chip()).toBeNull();
+  });
+
+  it("has the sign of its type once that was read from the same site", () => {
+    show();
+    const sign = () =>
+      chip()!.querySelector<SVGElement>("[data-sign]")!.dataset.sign;
+    const pages = {
+      team: {
+        value: {
+          ...jiraPage(),
+          rows: [jiraRow("ABC-1", { issueType: "Bug" })],
+        },
+        at: 1,
+      },
+    };
+    act(() => useJiraStore.setState({ context: jiraContext(), pages }));
+    expect(sign()).toBe("bug");
+    act(() =>
+      useJiraStore.setState({
+        detail: { value: jiraIssue("ABC-1", { issueType: "Epic" }), at: 2 },
+      }),
+    );
+    expect(sign()).toBe("epic");
+    act(() => useJiraStore.setState({ context: jiraContext(2, OTHER_SITE) }));
+    expect(sign()).toBe("other");
+  });
+});
 
 describe("PaneTree", () => {
   it("renders a single terminal leaf with stable key/id", () => {

@@ -30,7 +30,7 @@ import { useWorkState } from "./useWorkState";
 /** How long a card that stays open waits before it looks again. */
 export const LOOK_AGAIN_MS = 5000;
 
-type Reading = {
+export type Reading = {
   /** Where its shell is now. */
   cwd: string;
   /** Undefined without a session, null when there is no record of it. */
@@ -49,7 +49,7 @@ async function readRecap(sessionId: string): Promise<Reading["recap"]> {
 }
 
 /** What there is to tell about a terminal as long as somebody looks. */
-function useReading(
+export function useReading(
   sessionId: string,
   open: boolean,
   mark: RefObject<HTMLElement | null>,

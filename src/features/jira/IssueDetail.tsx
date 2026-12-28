@@ -1,4 +1,10 @@
-import { memo, useLayoutEffect, useRef, type ReactNode } from "react";
+import {
+  memo,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import {
@@ -9,6 +15,7 @@ import {
   XIcon,
 } from "@/components/icons";
 import { Spinner } from "@/components/Spinner";
+import { useUiStore } from "@/features/ui/uiStore";
 import { copyText } from "@/lib/tauri/clipboard";
 import type { JiraIssue, JiraRow } from "@/lib/tauri/jira";
 import { openWebUrl } from "@/lib/tauri/links";
@@ -18,10 +25,13 @@ import { ClaudeBox } from "./ClaudeBox";
 import { canGive } from "./GiveButton";
 import { IssueMark } from "./IssueMarks";
 import { IssueText } from "./IssueText";
-import { neededStep, rowOf, useJiraStore } from "./jiraStore";
+import { issueId, neededStep, rowOf, useJiraStore } from "./jiraStore";
 import { JiraButton } from "./JiraButton";
+import { launchIssue } from "./launch";
+import { LinkedTerminal, StartingTerminal } from "./LinkedTerminal";
 import { Failure } from "./Notices";
 import { PersonMark } from "./PersonMark";
+import { useIssueWork } from "./useIssueWork";
 import { When } from "./When";
 
 /** Rust gives no more of them, so with this many there can be older ones. */
@@ -165,15 +175,101 @@ export function IssuePane({
           </>
         )}
       </div>
-      {issue && isGivable ? (
+      <Work
         // The part above has the key alone.
-        <ClaudeBox
-          key={`box ${issueKey}`}
-          issue={issue}
-          onReady={onBoxReady}
-        />
-      ) : null}
+        key={`work ${issueKey}`}
+        issueKey={issueKey}
+        issue={issue}
+        isGivable={isGivable}
+        onBoxReady={onBoxReady}
+        onLeave={() => text.current?.focus({ preventScroll: true })}
+      />
     </aside>
+  );
+}
+
+/** Whether the user has the box of this issue before them. */
+function isBoxShown(site: string, key: string): boolean {
+  const state = useJiraStore.getState();
+  return (
+    useUiStore.getState().jira !== null &&
+    state.context?.site === site &&
+    state.selected === key &&
+    canGive(rowOf(state, key), state.detail?.value)
+  );
+}
+
+/** What Claude does for the issue, or where it is given to Claude. */
+function Work({
+  issueKey,
+  issue,
+  isGivable,
+  onBoxReady,
+  onLeave,
+}: {
+  issueKey: string;
+  /** Null until it is read. */
+  issue: JiraIssue | null;
+  /** Also again, when a terminal has it. */
+  isGivable: boolean;
+  onBoxReady: (isReady: boolean) => void;
+  /** What had the keyboard here is about to go. */
+  onLeave: () => void;
+}) {
+  const { terminal, start, failure } = useIssueWork(issueKey);
+  const site = useJiraStore((s) => s.context?.site ?? null);
+  /** The terminal in whose place the user wants to give the issue to another. */
+  const [replaced, setReplaced] = useState<string | null>(null);
+
+  if (start) {
+    return (
+      <StartingTerminal key={start.since} start={start} compact={false} />
+    );
+  }
+  const canStart = issue !== null && isGivable;
+  const isAgain = terminal !== null && (terminal === replaced || failure);
+  if (terminal && !(canStart && isAgain)) {
+    return (
+      <LinkedTerminal
+        key={terminal}
+        sessionId={terminal}
+        compact={false}
+        onGiveAgain={
+          canStart
+            ? () => {
+                setReplaced(terminal);
+                // The box takes the keyboard.
+                useJiraStore.setState({ giving: issueKey });
+              }
+            : undefined
+        }
+      />
+    );
+  }
+  if (!canStart || site === null) return null;
+  const cancel = () => {
+    onLeave();
+    setReplaced(null);
+    const { [issueId({ site, key: issueKey })]: _seen, ...failed } =
+      useJiraStore.getState().failed;
+    useJiraStore.setState({ failed });
+  };
+  return (
+    <ClaudeBox
+      issue={issue}
+      failure={failure}
+      onStart={async (projectId, text) => {
+        const link = { site, key: issueKey, title: issue.title || issueKey };
+        try {
+          await launchIssue(link, projectId, text, terminal);
+        } catch (error) {
+          // Said twice, one would lie over the other.
+          if (!isBoxShown(site, issueKey)) throw error;
+        }
+      }}
+      onCancel={terminal ? cancel : undefined}
+      onReady={onBoxReady}
+    />
   );
 }
 

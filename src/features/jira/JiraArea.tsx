@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils/cn";
 import { dropHeldKey } from "@/lib/utils/dropHeldKey";
 import { whoHasKeyboard } from "@/lib/utils/keyboardPlace";
 import { JiraBoundary } from "./JiraBoundary";
+import { useJiraStore } from "./jiraStore";
 import { focusJira, isKeyboardFree } from "./places";
 
 /** If not, that is what failed, and `lazy` would keep the failure for ever. */
@@ -40,10 +41,7 @@ function tryAgain(): void {
     openJira(jira?.target);
     return;
   }
-  JiraView = loadView(async () => {
-    const { useJiraStore } = await import("./jiraStore");
-    await useJiraStore.getState().select(null);
-  });
+  JiraView = loadView(() => useJiraStore.getState().select(null));
   openJira();
 }
 

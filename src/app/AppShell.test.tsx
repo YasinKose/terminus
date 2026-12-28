@@ -44,8 +44,16 @@ import {
 } from "@/features/notifications/goToTerminal";
 import {
   addTerminal,
+  hideSession,
+  moveSession,
   requestCloseWorkspace,
 } from "@/features/sessions/sessionActions";
+import {
+  resetSessionMemoryForTests,
+  setSessionMemoryApi,
+  useSessionMemory,
+} from "@/features/sessions/sessionMemory";
+import * as live from "@/features/terminal/liveSession";
 import { useTerminalStore } from "@/features/terminal/terminalStore";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import type { ClaudeApi } from "@/lib/tauri/claude";
@@ -71,7 +79,8 @@ import {
   useCloseRequestStore,
 } from "@/stores/closeRequestStore";
 import { executeClose, stopWorkspace } from "@/stores/executeClose";
-import { fakeJiraApi, SITE } from "@/test/jiraApi";
+import { fakeClaudeApi } from "@/test/claudeApi";
+import { CLAUDE_ID, fakeJiraApi, SITE } from "@/test/jiraApi";
 import { stubTerminal } from "@/test/terminalRuntime";
 import { openUnsaved, stubEditorApi } from "@/test/unsavedFiles";
 import { stubWorkspaceWidth } from "@/test/workspaceWidth";
@@ -1748,6 +1757,144 @@ describe("App shell", () => {
           expect(gitPanel()).toBe(panel);
           expect(isInSight(panel)).toBe(true);
           expect(terminals()).toHaveFocus();
+        });
+      });
+
+      describe("the issue of a terminal", () => {
+        const memory = () => useSessionMemory.getState();
+        const link = { site: SITE, key: "ABC-9", title: "Refund twice" };
+        const chip = () =>
+          screen.queryByRole("button", {
+            name: "Open the issue: ABC-9 Refund twice",
+          });
+        const detail = () =>
+          within(screen.getByRole("complementary", { name: /^ABC-/ }));
+
+        beforeEach(() => {
+          resetSessionMemoryForTests();
+          setSessionMemoryApi({ saveSetting: async () => undefined });
+          setClaudeApi(fakeClaudeApi());
+        });
+        afterEach(() => {
+          vi.restoreAllMocks();
+          resetClaudeResumeForTests();
+          resetSessionMemoryForTests();
+          useUiStore.setState({ keptEmpty: {} });
+        });
+
+        it("is there after a restart, and leads to it and back", async () => {
+          await showShell(1400);
+          act(() =>
+            memory().hydrate(
+              { t1: { title: "Refunds", jira: link }, gone: { jira: link } },
+              new Set(["t1", "t2", "t3"]),
+            ),
+          );
+          expect(chip()).toBeVisible();
+          focusTerminal();
+          await settle();
+          expect(api.check).not.toHaveBeenCalled();
+
+          await userEvent.click(chip()!);
+
+          // No list has it.
+          await waitFor(() => expect(issue("ABC-1")).not.toBeNull());
+          expect(issue("ABC-9")).toBeNull();
+          expect(useJiraStore.getState().selected).toBe("ABC-9");
+          expect(
+            await screen.findByText("Description of ABC-9"),
+          ).toBeVisible();
+          const work = within(
+            detail().getByRole("region", { name: "Terminal of this issue" }),
+          );
+          expect(work.getByText("Refunds")).toBeVisible();
+          expect(work.getByText("Not started yet")).toBeVisible();
+
+          await userEvent.click(
+            work.getByRole("button", { name: "Go to terminal" }),
+          );
+          await waitFor(() => expect(ui().jira).toBeNull());
+          expect(isInSight(terminals())).toBe(true);
+          await waitFor(() => expect(terminals()).toHaveFocus());
+        });
+
+        it("goes with it to another workspace, and is free once it is closed", async () => {
+          await showShell(1400);
+          act(() => void memory().linkIssue("t1", link, null));
+          await act(() => moveSession("t1", "w2"));
+          expect(memory().entries.t1?.jira).toEqual(link);
+          await act(() => goToTerminal("t1"));
+          expect(chip()).toBeVisible();
+          await act(() => hideSession("t1"));
+          expect(memory().entries.t1?.jira).toEqual(link);
+
+          await act(() =>
+            executeClose(
+              {
+                kind: "terminal",
+                sessionId: "t1",
+                workspaceId: "w2",
+                projectId: "p1",
+                title: "",
+              },
+              { ptyApi: { closePty: async () => undefined } as never },
+            ),
+          );
+          expect(memory().entries.t1).toBeUndefined();
+        });
+
+        it("comes with a start that is confirmed when Jira is long gone", async () => {
+          await showShell(1400);
+          // The new terminal, and what holds it and the one beside it.
+          const ids = ["new", "split"];
+          vi.stubGlobal("crypto", { randomUUID: () => ids.shift() });
+          vi.spyOn(live, "findLiveSession").mockReturnValue({
+            launches: () => 1,
+            shell: () => 7,
+          } as Partial<live.LiveSession> as live.LiveSession);
+          let answer = (_claude: string) => undefined as void;
+          api.start.mockImplementationOnce(
+            () => new Promise((resolve) => (answer = resolve)),
+          );
+          useSettingsStore.setState({ jiraFolders: { [`${SITE}/ABC`]: "p1" } });
+          await openJira("ABC-1");
+          const start = await screen.findByRole("button", { name: /^Start/ });
+          await userEvent.click(start);
+
+          // Its terminal is in front at once, as Claude can ask something there.
+          const added = await screen.findByTestId("terminal-new");
+          expect(isInSight(added)).toBe(true);
+          expect(ui().jira).toBeNull();
+          act(() => {
+            const terminal = useTerminalStore.getState();
+            terminal.ensureSession("new", "p1");
+            terminal.markRunning("new");
+          });
+          await waitFor(() => expect(api.start).toHaveBeenCalledTimes(1));
+
+          await openJira("ABC-1");
+          expect(detail().getByText("Claude is starting")).toBeVisible();
+          expect(screen.queryByRole("button", { name: /^Start/ })).toBeNull();
+          act(() => ui().closeJira());
+          const asked = [api.check, api.list, api.issue].map(
+            ({ mock }) => mock.calls.length,
+          );
+
+          await act(async () => answer(CLAUDE_ID));
+
+          expect(memory().entries.new?.jira).toEqual({
+            site: SITE,
+            key: "ABC-1",
+            title: "Title of ABC-1",
+          });
+          expect(
+            screen.getByRole("button", {
+              name: "Open the issue: ABC-1 Title of ABC-1",
+            }),
+          ).toBeVisible();
+          expect(
+            [api.check, api.list, api.issue].map(({ mock }) => mock.calls.length),
+          ).toEqual(asked);
         });
       });
 

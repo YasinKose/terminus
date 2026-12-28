@@ -175,6 +175,12 @@ export function JiraView({
     else if (at.closest("[data-jira-detail]")) setPlace("beside");
     else setPlace(isIssue(at) || at === viewRef.current ? "issues" : "button");
   };
+  // Something else than the user in here can have chosen another issue, such as
+  // the button of a terminal. Then the keys do something else where they are.
+  useLayoutEffect(() => {
+    const at = document.activeElement;
+    if (at && viewRef.current?.contains(at)) noticePlace(at);
+  }, [selected]);
 
   return (
     <section

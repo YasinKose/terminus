@@ -7,12 +7,15 @@ import { focusIssue, issueElement } from "./places";
 
 /**
  * Whether an issue can be given to Claude: it is the user's own and not
- * finished, neither in the lists nor in what was read of it.
+ * finished, neither in the lists nor in what was read of it. One that a terminal
+ * has already is only given again from there.
  */
 export const canGive = (
   row: JiraRow | null,
   issue: JiraIssue | null = null,
+  hasTerminal = false,
 ): boolean =>
+  !hasTerminal &&
   row?.mine === true &&
   [row, issue].every((one) => one?.status.category !== "done");
 

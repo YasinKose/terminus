@@ -1413,7 +1413,8 @@
       "install": {
         "title": "Aracı kurun",
         "page": "Aracın bu bilgisayara nasıl kurulacağı Atlassian'ın sayfasında yazar. Kurduktan sonra Terminus onu yine bulamazsa Terminus'u kapatıp yeniden açın.",
-        "run": "Kur",
+        "commands": "Bu üç komutu kopyalayıp bir terminalde çalıştırın; Terminus onları kendisi çalıştırmaz. İlki, Homebrew'a Atlassian'ın bu aracına güvendiğinizi söyler. Homebrew yoksa kurulum Atlassian'ın sayfasında yazar. Bitince Jira'yı yeniden açın.",
+        "copy": "Komutları kopyala",
         "openPage": "Kurulum sayfasını aç"
       },
       "login": {

@@ -8,12 +8,16 @@ import { openWebUrl } from "@/lib/tauri/links";
 import * as detection from "@/platform/detection";
 import { jiraError } from "@/test/jiraApi";
 import { resetJiraStoreForTests, useJiraStore } from "./jiraStore";
-import { Setup } from "./Setup";
+import { Reconnect, Setup } from "./Setup";
 
 vi.mock("@/lib/tauri/clipboard", () => ({ copyText: vi.fn(async () => true) }));
 vi.mock("@/lib/tauri/links", () => ({ openWebUrl: vi.fn() }));
 
-const INSTALL = "brew tap atlassian/homebrew-acli && brew install acli";
+const INSTALL = [
+  "brew trust --formula atlassian/acli/acli",
+  "brew tap atlassian/homebrew-acli",
+  "brew install acli",
+].join("\n");
 const LOGIN = "acli jira auth login --web";
 
 const runInNewTerminal = vi.fn(async () => undefined);
@@ -40,32 +44,56 @@ beforeEach(() => {
 });
 
 describe("Setup", () => {
-  it.each([
-    ["JIRA_MISSING", "Install the tool", INSTALL, "Install"],
-    ["JIRA_AUTH", "Log in with your browser", LOGIN, "Log in"],
-  ])(
-    "setup runs only visible fixed commands: %s",
-    async (code, step, command, label) => {
-      const { container } = show(code);
-      expect(currentStep()).toHaveTextContent(step);
-      expect(screen.getByText(command)).toBeVisible();
-      expect(container.querySelectorAll("code")).toHaveLength(1);
-      expect(screen.getAllByRole("button")).toHaveLength(1);
+  it("setup runs only visible fixed commands", async () => {
+    const { container } = show("JIRA_AUTH");
+    expect(currentStep()).toHaveTextContent("Log in with your browser");
+    expect(screen.getByText(LOGIN)).toBeVisible();
+    expect(container.querySelectorAll("code")).toHaveLength(1);
+    expect(screen.getAllByRole("button")).toHaveLength(1);
+    expect(runInNewTerminal).not.toHaveBeenCalled();
+
+    await act(async () => fireEvent.click(button("Log in")));
+
+    expect(runInNewTerminal).toHaveBeenCalledTimes(1);
+    expect(runInNewTerminal).toHaveBeenCalledWith("w1", LOGIN);
+  });
+
+  it.each(["w1", null])(
+    "only shows and copies what installs the tool, in workspace %s",
+    async (activeWorkspaceId) => {
+      useWorkspaceStore.setState({ activeWorkspaceId });
+      const { container } = show("JIRA_MISSING");
+      expect(currentStep()).toHaveTextContent("Install the tool");
+      expect(container.querySelector("code")?.textContent).toBe(INSTALL);
+
+      await act(async () => fireEvent.click(button("Copy commands")));
+
+      expect(copyText).toHaveBeenCalledExactlyOnceWith(INSTALL);
+      expect(button("Copied")).toBeVisible();
+      // For who has no Homebrew.
+      fireEvent.click(button("Open the installation page"));
+      expect(openWebUrl).toHaveBeenCalledExactlyOnceWith(
+        "https://developer.atlassian.com/cloud/acli/guides/how-to-get-started/",
+      );
       expect(runInNewTerminal).not.toHaveBeenCalled();
-
-      await act(async () => fireEvent.click(button(label)));
-
-      expect(runInNewTerminal).toHaveBeenCalledTimes(1);
-      expect(runInNewTerminal).toHaveBeenCalledWith("w1", command);
     },
   );
 
+  it("offers the same where something is still shown", async () => {
+    vi.spyOn(detection, "detectDesktopPlatform").mockReturnValue("macos");
+    const { container } = render(<Reconnect step="install" />);
+    expect(container.querySelector("code")?.textContent).toBe(INSTALL);
+    await act(async () => fireEvent.click(button("Copy commands")));
+    expect(copyText).toHaveBeenCalledExactlyOnceWith(INSTALL);
+    expect(runInNewTerminal).not.toHaveBeenCalled();
+  });
+
   it("opens one terminal, however often the button is pressed", async () => {
     runInNewTerminal.mockReturnValue(new Promise(() => undefined));
-    show("JIRA_MISSING");
+    show("JIRA_AUTH");
 
-    fireEvent.click(button("Install"));
-    fireEvent.click(button("Install"));
+    fireEvent.click(button("Log in"));
+    fireEvent.click(button("Log in"));
 
     expect(runInNewTerminal).toHaveBeenCalledTimes(1);
     // Enter that is still held down would go on in the new terminal.
@@ -77,45 +105,39 @@ describe("Setup", () => {
     expect(isLetThrough).toBe(false);
   });
 
-  it.each([
-    ["JIRA_MISSING", INSTALL],
-    ["JIRA_AUTH", LOGIN],
-  ])("without a workspace gives the command: %s", async (code, command) => {
+  it("without a workspace gives the command", async () => {
     useWorkspaceStore.setState({ activeWorkspaceId: null });
-    show(code);
-    expect(screen.getByText(command)).toBeVisible();
+    show("JIRA_AUTH");
+    expect(screen.getByText(LOGIN)).toBeVisible();
 
     await act(async () => fireEvent.click(button("Copy command")));
 
-    expect(copyText).toHaveBeenCalledWith(command);
+    expect(copyText).toHaveBeenCalledWith(LOGIN);
     expect(runInNewTerminal).not.toHaveBeenCalled();
     expect(button("Copied")).toBeVisible();
   });
 
-  it.each([
-    ["JIRA_MISSING", "Install"],
-    ["JIRA_AUTH", "Log in"],
-  ])(
-    "says that it looks again, and opens no second terminal: %s",
-    async (code, label) => {
-      show(code);
-      expect(screen.queryByText("Connecting to Jira…")).toBeNull();
+  it("says that it looks again, and opens no second terminal", () => {
+    show("JIRA_AUTH");
+    expect(screen.queryByText("Connecting to Jira…")).toBeNull();
 
+    act(() => useJiraStore.setState({ pending: { check: 1 } }));
+
+    expect(currentStep()).toHaveTextContent("Connecting to Jira…");
+    expect(button("Log in")).toBeDisabled();
+    fireEvent.click(button("Log in"));
+    expect(runInNewTerminal).not.toHaveBeenCalled();
+  });
+
+  it.each(["macos", "windows"] as const)(
+    "says that it looks again also where it runs nothing: %s",
+    (platform) => {
+      show("JIRA_MISSING", platform);
       act(() => useJiraStore.setState({ pending: { check: 1 } }));
-
       expect(currentStep()).toHaveTextContent("Connecting to Jira…");
-      expect(button(label)).toBeDisabled();
-      fireEvent.click(button(label));
-      expect(runInNewTerminal).not.toHaveBeenCalled();
+      expect(button("Open the installation page")).toBeEnabled();
     },
   );
-
-  it("says that it looks again also where no command is offered", () => {
-    show("JIRA_MISSING", "windows");
-    act(() => useJiraStore.setState({ pending: { check: 1 } }));
-    expect(currentStep()).toHaveTextContent("Connecting to Jira…");
-    expect(button("Open the installation page")).toBeEnabled();
-  });
 
   it("does not claim to have copied what was not", async () => {
     useWorkspaceStore.setState({ activeWorkspaceId: null });

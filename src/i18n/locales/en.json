@@ -1416,7 +1416,8 @@
       "install": {
         "title": "Install the tool",
         "page": "Atlassian's page says how the tool is installed on this computer. If Terminus still does not find it afterwards, quit Terminus and open it again.",
-        "run": "Install",
+        "commands": "Copy these three commands and run them in a terminal; Terminus does not run them itself. The first one tells Homebrew that you trust this tool of Atlassian. Without Homebrew, Atlassian's page says how to install it. When it is done, open Jira again.",
+        "copy": "Copy commands",
         "openPage": "Open the installation page"
       },
       "login": {

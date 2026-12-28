@@ -4,6 +4,14 @@ import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useOverlays } from "@/components/ui/overlay-mark";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import {
+  resetClaudeResumeForTests,
+  setClaudeApi,
+} from "@/features/claude/resume";
+import {
+  resetAttentionForTests,
+  useAttentionStore,
+} from "@/features/notifications/attention";
 import { goToTerminal } from "@/features/notifications/goToTerminal";
 import { createTerminalLeaf } from "@/features/panes/model";
 import { useProjectStore } from "@/features/projects/projectStore";
@@ -12,12 +20,17 @@ import {
   setSessionMemoryApi,
   useSessionMemory,
 } from "@/features/sessions/sessionMemory";
+import {
+  resetTerminalStoreForTests,
+  useTerminalStore,
+} from "@/features/terminal/terminalStore";
 import { useUiStore } from "@/features/ui/uiStore";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import i18n from "@/i18n";
 import { copyText } from "@/lib/tauri/clipboard";
 import type { JiraIssue, JiraPage, JiraTarget } from "@/lib/tauri/jira";
 import { openWebUrl } from "@/lib/tauri/links";
+import { fakeClaudeApi } from "@/test/claudeApi";
 import {
   fakeJiraApi,
   jiraContext,
@@ -752,7 +765,7 @@ describe("an issue", () => {
     const pane = within(detail() as HTMLElement);
     expect(pane.getByRole("heading", { name: "ISI ayarı" })).toBeVisible();
     expect(pane.getByText("Review")).toBeVisible();
-    expect(pane.getByRole("status")).toHaveTextContent("Reading the issue…");
+    expect(pane.getByText("Reading the issue…")).toHaveRole("status");
 
     await act(async () => answer(jiraIssue("ABC-4", { title: "New title" })));
     expect(pane.getByRole("heading", { name: "New title" })).toBeVisible();
@@ -1160,6 +1173,14 @@ describe("an issue that Claude works on", () => {
       .filter(Boolean);
   const LINKED = "Go to terminal: Refunds, Not started yet";
   const memory = () => useSessionMemory.getState();
+  /** What the program in the linked terminal is, null for its shell alone. */
+  const runs = (program: string | null, sessionId = "t1") =>
+    act(() => {
+      const terminal = useTerminalStore.getState();
+      terminal.ensureSession(sessionId, "shop");
+      terminal.markRunning(sessionId);
+      terminal.setForegroundProcessTitle(sessionId, program);
+    });
   const link = (key: string, terminal = "t1") =>
     act(
       () =>
@@ -1183,6 +1204,9 @@ describe("an issue that Claude works on", () => {
     vi.mocked(goToTerminal).mockReset();
     vi.mocked(launchIssue).mockReset().mockResolvedValue(undefined);
     resetSessionMemoryForTests();
+    resetTerminalStoreForTests();
+    resetAttentionForTests();
+    setClaudeApi(fakeClaudeApi());
     setSessionMemoryApi({ saveSetting: async () => undefined });
     vi.spyOn(detection, "detectDesktopPlatform").mockReturnValue("macos");
     useProjectStore.setState({
@@ -1218,6 +1242,9 @@ describe("an issue that Claude works on", () => {
     useProjectStore.setState({ projects: [] });
     useWorkspaceStore.setState({ workspaces: [] });
     resetSessionMemoryForTests();
+    resetTerminalStoreForTests();
+    resetAttentionForTests();
+    resetClaudeResumeForTests();
   });
 
   it("shows its terminal in the row and on the card, and leads there", async () => {
@@ -1368,6 +1395,89 @@ describe("an issue that Claude works on", () => {
     expect(box()).toHaveTextContent("The terminal was not ready.");
   });
 
+  it("has the reason read out, also in front of the user", async () => {
+    const { user } = await show();
+    await user.click(row("ABC-1"));
+    const said = () =>
+      within(detail()!)
+        .getAllByRole("status")
+        .filter((one) => one.textContent?.includes("not ready"));
+    const places = within(detail()!).getAllByRole("status");
+    starts("ABC-1", "t1");
+    expect(said()).toEqual([]);
+    failsWith("ABC-1", "The terminal was not ready.", "t1");
+    // Once, in a place that was there before: only what comes in is read.
+    expect(said()).toHaveLength(1);
+    expect(places).toContain(said()[0]);
+    expect(said()[0]).toHaveTextContent(
+      "Claude could not be started. The terminal was not ready.",
+    );
+    // The same reason after another try is said again.
+    starts("ABC-1", "t1");
+    expect(said()).toEqual([]);
+  });
+
+  it("shows the terminal as soon as Claude runs there after all", async () => {
+    const error = vi.spyOn(toast, "error");
+    let fail = (_reason: Error) => undefined as void;
+    vi.mocked(launchIssue).mockImplementation(
+      () => new Promise((_resolve, reject) => (fail = reject)),
+    );
+    const { user } = await show();
+    act(() => useUiStore.getState().openJira());
+    link("ABC-1");
+    runs(null);
+    await user.click(row("ABC-1"));
+    const again = () => screen.getByRole("button", { name: "Give again" });
+    const press = () => user.keyboard("{Meta>}{Enter}{/Meta}");
+
+    // Asked for, but the user went on in the old terminal before.
+    await user.click(again());
+    await user.type(note(), "Hello");
+    runs("Claude Code");
+    expect(box()).toBeNull();
+    expect(work()).toBeVisible();
+    // What had the keyboard is gone.
+    expect(detail()).toContainElement(document.activeElement as HTMLElement);
+    await press();
+    expect(launchIssue).not.toHaveBeenCalled();
+
+    // What was written is still there without Claude.
+    runs(null);
+    expect(note()).toHaveValue("Hello");
+    act(() => {
+      jira().setDraft("ABC-1", {
+        ...jira().drafts["ABC-1"]!,
+        projectId: "shop",
+      });
+    });
+    await user.click(note());
+    await press();
+    expect(launchIssue).toHaveBeenCalledOnce();
+    failsWith("ABC-1", "The terminal was not ready.", "t2");
+    expect(box()).toHaveTextContent("The terminal was not ready.");
+
+    const asks = {
+      state: "blocked",
+      message: "Which bank?",
+      since: Date.now(),
+    } as const;
+    act(() => useAttentionStore.setState({ programs: { t1: asks } }));
+    runs("Claude Code");
+    expect(box()).toBeNull();
+    expect(work()).toHaveTextContent("Which bank?");
+    expect(within(work()!).getByRole("button", { name: "Answer" })).toBeVisible();
+    await press();
+    expect(launchIssue).toHaveBeenCalledOnce();
+    // Nothing on the screen says it, so it is said elsewhere.
+    expect(detail()).not.toHaveTextContent("not ready");
+    await act(async () => fail(new Error("The terminal was not ready.")));
+    expect(error).toHaveBeenCalledOnce();
+    expect(jira().drafts["ABC-1"]?.note).toBe("Hello");
+    error.mockRestore();
+    act(() => useUiStore.getState().closeJira());
+  });
+
   it("says it elsewhere only when the box is not there to say it", async () => {
     const error = vi.spyOn(toast, "error");
     let fail = (_reason: Error) => undefined as void;
@@ -1408,7 +1518,8 @@ describe("an issue that Claude works on", () => {
       await go();
       await notReady();
       expect(error).toHaveBeenCalledExactlyOnceWith(
-        "Claude could not be started",
+        // Several can start at the same time.
+        "Claude could not be started for ABC-1",
         expect.objectContaining({ description: "The terminal was not ready." }),
       );
       error.mockClear();

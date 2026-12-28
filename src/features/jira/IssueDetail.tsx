@@ -15,6 +15,15 @@ import {
   XIcon,
 } from "@/components/icons";
 import { Spinner } from "@/components/Spinner";
+import { runsClaude } from "@/features/claude/resume";
+import {
+  terminalOf,
+  useSessionMemory,
+} from "@/features/sessions/sessionMemory";
+import {
+  useTerminalStore,
+  type TerminalSessionView,
+} from "@/features/terminal/terminalStore";
 import { useUiStore } from "@/features/ui/uiStore";
 import { copyText } from "@/lib/tauri/clipboard";
 import type { JiraIssue, JiraRow } from "@/lib/tauri/jira";
@@ -31,6 +40,7 @@ import { launchIssue } from "./launch";
 import { LinkedTerminal, StartingTerminal } from "./LinkedTerminal";
 import { Failure } from "./Notices";
 import { PersonMark } from "./PersonMark";
+import { isKeyboardFree } from "./places";
 import { useIssueWork } from "./useIssueWork";
 import { When } from "./When";
 
@@ -188,14 +198,22 @@ export function IssuePane({
   );
 }
 
+const isClaudeIn = (
+  sessions: Record<string, TerminalSessionView>,
+  terminal: string | null,
+): boolean => terminal !== null && runsClaude(sessions[terminal]);
+
 /** Whether the user has the box of this issue before them. */
 function isBoxShown(site: string, key: string): boolean {
   const state = useJiraStore.getState();
+  const { entries } = useSessionMemory.getState();
+  const { sessions } = useTerminalStore.getState();
   return (
     useUiStore.getState().jira !== null &&
     state.context?.site === site &&
     state.selected === key &&
-    canGive(rowOf(state, key), state.detail?.value)
+    canGive(rowOf(state, key), state.detail?.value) &&
+    !isClaudeIn(sessions, terminalOf(entries, { site, key }))
   );
 }
 
@@ -216,60 +234,73 @@ function Work({
   /** What had the keyboard here is about to go. */
   onLeave: () => void;
 }) {
+  const { t } = useTranslation();
   const { terminal, start, failure } = useIssueWork(issueKey);
   const site = useJiraStore((s) => s.context?.site ?? null);
+  const isRunning = useTerminalStore((s) => isClaudeIn(s.sessions, terminal));
   /** The terminal in whose place the user wants to give the issue to another. */
   const [replaced, setReplaced] = useState<string | null>(null);
 
-  if (start) {
-    return (
-      <StartingTerminal key={start.since} start={start} compact={false} />
-    );
-  }
-  const canStart = issue !== null && isGivable;
-  const isAgain = terminal !== null && (terminal === replaced || failure);
-  if (terminal && !(canStart && isAgain)) {
-    return (
-      <LinkedTerminal
-        key={terminal}
-        sessionId={terminal}
-        compact={false}
-        onGiveAgain={
-          canStart
-            ? () => {
-                setReplaced(terminal);
-                // The box takes the keyboard.
-                useJiraStore.setState({ giving: issueKey });
-              }
-            : undefined
-        }
-      />
-    );
-  }
-  if (!canStart || site === null) return null;
+  const canStart = issue !== null && site !== null && isGivable;
+  // Never in place of a terminal in which Claude works or asks: that would be
+  // hidden, and a second Claude would come to the same issue.
+  const isAgain = !isRunning && (terminal === replaced || failure !== null);
+  const isBox = !start && canStart && (terminal === null || isAgain);
+
+  const hadBox = useRef(false);
+  useLayoutEffect(() => {
+    // It can go by itself, and the next keys would go nowhere.
+    if (hadBox.current && !isBox && isKeyboardFree()) onLeave();
+    hadBox.current = isBox;
+  });
+
   const cancel = () => {
     onLeave();
     setReplaced(null);
-    const { [issueId({ site, key: issueKey })]: _seen, ...failed } =
+    const { [issueId({ site: site ?? "", key: issueKey })]: _seen, ...failed } =
       useJiraStore.getState().failed;
     useJiraStore.setState({ failed });
   };
+  const giveAgain = () => {
+    setReplaced(terminal);
+    // The box takes the keyboard.
+    useJiraStore.setState({ giving: issueKey });
+  };
+
   return (
-    <ClaudeBox
-      issue={issue}
-      failure={failure}
-      onStart={async (projectId, text) => {
-        const link = { site, key: issueKey, title: issue.title || issueKey };
-        try {
-          await launchIssue(link, projectId, text, terminal);
-        } catch (error) {
-          // Said twice, one would lie over the other.
-          if (!isBoxShown(site, issueKey)) throw error;
-        }
-      }}
-      onCancel={terminal ? cancel : undefined}
-      onReady={onBoxReady}
-    />
+    <>
+      {/* There before the box comes back with the same words, or nobody would
+          hear them: only what comes into it is read out. */}
+      <p role="status" className="sr-only">
+        {isBox && failure ? `${t("jira.give.failed")}. ${failure.reason}` : null}
+      </p>
+      {start ? (
+        <StartingTerminal key={start.since} start={start} compact={false} />
+      ) : isBox ? (
+        <ClaudeBox
+          issue={issue}
+          failure={failure}
+          onStart={async (projectId, text) => {
+            const link = { site, key: issueKey, title: issue.title };
+            try {
+              await launchIssue(link, projectId, text, terminal);
+            } catch (error) {
+              // Said twice, one would lie over the other.
+              if (!isBoxShown(site, issueKey)) throw error;
+            }
+          }}
+          onCancel={terminal ? cancel : undefined}
+          onReady={onBoxReady}
+        />
+      ) : terminal ? (
+        <LinkedTerminal
+          key={terminal}
+          sessionId={terminal}
+          compact={false}
+          onGiveAgain={canStart ? giveAgain : undefined}
+        />
+      ) : null}
+    </>
   );
 }
 

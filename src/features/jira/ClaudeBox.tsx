@@ -149,7 +149,8 @@ export function ClaudeBox({
     try {
       await onStart(folder.id, prepared.text);
     } catch (error) {
-      reportError(t("jira.give.failed"), error);
+      // Several can start at the same time, and this can come much later.
+      reportError(t("jira.give.failedFor", { key }), error);
     } finally {
       isBusy.current = false;
       setStarting(false);
@@ -340,8 +341,10 @@ export function ClaudeBox({
 }
 
 /**
- * Why the text cannot be sent or was not, and what is not in it. Also there
- * without any of that: a screen reader only reads what comes into it later.
+ * Why the text cannot be sent or was not, and what is not in it. The part that
+ * changes while the box is there is there without any of it too: a screen reader
+ * only reads what comes into it later. Why a start failed is read out from
+ * outside, as this box was not there while Claude was starting.
  */
 function State({
   prepared,
@@ -364,13 +367,15 @@ function State({
       ? t("jira.give.tooLong", { size, limit })
       : t(text.trim() ? "jira.give.badCharacter" : "jira.give.empty");
   return (
-    <div role="status" className="px-[13px] text-[12px] text-pretty">
-      {omitted > 0 ? (
-        <p className="pb-1 text-muted-foreground">
-          {t("jira.give.omitted", { count: omitted, limit })}
-        </p>
-      ) : null}
-      {problem ? <p className="pb-1 text-status-danger">{problem}</p> : null}
+    <div className="px-[13px] text-[12px] text-pretty">
+      <div role="status">
+        {omitted > 0 ? (
+          <p className="pb-1 text-muted-foreground">
+            {t("jira.give.omitted", { count: omitted, limit })}
+          </p>
+        ) : null}
+        {problem ? <p className="pb-1 text-status-danger">{problem}</p> : null}
+      </div>
       {failure ? <Failed {...failure} /> : null}
       {isAgain ? (
         <p className="pb-1 text-muted-foreground">{t("jira.give.again")}</p>

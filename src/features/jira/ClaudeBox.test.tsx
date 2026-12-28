@@ -369,7 +369,7 @@ describe("starting", () => {
     const { user } = show();
     await user.type(note(), "My note");
     await user.click(start());
-    expect(error).toHaveBeenCalledWith("Claude could not be started", {
+    expect(error).toHaveBeenCalledWith("Claude could not be started for ABC-1", {
       description: "no shell",
     });
     expect(note()).toHaveValue("My note");

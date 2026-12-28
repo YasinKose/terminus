@@ -1343,6 +1343,7 @@
       "noFolder": "No open project",
       "start": "Start",
       "failed": "Claude could not be started",
+      "failedFor": "Claude could not be started for {{key}}",
       "unlinked": "{{key}} could not be linked to its terminal",
       "unlinkedText": "Claude works on it in “{{name}}”. Look there before you give the issue again.",
       "copy": "Copy text",

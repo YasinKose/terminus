@@ -1340,6 +1340,7 @@
       "noFolder": "Açık proje yok",
       "start": "Başlat",
       "failed": "Claude başlatılamadı",
+      "failedFor": "{{key}} için Claude başlatılamadı",
       "unlinked": "{{key}} terminaline bağlanamadı",
       "unlinkedText": "Claude bu iş için “{{name}}” terminalinde çalışıyor. İşi yeniden vermeden önce oraya bakın.",
       "copy": "Metni kopyala",

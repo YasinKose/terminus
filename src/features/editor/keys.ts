@@ -1,7 +1,17 @@
 import type { ShortcutChord } from "@/features/settings/shortcutModel";
 import type { DesktopPlatform } from "@/platform/detection";
 
-const ARROWS = new Set(["arrowup", "arrowdown", "arrowleft", "arrowright"]);
+/** They move or delete, with a modifier by words, lines, or to the end. */
+const MOVES_OR_DELETES = new Set([
+  "arrowup",
+  "arrowdown",
+  "arrowleft",
+  "arrowright",
+  "home",
+  "end",
+  "backspace",
+  "delete",
+]);
 /** With Command on macOS, elsewhere with Ctrl. */
 const WITH_MOD = new Set([..."fgz[]dsacvx"]);
 const WITH_MOD_AND_SHIFT = new Set([..."gz"]);
@@ -15,9 +25,10 @@ export const isInEditor = (element: Element | null): boolean =>
   Boolean(element?.closest("[data-editor]"));
 
 /**
- * What writing in the code needs. While it has the keyboard, no shortcut of
- * Terminus takes these keys, not even one that the user has chosen. Whoever
- * listens for shortcuts has to ask: `ShortcutHost` and `useTerminalSwitcher`.
+ * What writing needs, in the code and in the fields of Jira. While one of them
+ * has the keyboard, no shortcut of Terminus takes these keys, not even one that
+ * the user has chosen. Whoever listens for shortcuts has to ask: `ShortcutHost`
+ * and `useTerminalSwitcher`.
  */
 export function ownsChord(
   { key, meta, ctrl, alt, shift }: ShortcutChord,
@@ -27,7 +38,7 @@ export function ownsChord(
   const mod = isMac ? meta : ctrl;
   if (isMac ? ctrl : meta) return false;
   // By words on macOS. Elsewhere Alt and an arrow go to another terminal.
-  if (ARROWS.has(key)) return !alt || (isMac && !mod);
+  if (MOVES_OR_DELETES.has(key)) return !alt || (isMac && !mod);
   if (!mod) return false;
   if (alt) return key === "g" && !shift;
   if (shift) return WITH_MOD_AND_SHIFT.has(key);

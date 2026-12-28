@@ -8,7 +8,10 @@ function placesIn({ message, stack = "" }: Error): string[] {
   const start = message ? stack.indexOf(`: ${message}`) : -1;
   const isBefore = start > 0 && !stack.slice(0, start).includes("\n");
   const places = isBefore ? stack.slice(start + 2 + message.length) : stack;
-  return places.split("\n").filter((line) => PLACE.test(line));
+  const lines = places.split("\n");
+  // Another message than now: any of the lines can be one of its own.
+  const isKnown = isBefore || PLACE.test(lines[0]) || /^\w*$/.test(lines[0]);
+  return isKnown ? lines.filter((line) => PLACE.test(line)) : [];
 }
 
 /**

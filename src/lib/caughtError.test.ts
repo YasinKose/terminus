@@ -41,6 +41,25 @@ it("leaves out a message that looks like a place in the code", () => {
   expect(written()).not.toMatch(/ABC-1|secret|hunter2/);
 });
 
+it.each([
+  ["another one", "Changed"],
+  ["none any more", ""],
+])("leaves out a message that is %s by now", (_, message) => {
+  const error = withStack(
+    new Error(message),
+    "Error: ABC-1\nsomeone@example.com wrote hunter2\n    at secret\n    at draw (app://x/index.js:3:4)",
+  );
+  logCaughtError(error, drawnIn);
+  expect(written()).toContain("at IssuePane");
+  expect(written()).not.toMatch(/ABC-1|someone|secret|hunter2/);
+});
+
+it("keeps the places of an error that never had a message", () => {
+  const stack = "Error\n    at draw (app://x/index.js:3:4)";
+  logCaughtError(withStack(new Error(), stack), drawnIn);
+  expect(written()).toContain("at draw (app://x/index.js:3:4)");
+});
+
 it("keeps every place of WebKit, which writes no message there", () => {
   // The same word as in the first of them.
   const error = withStack(

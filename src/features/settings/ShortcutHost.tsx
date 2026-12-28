@@ -179,7 +179,9 @@ export function ShortcutHost({ context }: { context: CommandContext }) {
       if (useOverlays.getState().isNavigating || isDropped(e)) return;
       const id = matchCommand(shortcuts, chord);
       if (!id || id === "switchTerminal") return;
-      if (isInField && !CLOSES_JIRA.has(id)) return;
+      // Enter is what sends in a field, with a modifier too.
+      const mayAct = CLOSES_JIRA.has(id) && chord.key !== "enter";
+      if (isInField && !mayAct) return;
       e.preventDefault();
       e.stopPropagation();
       last.current = { code, chord };

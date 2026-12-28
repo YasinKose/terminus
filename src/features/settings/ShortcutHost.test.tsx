@@ -335,13 +335,19 @@ describe("in the fields of Jira", () => {
   const press = (key: string, more: Partial<KeyboardEventInit> = {}) =>
     fireEvent.keyDown(field(), { key, metaKey: true, ...more });
 
+  function on(platform: detection.DesktopPlatform) {
+    vi.spyOn(detection, "detectDesktopPlatform").mockReturnValue(platform);
+    act(() =>
+      useSettingsStore.setState({
+        shortcuts: defaultShortcutsForPlatform(platform),
+        shortcutRecording: false,
+      }),
+    );
+  }
+
   beforeEach(() => {
-    vi.spyOn(detection, "detectDesktopPlatform").mockReturnValue("macos");
+    on("macos");
     toggleJira.mockClear();
-    useSettingsStore.setState({
-      shortcuts: { ...DEFAULT_SHORTCUTS },
-      shortcutRecording: false,
-    });
     render(
       <>
         <ShortcutHarness />
@@ -359,19 +365,37 @@ describe("in the fields of Jira", () => {
     vi.restoreAllMocks();
   });
 
-  it("opens and closes it once for one press, however long it is held", () => {
-    expect(press("j")).toBe(false);
-    for (const _again of [1, 2]) expect(press("j", { repeat: true })).toBe(false);
-    expect(toggleJira).toHaveBeenCalledTimes(1);
-    expect(press("j")).toBe(false);
-    expect(toggleJira).toHaveBeenCalledTimes(2);
-  });
+  describe.each([
+    ["macos", { metaKey: true }, { open: "j", close: "w" }],
+    [
+      "linux",
+      { metaKey: false, ctrlKey: true, shiftKey: true },
+      { open: "O", close: "W" },
+    ],
+  ] as const)("on %s", (platform, held, { open, close }) => {
+    beforeEach(() => on(platform));
 
-  it("closes a pane, which is Jira then, and leaves all else to the field", () => {
-    for (const key of ["k", "d", "e", "b", "n"]) expect(press(key)).toBe(true);
-    expect(command()).toBe("none");
-    expect(press("w")).toBe(false);
-    expect(command()).toBe("none close");
+    it("opens and closes it once for one press, however long it is held", () => {
+      expect(press(open, held)).toBe(false);
+      for (const _again of [1, 2]) {
+        expect(press(open, { ...held, repeat: true })).toBe(false);
+      }
+      expect(toggleJira).toHaveBeenCalledTimes(1);
+      expect(press(open, held)).toBe(false);
+      expect(toggleJira).toHaveBeenCalledTimes(2);
+    });
+
+    it("closes a pane, which is Jira then, and leaves all else to the field", () => {
+      const { closePane, toggleJira: jira } = useSettingsStore.getState().shortcuts;
+      const others = ["k", "d", "e", "b", "n", "p", "t"].map((key) =>
+        "shiftKey" in held ? key.toUpperCase() : key,
+      );
+      for (const key of others) expect(press(key, held)).toBe(true);
+      expect(command()).toBe("none");
+      expect([jira.key, closePane.key]).toEqual([open, close].map((k) => k.toLowerCase()));
+      expect(press(close, held)).toBe(false);
+      expect(command()).toBe("none close");
+    });
   });
 
   it("goes by the keys that the user has chosen", () => {
@@ -386,22 +410,22 @@ describe("in the fields of Jira", () => {
     expect(toggleJira).toHaveBeenCalledTimes(1);
   });
 
-  it("leaves the keys to the field that change its text", () => {
-    const { closePane } = DEFAULT_SHORTCUTS;
-    act(() =>
-      useSettingsStore.setState({
-        shortcuts: {
-          ...DEFAULT_SHORTCUTS,
-          closePane: { ...closePane, key: "x" },
-          toggleJira: { ...closePane, key: "arrowleft" },
-        },
-      }),
-    );
-    expect(press("x")).toBe(true);
-    expect(press("ArrowLeft")).toBe(true);
-    expect(command()).toBe("none");
-    expect(toggleJira).not.toHaveBeenCalled();
-  });
+  it.each(["x", "ArrowLeft", "Backspace", "Delete", "Home", "End", "Enter"])(
+    "leaves %s to the field, whatever the user gave it to",
+    (key) => {
+      const chord = { ...DEFAULT_SHORTCUTS.closePane, key: key.toLowerCase() };
+      for (const id of ["closePane", "toggleJira"] as const) {
+        act(() =>
+          useSettingsStore.setState({
+            shortcuts: { ...DEFAULT_SHORTCUTS, [id]: chord },
+          }),
+        );
+        expect(press(key)).toBe(true);
+      }
+      expect(command()).toBe("none");
+      expect(toggleJira).not.toHaveBeenCalled();
+    },
+  );
 
   it("does nothing behind a dialog, nor while keys are chosen", () => {
     act(() => useOverlays.setState({ open: 1 }));

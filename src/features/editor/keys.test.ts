@@ -30,6 +30,10 @@ const arrows = (modifiers: string) =>
     (key) => modifiers + key,
   );
 
+/** What deletes, and what goes to the ends of a line or of the text. */
+const others = (modifiers: string) =>
+  ["Backspace", "Delete", "Home", "End"].map((key) => modifiers + key);
+
 const EVERYWHERE = [
   ..."fgz[]dsacvx".split("").map((key) => `Mod+${key}`),
   "Mod+Shift+G",
@@ -39,6 +43,9 @@ const EVERYWHERE = [
   ...arrows("Shift+"),
   ...arrows("Mod+"),
   ...arrows("Mod+Shift+"),
+  ...others("Shift+"),
+  ...others("Mod+"),
+  ...others("Mod+Shift+"),
 ];
 
 const NOWHERE = [
@@ -62,6 +69,8 @@ const NOWHERE = [
   "Escape",
   ...arrows("Mod+Alt+"),
   ...arrows("Meta+Ctrl+"),
+  ...others("Mod+Alt+"),
+  "Mod+PageUp",
 ];
 
 describe("the keys of the code", () => {
@@ -73,8 +82,8 @@ describe("the keys of the code", () => {
     },
   );
 
-  it("move by words with Option on macOS; elsewhere Alt goes to a terminal", () => {
-    const keys = [...arrows("Alt+"), ...arrows("Alt+Shift+")];
+  it("go by words with Option on macOS; elsewhere Alt goes to a terminal", () => {
+    const keys = [...arrows("Alt+"), ...arrows("Alt+Shift+"), ...others("Alt+")];
     expect(owned(keys, "macos")).toEqual(keys);
     expect(owned(keys, "windows")).toEqual([]);
     expect(owned(keys, "linux")).toEqual([]);

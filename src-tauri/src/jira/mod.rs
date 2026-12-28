@@ -1656,6 +1656,11 @@ mod tests {
         assert_eq!(serde_json::to_value(read).unwrap(), context);
     }
 
+    /// Fails with the code alone: what `acli` says can hold texts of that Jira.
+    fn passed<T>(outcome: Result<T, ErrorPayload>) -> T {
+        outcome.unwrap_or_else(|error| panic!("FAIL {}", error.code))
+    }
+
     /// As the test below: two searches, and nothing else.
     #[test]
     #[ignore = "needs acli with a login"]
@@ -1668,23 +1673,21 @@ mod tests {
             let began = Instant::now();
             let said = jira.search(&run, env, query, fields, limit);
             println!("after {} ms", began.elapsed().as_millis());
-            said.map_err(|error| println!("FAIL {}", error.code)).ok()
+            passed(said)
         };
-        let Some(own) = read("assignee = currentUser()", 1) else {
-            return;
-        };
-        let own: Value = serde_json::from_slice(&own).unwrap_or_default();
-        let Some(key) = own[0]["key"].as_str().filter(|key| valid_key(key)) else {
+        let own = read("assignee = currentUser()", 1);
+        let own = serde_json::from_slice::<Vec<Value>>(&own).ok();
+        let own = own.expect("not a list of issues");
+        let Some(issue) = own.first() else {
             return println!("no issue");
         };
+        let key = issue["key"].as_str().filter(|key| valid_key(key));
+        let key = key.expect("an issue without a key");
         let query = format!("project = \"{}\"", project_of(key));
-        let Some(said) = read(&query, MAX_WITH_STATUS) else {
-            return;
-        };
-        match answers::statuses(&said) {
-            Ok(statuses) => println!("PASS {} statuses", statuses.len()),
-            Err(error) => println!("FAIL {}", error.code),
-        }
+        let statuses = passed(answers::statuses(&read(&query, MAX_WITH_STATUS)));
+        println!("PASS {} statuses", statuses.len());
+        // The issue above has one.
+        assert!(!statuses.is_empty(), "no statuses");
     }
 
     /// Run it by name, with `--nocapture`, after a change of `acli`. It only
@@ -1692,21 +1695,10 @@ mod tests {
     #[test]
     #[ignore = "needs acli with a login"]
     fn reads_a_real_jira() {
-        fn verdict<T>(outcome: Result<T, ErrorPayload>) -> Option<T> {
-            match outcome {
-                Ok(read) => Some(read),
-                Err(error) => {
-                    println!("  FAIL {}", error.code);
-                    None
-                }
-            }
-        }
         let env = &crate::pty::capture_login_environment();
         let jira = Jira::default();
         println!("check");
-        let Some(context) = verdict(jira.check(env, 1)) else {
-            return;
-        };
+        let context = passed(jira.check(env, 1));
         println!("  PASS");
         let mut keys = Vec::new();
         for (tab, number) in [
@@ -1717,14 +1709,11 @@ mod tests {
         ] {
             println!("{tab:?}");
             let began = Instant::now();
-            let page = verdict(jira.list(env, &context, tab, false, number));
+            let page = jira.list(env, &context, tab, false, number);
             println!("  after {} ms", began.elapsed().as_millis());
-            let Some(JiraPage {
+            let JiraPage {
                 rows, more, scope, ..
-            }) = page
-            else {
-                continue;
-            };
+            } = passed(page);
             let mine = rows.iter().filter(|row| row.mine).count();
             let count = rows.len();
             println!("  PASS rows {count} mine {mine} more {more} scope {scope:?}");
@@ -1734,9 +1723,7 @@ mod tests {
         }
         println!("issues");
         for (number, key) in (5..).zip(keys) {
-            let Some(issue) = verdict(jira.issue(env, &context, &key, number)) else {
-                continue;
-            };
+            let issue = passed(jira.issue(env, &context, &key, number));
             let comments = &issue.comments;
             let dated = comments.iter().filter(|one| one.created.is_some());
             let bodies = comments.iter().map(|comment| comment.body.as_str());

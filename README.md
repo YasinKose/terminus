@@ -133,7 +133,7 @@ Linux `.deb` installations are told about new versions but are updated by hand.
 - **Images of Claude Code** — pictures you attach are shown in the terminal,
   except inside tmux and on Windows.
 - **Unified workspace chrome** — see the active `Project › Workspace` path and
-  reach terminal, split, Git, Tasks, Snippets, and tmux actions from one
+  reach terminal, split, Git, Jira, Snippets, and tmux actions from one
   compact titlebar.
 - **Switch with Control + Tab** — a short press goes to the terminal you used
   last, in any project. Keep Control down for the list, the last ones on top;
@@ -180,7 +180,13 @@ Linux `.deb` installations are told about new versions but are updated by hand.
   screen may still turn off, you can still put it to sleep, and closing the lid
   does what it always does. On battery, Windows may let some laptops sleep anyway
   after a while. Turn it off in **Settings → Terminal**.
-- **Project-local tasks** — maintain a small board stored with the project.
+- **Your Jira issues** — read them as a list or a board with **⌘J** (elsewhere
+  Ctrl+Shift+O), give one to Claude Code in a new terminal, and change its status
+  after you have confirmed it. This needs Atlassian's own `acli` with your login;
+  Terminus never sees your password or a key. Claude cannot be started from an
+  issue on Windows yet.
+- **Project-local tasks** — maintain a small board stored with the project. It
+  opens from the command palette.
 - **Reusable snippets** — manage snippets, discover optional Makefile targets,
   and run them in the focused or in a new terminal, or only write them there.
 - **Optional tmux bridge** — detect, list, and attach to existing user tmux
@@ -211,8 +217,9 @@ Linux `.deb` installations are told about new versions but are updated by hand.
 2. Launch Terminus and select **Open project**.
 3. Choose a local folder. Terminus creates the first workspace and trusted
    system-shell pane.
-4. Add terminals or splits from the titlebar, then open Git, Tasks, Snippets,
-   or tmux from the same toolbar as needed.
+4. Add terminals or splits from the titlebar, then open Git, Jira, Snippets,
+   or tmux from the same toolbar as needed. The task board opens from the command
+   palette.
 
 <p align="center">
   <img src=".github/assets/readme/terminus-empty-workspace.png" width="760" alt="Terminus first-launch screen in English">

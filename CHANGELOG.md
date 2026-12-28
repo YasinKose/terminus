@@ -36,6 +36,31 @@
   - A file that was deleted outside cannot be created again on a file system
     without hard links, such as exFAT.
 
+- Your Jira issues in place of the terminals, which go on behind them. Show them
+  with the button in the title bar, **⌘J** (elsewhere Ctrl+Shift+O), or the command
+  palette. See what is assigned to you and what your team works on, as a list or as
+  a board, and read an issue with its description, subtasks, and comments.
+- This needs `acli`, Atlassian's own command line tool, with your own login.
+  Terminus shows how to install it and how to log in. The login stays in that tool;
+  Terminus never sees your password or a key.
+- **Give to Claude** on an issue shows the text for Claude, which you can change, and
+  the folder. **Start** opens a new terminal there with Claude Code. The issue then
+  shows that terminal, what Claude does in it, and whether it waits for you; the
+  terminal has a button that leads back to the issue.
+- Change the status of an issue: choose the new one, then confirm it with
+  **Change**. Terminus says that it has changed only when Jira shows it. When Jira
+  refuses, you see its reason; when it is not known whether it has worked, Terminus
+  says so and does not send it again by itself.
+- Only **Start** and a status that you confirm do something. Everything else only
+  reads, and nothing is read from Jira while its view is closed.
+- Limits:
+  - A list shows up to 200 issues, and an issue its 20 newest comments.
+  - The menu of the status has only those that the 100 issues of the project that
+    changed last have. Jira may refuse some of them for an issue. Everything else is
+    changed in Jira, where **Open in Jira** leads.
+  - Claude cannot be started from an issue on Windows yet. You can copy the text
+    there.
+
 - Stop all terminals of a workspace at once: its X asks whether to stop them or to
   close the workspace for good. The terminals keep their places, and a button in
   each one goes on with it. **Stop all terminals** is also in the menu of the right
@@ -52,6 +77,8 @@
 
 ### Changed
 
+- Jira has the place of the task board in the title bar. The task board opens from
+  the command palette: **Toggle tasks panel**.
 - The question before a workspace is closed no longer has **Don't ask again**. It
   can still be turned off in **Settings → Confirmations**; stopping always asks.
 - A file that you open from the Git panel now stands beside the terminals and can

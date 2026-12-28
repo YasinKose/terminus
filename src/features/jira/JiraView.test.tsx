@@ -13,6 +13,7 @@ import {
   useAttentionStore,
 } from "@/features/notifications/attention";
 import { goToTerminal } from "@/features/notifications/goToTerminal";
+import type { AttentionReason } from "@/features/notifications/programStatus";
 import { createTerminalLeaf } from "@/features/panes/model";
 import { useProjectStore } from "@/features/projects/projectStore";
 import {
@@ -1192,6 +1193,9 @@ describe("an issue that Claude works on", () => {
         waiting: isSeen || state === "working" ? {} : { t1: state },
       });
     });
+  /** What the user has not seen there, whatever Claude does now. */
+  const waits = (reason: AttentionReason) =>
+    act(() => useAttentionStore.setState({ waiting: { t1: reason } }));
   const link = (key: string, terminal = "t1") =>
     act(
       () =>
@@ -1476,6 +1480,16 @@ describe("an issue that Claude works on", () => {
       "is open and has failed, as the user knows",
       () => (runs("Claude Code"), reports("failed", true)),
       true,
+    ],
+    [
+      "has failed, and then the bell rang",
+      () => (runs("Claude Code"), reports("failed", true), waits("notice")),
+      true,
+    ],
+    [
+      "works, while a part of it has failed",
+      () => (runs("Claude Code"), reports("working"), waits("failed")),
+      false,
     ],
     ["has left its shell alone", () => runs(null), true],
     [

@@ -1,6 +1,5 @@
 import { runsClaude } from "@/features/claude/resume";
 import { useAttentionStore } from "@/features/notifications/attention";
-import { workState } from "@/features/sessions/rowState";
 import { useTerminalStore } from "@/features/terminal/terminalStore";
 
 /**
@@ -12,10 +11,10 @@ import { useTerminalStore } from "@/features/terminal/terminalStore";
 export function isOverIn(sessionId: string): boolean {
   const session = useTerminalStore.getState().sessions[sessionId];
   if (!runsClaude(session)) return true;
-  const { waiting, programs } = useAttentionStore.getState();
-  // It can have failed and still be open.
-  const state = workState(session, waiting[sessionId], programs[sessionId]);
-  return state === "failed";
+  // It can have failed and still be open. What the user has not seen there, such
+  // as a bell, says nothing about what it does.
+  const { programs } = useAttentionStore.getState();
+  return programs[sessionId]?.state === "failed";
 }
 
 export function useIsOver(sessionId: string): boolean {

@@ -49,6 +49,8 @@ export type JiraComment = {
 };
 
 export type JiraIssue = Omit<JiraRow, "mine"> & {
+  /** Null while it is not known who the user is there. */
+  mine: boolean | null;
   parent: JiraRef | null;
   reporter: string | null;
   updated: string | null;
@@ -56,6 +58,8 @@ export type JiraIssue = Omit<JiraRow, "mine"> & {
   subtasks: (JiraRef & { status: JiraStatus })[];
   attachments: string[];
   comments: JiraComment[];
+  /** Newer ones than these could not be read. */
+  lacksComments: boolean;
 };
 
 /**

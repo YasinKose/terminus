@@ -52,7 +52,7 @@ export function useCannotChange(): string | null {
 }
 
 /** The issue itself, or first whose Jira it is. */
-const useIsReading = () =>
+export const useIsReading = () =>
   useJiraStore(
     (s) => s.pending.detail !== undefined || s.pending.check !== undefined,
   );

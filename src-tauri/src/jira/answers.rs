@@ -439,7 +439,7 @@ fn records<F: DeserializeOwned>(said: &[u8]) -> Result<Vec<Record<F>>, ErrorPayl
 /// The issues of a search. `is_mine` gets the account that each is assigned to.
 pub(super) fn rows(
     said: &[u8],
-    is_mine: impl Fn(Option<&str>) -> bool,
+    mut is_mine: impl FnMut(Option<&str>) -> bool,
 ) -> Result<Vec<JiraRow>, ErrorPayload> {
     let rows = records::<RowFields>(said)?.into_iter().map(|record| {
         let fields = record.fields;
@@ -515,13 +515,8 @@ pub(super) fn own(said: &[u8]) -> Result<Option<Own>, ErrorPayload> {
     Ok(own)
 }
 
-pub(super) struct Read {
-    pub issue: JiraIssue,
-    /// Jira has more comments than it gave.
-    pub lacks_comments: bool,
-}
-
-pub(super) fn issue(said: &[u8], key: &str) -> Result<Read, ErrorPayload> {
+/// `me` is the account of the user, if it is known.
+pub(super) fn issue(said: &[u8], key: &str, me: Option<&str>) -> Result<JiraIssue, ErrorPayload> {
     #[derive(Deserialize)]
     struct Fields {
         #[serde(flatten)]
@@ -595,30 +590,31 @@ pub(super) fn issue(said: &[u8], key: &str) -> Result<Read, ErrorPayload> {
         status: part.fields.status.into(),
     });
     let row = fields.row;
-    Ok(Read {
+    let assignee = row.assignee.as_ref();
+    let assignee = assignee.and_then(|person| person.account_id.as_deref());
+    Ok(JiraIssue {
+        key: found,
+        title: row.summary,
+        status: row.status.into(),
+        priority: row.priority.map(|priority| priority.name),
+        issue_type: row.issuetype.map(|kind| kind.name),
+        mine: me.map(|me| assignee == Some(me)),
+        assignee: row.assignee.map(|person| person.display_name),
+        parent: fields.parent.map(|parent| JiraRef {
+            key: parent.key,
+            title: parent.fields.summary,
+        }),
+        reporter: fields.reporter.map(|person| person.display_name),
+        updated: fields.updated,
+        description: markdown(&fields.description)?,
+        subtasks: subtasks.collect(),
+        attachments: fields
+            .attachment
+            .into_iter()
+            .map(|one| one.filename)
+            .collect(),
+        comments: comments.collect::<Result<_, ErrorPayload>>()?,
         lacks_comments: fields.comment.total > given,
-        issue: JiraIssue {
-            key: found,
-            title: row.summary,
-            status: row.status.into(),
-            priority: row.priority.map(|priority| priority.name),
-            issue_type: row.issuetype.map(|kind| kind.name),
-            assignee: row.assignee.map(|person| person.display_name),
-            parent: fields.parent.map(|parent| JiraRef {
-                key: parent.key,
-                title: parent.fields.summary,
-            }),
-            reporter: fields.reporter.map(|person| person.display_name),
-            updated: fields.updated,
-            description: markdown(&fields.description)?,
-            subtasks: subtasks.collect(),
-            attachments: fields
-                .attachment
-                .into_iter()
-                .map(|one| one.filename)
-                .collect(),
-            comments: comments.collect::<Result<_, ErrorPayload>>()?,
-        },
     })
 }
 
@@ -696,8 +692,8 @@ mod tests {
         rows(value.to_string().as_bytes(), |id| id == Some("account-ada"))
     }
 
-    fn read_issue(value: &Value) -> Result<Read, ErrorPayload> {
-        issue(value.to_string().as_bytes(), "ABC-1")
+    fn read_issue(value: &Value) -> Result<JiraIssue, ErrorPayload> {
+        issue(value.to_string().as_bytes(), "ABC-1", None)
     }
 
     #[test]
@@ -791,8 +787,8 @@ mod tests {
                 issue = with(issue, &format!("/fields/{name}"), other.clone());
             }
             let read = read_issue(&issue).unwrap();
-            assert!(read.issue.subtasks.is_empty() && read.issue.attachments.is_empty());
-            assert!(read.issue.comments.is_empty() && !read.lacks_comments);
+            assert!(read.subtasks.is_empty() && read.attachments.is_empty());
+            assert!(read.comments.is_empty() && !read.lacks_comments);
         }
     }
 
@@ -805,9 +801,9 @@ mod tests {
         ]);
         let issue = with(whole_issue(), "/fields/comment/comments", Some(comments));
         let read = read_issue(&with(issue, "/fields/comment/total", Some(json!(3)))).unwrap();
-        let bodies = read.issue.comments.into_iter().map(|comment| comment.body);
-        assert_eq!(bodies.collect::<Vec<_>>(), ["first", "second", "third"]);
         assert!(!read.lacks_comments);
+        let bodies = read.comments.into_iter().map(|comment| comment.body);
+        assert_eq!(bodies.collect::<Vec<_>>(), ["first", "second", "third"]);
     }
 
     #[test]

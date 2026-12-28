@@ -52,7 +52,7 @@ const FIELD =
   "block w-full resize-none bg-transparent px-[13px] pt-[9px] pb-1 outline-none placeholder:text-(--jira-dim)";
 
 /** In the middle of a text. */
-const LINK =
+export const LINK =
   "cursor-pointer rounded-[3px] text-primary underline decoration-primary/40 underline-offset-[3px] outline-none hover:decoration-primary focus-visible:ring-2 focus-visible:ring-ring/60";
 
 /**

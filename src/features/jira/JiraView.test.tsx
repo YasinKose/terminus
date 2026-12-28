@@ -697,6 +697,45 @@ describe("an issue", () => {
     expect(container.querySelector("time")).toBeNull();
   });
 
+  it("says that the newest comments are missing, and reads them again", async () => {
+    const some = (count: number) =>
+      Array.from({ length: count }, (_, index) => ({
+        author: "Ada Example",
+        created: null,
+        body: `Comment ${index + 1}`,
+      }));
+    const missing = "Newer comments could not be read.";
+    api.issue.mockResolvedValue(
+      jiraIssue("ABC-1", { comments: some(20), lacksComments: true }),
+    );
+    const { user } = await show();
+    await user.click(row("ABC-1"));
+    const pane = within(detail()!);
+    const comments = () =>
+      pane.getByRole("heading", { name: /^Comments/ }).textContent;
+    expect(pane.getByText(missing)).toBeVisible();
+    // They are not the latest ones.
+    expect(comments()).toBe("Comments20");
+
+    let answer: (issue: JiraIssue) => void = () => undefined;
+    api.issue.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const retry = pane.getByRole("button", { name: "Retry" });
+    await user.click(retry);
+    expect(retry).toHaveAttribute("aria-disabled", "true");
+    await user.click(retry);
+    expect(api.issue).toHaveBeenCalledTimes(2);
+    await act(async () => answer(jiraIssue("ABC-1", { comments: some(20) })));
+    expect(pane.queryByText(missing)).toBeNull();
+    expect(comments()).toBe("Commentslatest 20");
+    expect(screen.getByRole("group", { name: "ABC-1" })).toHaveFocus();
+  });
+
+  it("says so also when there are no comments at all", () => {
+    draw(jiraIssue("ABC-1", { lacksComments: true }));
+    expect(screen.getByRole("heading", { name: "Comments" })).toBeVisible();
+    expect(screen.getByText("Newer comments could not be read.")).toBeVisible();
+  });
+
   it("leaves to Jira what cannot be shown", async () => {
     withText("a\n\n[[jira:unsupported]]\n\n[[jira:unsupported]]");
     const note = screen.getByText(/cannot be shown here/);
@@ -884,6 +923,20 @@ describe("giving an issue to Claude", () => {
     api.issue.mockResolvedValue(jiraIssue("ABC-1", { status: DONE }));
     await act(() => jira().refresh(true));
     expect(box()).toBeNull();
+  });
+
+  it("goes by whose the issue itself is, when that is known", async () => {
+    api.issue.mockImplementation(async (_context, key) =>
+      // The first one was given to somebody else since the list was read.
+      jiraIssue(key, { mine: key === "ABC-9" }),
+    );
+    await show();
+    await act(() => jira().select("ABC-1"));
+    expect(detail()).toHaveTextContent("Description of ABC-1");
+    expect(box()).toBeNull();
+    // In no list, such as one from the header of a terminal.
+    await act(() => jira().select("ABC-9"));
+    expect(box()).toBeVisible();
   });
 
   it("opens the box from a row and writes there", async () => {

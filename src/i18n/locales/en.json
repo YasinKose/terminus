@@ -1298,6 +1298,7 @@
       "attachments": "Attachments",
       "comments": "Comments",
       "latest": "latest {{limit}}",
+      "lacksComments": "Newer comments could not be read.",
       "copyLink": "Copy link",
       "copied": "Link copied",
       "open": "Open in Jira",

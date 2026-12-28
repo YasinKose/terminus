@@ -56,9 +56,9 @@ export function jiraIssue(
   key: string,
   more: Partial<JiraIssue> = {},
 ): JiraIssue {
-  const { mine: _mine, ...row } = jiraRow(key);
   return {
-    ...row,
+    ...jiraRow(key),
+    mine: null,
     parent: null,
     reporter: null,
     updated: null,
@@ -66,6 +66,7 @@ export function jiraIssue(
     subtasks: [],
     attachments: [],
     comments: [],
+    lacksComments: false,
     ...more,
   };
 }

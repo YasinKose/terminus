@@ -7,7 +7,7 @@ mod dates;
 mod run;
 mod start;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, SystemTime};
 
 use parking_lot::{Mutex, MutexGuard};
@@ -128,6 +128,8 @@ pub struct JiraIssue {
     pub priority: Option<String>,
     pub issue_type: Option<String>,
     pub assignee: Option<String>,
+    /// Whether it is the user's own. Not known before a list was read.
+    pub mine: Option<bool>,
     pub parent: Option<JiraRef>,
     pub reporter: Option<String>,
     pub updated: Option<String>,
@@ -137,6 +139,8 @@ pub struct JiraIssue {
     pub attachments: Vec<String>,
     /// The newest ones, from old to new.
     pub comments: Vec<JiraComment>,
+    /// Newer ones than these could not be read.
+    pub lacks_comments: bool,
 }
 
 /// The Jira that `acli` is logged in to. It is only asked what the page asks for.
@@ -152,6 +156,9 @@ pub struct Jira {
 struct Known {
     who: Option<Identity>,
     generation: u64,
+    /// By the user's own issues. Not forgotten with `own`: that is about their
+    /// projects.
+    me: Option<String>,
     // Both have to be known before the issues of the team can be asked for. They
     // are nearly always the same, and take as long as the issues.
     own: Option<(Own, SystemTime)>,
@@ -235,16 +242,32 @@ impl Jira {
         }
         drop(known);
         let page = match tab {
-            JiraTab::Assigned => self.assigned(&run, env),
+            JiraTab::Assigned => self.assigned(&run, env, context),
             JiraTab::Team => self.team(&run, env, context),
         }?;
         self.expect(context)?;
         Ok(page)
     }
 
-    fn assigned(&self, run: &Run, env: &LoginEnvironment) -> Result<JiraPage, ErrorPayload> {
+    fn assigned(
+        &self,
+        run: &Run,
+        env: &LoginEnvironment,
+        context: &JiraContext,
+    ) -> Result<JiraPage, ErrorPayload> {
         let query = "assignee = currentUser() AND statusCategory != Done";
-        self.page(run, env, query, |_| true)
+        let mut accounts = HashSet::new();
+        let page = self.page(run, env, query, |id| {
+            accounts.insert(id.map(str::to_owned));
+            true
+        })?;
+        // One that somebody else has got just now can still be found. Then it is
+        // not known which of them is the user.
+        let mut accounts = accounts.into_iter();
+        if let (Some(Some(me)), None) = (accounts.next(), accounts.next()) {
+            self.known_of(context)?.me = Some(me);
+        }
+        Ok(page)
     }
 
     /// Everybody's issues, in the projects in which the user has some.
@@ -302,6 +325,7 @@ impl Jira {
         let mut known = self.known_of(context)?;
         // A newer request can have forgotten it meanwhile, for a new project.
         run.proceed()?;
+        known.me = Some(own.account_id.clone());
         match &page {
             Ok(page) => {
                 known.own = Some((own, own_at));
@@ -321,7 +345,7 @@ impl Jira {
         run: &Run,
         env: &LoginEnvironment,
         query: &str,
-        is_mine: impl Fn(Option<&str>) -> bool,
+        is_mine: impl FnMut(Option<&str>) -> bool,
     ) -> Result<JiraPage, ErrorPayload> {
         // One more shows that there are more.
         let found = self.search(run, env, query, ROW_FIELDS, MAX_ROWS + 1)?;
@@ -371,11 +395,15 @@ impl Jira {
         checked_key(key)?;
         let run = self.runs.begin(Lane::Detail, number);
         self.expect(context)?;
-        let read = answers::issue(&self.view(&run, env, key, ISSUE_FIELDS)?, key)?;
-        let mut issue = read.issue;
-        if read.lacks_comments {
+        let me = self.known_of(context)?.me.clone();
+        let said = self.view(&run, env, key, ISSUE_FIELDS)?;
+        let mut issue = answers::issue(&said, key, me.as_deref())?;
+        if issue.lacks_comments {
             match self.newest_comments(&run, env, key) {
-                Ok(comments) if comments.len() >= issue.comments.len() => issue.comments = comments,
+                Ok(comments) if comments.len() >= issue.comments.len() => {
+                    issue.comments = comments;
+                    issue.lacks_comments = false;
+                }
                 // Those that came are better than no issue.
                 _ => run.proceed()?,
             }
@@ -1111,6 +1139,7 @@ mod tests {
                 "priority": "Medium",
                 "issueType": "Task",
                 "assignee": "Ada Example",
+                "mine": null,
                 "parent": { "key": "ABC-900", "title": "The parent" },
                 "reporter": "Ada Example",
                 "updated": "2026-12-28T10:00:00.000+0300",
@@ -1119,21 +1148,23 @@ mod tests {
                 "subtasks": [{ "key": "ABC-901", "title": "A part", "status": done }],
                 "attachments": ["plan.pdf"],
                 "comments": [comment(1), comment(2)],
+                "lacksComments": false,
             })
         );
 
         let bodies = |issue: Result<JiraIssue, ErrorPayload>| {
-            let comments = issue.unwrap().comments.into_iter();
-            comments
-                .map(|comment| (comment.body, comment.created.is_some()))
-                .collect::<Vec<_>>()
+            let issue = issue.unwrap();
+            let comments = issue.comments.into_iter();
+            let comments = comments.map(|comment| (comment.body, comment.created.is_some()));
+            (comments.collect::<Vec<_>>(), issue.lacks_comments)
         };
         let expected = |numbers: std::ops::RangeInclusive<u8>, has_date: bool| {
             let comments = numbers.map(|number| (format!("Comment {number}"), has_date));
             comments.collect::<Vec<_>>()
         };
         let (issue, _) = read(&env(&[("JIRA_CLI_COMMENTS", "25,25")]), 3);
-        let comments = bodies(issue);
+        let (comments, lacks_some) = bodies(issue);
+        assert!(!lacks_some);
         let comment_count = comments.len();
         assert_eq!(comment_count, 20);
         assert_eq!(comments, expected(6..=25, true));
@@ -1155,10 +1186,63 @@ mod tests {
             "--json",
         ];
         assert_eq!(call, format!("{list:?}"));
-        assert_eq!(bodies(issue), expected(11..=30, false));
+        assert_eq!(bodies(issue), (expected(11..=30, false), false));
         assert_eq!(calls(&stage).len(), 5);
         let (issue, _) = read(&env(&[many, ("JIRA_CLI_FAILS", "comments")]), 5);
-        assert_eq!(bodies(issue), expected(1..=3, true));
+        // The newest ones are not there, and that is said.
+        assert_eq!(bodies(issue), (expected(1..=3, true), true));
+    }
+
+    /// The list can be older than the issue.
+    #[test]
+    fn says_whose_issue_it_is_as_soon_as_the_user_is_known() {
+        let stage = Stage::new();
+        let jira = Jira::default();
+        let env = |more: &[(&str, &str)]| jira_env(&stage, more);
+        let theirs = ("JIRA_CLI_ASSIGNEE", "other");
+        let context = jira.check(&env(&[]), 1).unwrap();
+        let mine = |of: &[(&str, &str)], context: &JiraContext, number: u64| {
+            let issue = jira.issue(&env(of), context, "ABC-1", number);
+            issue.unwrap().mine
+        };
+        assert_eq!(mine(&[], &context, 2), None);
+        // An empty list tells nothing about them.
+        let empty = env(&[("JIRA_CLI_ISSUES", "0")]);
+        jira.list(&empty, &context, JiraTab::Assigned, false, 3)
+            .unwrap();
+        assert_eq!(mine(&[], &context, 4), None);
+        for (tab, number) in [(JiraTab::Assigned, 5), (JiraTab::Team, 15)] {
+            jira.known.lock().me = None;
+            jira.list(&env(&[]), &context, tab, false, number).unwrap();
+            // It stays known when the user asks for a new list.
+            jira.known.lock().own = None;
+            assert_eq!(mine(&[], &context, number + 1), Some(true));
+            assert_eq!(mine(&[theirs], &context, number + 2), Some(false));
+            let nobody = ("JIRA_CLI_ASSIGNEE", "nobody");
+            assert_eq!(mine(&[nobody], &context, number + 3), Some(false));
+        }
+        // Another account is another user.
+        let bob = ("JIRA_CLI_EMAIL", "bob@example.com");
+        let context = jira.check(&env(&[bob]), 30).unwrap();
+        assert_eq!(mine(&[bob], &context, 31), None);
+    }
+
+    /// One that was just given to somebody else can still be in the list.
+    #[test]
+    fn does_not_guess_who_the_user_is() {
+        let stage = Stage::new();
+        let jira = Jira::default();
+        let env = jira_env(&stage, &[]);
+        let context = jira.check(&env, 1).unwrap();
+        let mixed = jira_env(&stage, &[("JIRA_CLI_ASSIGNEE", "mixed")]);
+        jira.list(&mixed, &context, JiraTab::Assigned, false, 2)
+            .unwrap();
+        assert_eq!(jira.known.lock().me, None);
+        jira.list(&env, &context, JiraTab::Assigned, false, 3)
+            .unwrap();
+        jira.list(&mixed, &context, JiraTab::Assigned, false, 4)
+            .unwrap();
+        assert_eq!(jira.known.lock().me.as_deref(), Some("account-ada"));
     }
 
     #[test]

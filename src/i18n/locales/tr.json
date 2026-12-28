@@ -1296,6 +1296,7 @@
       "attachments": "Ekler",
       "comments": "Yorumlar",
       "latest": "son {{limit}}",
+      "lacksComments": "Daha yeni yorumlar okunamadı.",
       "copyLink": "Bağlantıyı kopyala",
       "copied": "Bağlantı kopyalandı",
       "open": "Jira'da aç",

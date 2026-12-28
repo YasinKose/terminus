@@ -25,7 +25,7 @@ import type { JiraIssue, JiraRow } from "@/lib/tauri/jira";
 import { openWebUrl } from "@/lib/tauri/links";
 import { cn } from "@/lib/utils/cn";
 import { dropMenuKey } from "@/lib/utils/dropHeldKey";
-import { ClaudeBox } from "./ClaudeBox";
+import { ClaudeBox, LINK } from "./ClaudeBox";
 import { forgetFailure } from "./failures";
 import { canGive } from "./GiveButton";
 import { isOverIn, useIsOver } from "./isOver";
@@ -38,7 +38,7 @@ import { LinkedTerminal, StartingTerminal } from "./LinkedTerminal";
 import { Failure } from "./Notices";
 import { PersonMark } from "./PersonMark";
 import { isKeyboardFree } from "./places";
-import { StatusMenu } from "./StatusMenu";
+import { StatusMenu, useIsReading } from "./StatusMenu";
 import { useIssueWork } from "./useIssueWork";
 import { When } from "./When";
 
@@ -75,9 +75,7 @@ export function IssuePane({
     if (covers && neededStep(s.error)) return s.error;
     return s.detailError ?? (covers ? s.error : null);
   });
-  const isReading = useJiraStore(
-    (s) => s.pending.detail !== undefined || s.pending.check !== undefined,
-  );
+  const isReading = useIsReading();
   // The other tab can know more of it.
   const isGivable = useJiraStore((s) => canGive(rowOf(s, issueKey), issue));
   const known = issue ?? row;
@@ -318,7 +316,7 @@ export const IssueDetail = memo(function IssueDetail({
 }) {
   const { t } = useTranslation();
   const url = useIssueUrl(issue.key);
-  const { description, subtasks, attachments, comments } = issue;
+  const { description, subtasks, attachments, comments, lacksComments } = issue;
   const done = subtasks.filter(({ status }) => status.category === "done");
   const isChoosing = useJiraStore((s) => s.choosing === issue.key);
   const chooseStatus = useJiraStore((s) => s.chooseStatus);
@@ -403,13 +401,15 @@ export const IssueDetail = memo(function IssueDetail({
           </ul>
         </Part>
       ) : null}
-      {comments.length > 0 ? (
+      {comments.length > 0 || lacksComments ? (
         <Part
           title={t("jira.detail.comments")}
           note={
-            comments.length < MAX_COMMENTS
-              ? String(comments.length)
-              : t("jira.detail.latest", { limit: comments.length })
+            comments.length === 0
+              ? undefined
+              : lacksComments || comments.length < MAX_COMMENTS
+                ? String(comments.length)
+                : t("jira.detail.latest", { limit: comments.length })
           }
         >
           <ul className="space-y-3 pt-1">
@@ -442,11 +442,40 @@ export const IssueDetail = memo(function IssueDetail({
               </li>
             ))}
           </ul>
+          {lacksComments ? <NewerMissing /> : null}
         </Part>
       ) : null}
     </>
   );
 });
+
+/** Where the newest comments would be. Those above would pass for all. */
+function NewerMissing() {
+  const { t } = useTranslation();
+  const refresh = useJiraStore((s) => s.refresh);
+  const isReading = useIsReading();
+  const readAgain = async (button: HTMLElement) => {
+    const text = button.closest<HTMLElement>("[role=group]");
+    await refresh(true);
+    // The button is gone once they are there.
+    if (isKeyboardFree()) text?.focus({ preventScroll: true });
+  };
+  return (
+    <p className="mt-3 text-[12.5px] text-status-warning">
+      {t("jira.detail.lacksComments")}{" "}
+      <button
+        type="button"
+        className={cn(LINK, "aria-disabled:cursor-default aria-disabled:opacity-50")}
+        aria-disabled={isReading || undefined}
+        onClick={({ currentTarget }) => {
+          if (!isReading) void readAgain(currentTarget);
+        }}
+      >
+        {t("common.actions.retry")}
+      </button>
+    </p>
+  );
+}
 
 /** What it is, and how it stands. */
 function Summary({

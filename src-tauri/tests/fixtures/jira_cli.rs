@@ -22,6 +22,8 @@
 //!   - `JIRA_CLI_SITE` and `JIRA_CLI_EMAIL`: who is logged in there. A file `site`
 //!     in the folder for the notes wins, for a login that changes meanwhile.
 //!   - `JIRA_CLI_ISSUES`: how many issues each search finds; 12 without it.
+//!   - `JIRA_CLI_ASSIGNEE`: whose all issues are, `other` or `nobody`, or `mixed`
+//!     for every second one of another person.
 //!   - `JIRA_CLI_COMMENTS`: two numbers, `given,all`. An issue has all of them,
 //!     and gives the first ones; `2,2` without it.
 //!   - `JIRA_CLI_FAILS`: what goes wrong, with commas: there is no `login` or no
@@ -360,16 +362,24 @@ fn number_of(key: &str) -> usize {
 /// The own ones, and in a team every third one. Another person there has the
 /// same name.
 fn assignee(number: usize, is_own: bool) -> &'static str {
+    match variable("ASSIGNEE").as_deref() {
+        Some("nobody") => return "null",
+        Some("other") => return OTHER,
+        Some("mixed") if number % 2 == 0 => return OTHER,
+        _ => {}
+    }
     match number % 3 {
         1 => ADA,
         _ if is_own => ADA,
-        2 => r#"{"accountId":"account-other","displayName":"Ada Example"}"#,
+        2 => OTHER,
         _ => "null",
     }
 }
 
 const ADA: &str =
     r#"{"accountId":"account-ada","displayName":"Ada Example","emailAddress":"ada@example.com"}"#;
+
+const OTHER: &str = r#"{"accountId":"account-other","displayName":"Ada Example"}"#;
 
 const STATUSES: [(&str, &str); 4] = [
     ("Done", "done"),

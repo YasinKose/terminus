@@ -6,18 +6,22 @@ mod answers;
 mod dates;
 mod run;
 
+use std::time::{Duration, SystemTime};
+
 use parking_lot::{Mutex, MutexGuard};
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::pty::LoginEnvironment;
 use crate::ErrorPayload;
-use answers::{Identity, MAX_COMMENTS};
+use answers::{Identity, Own, MAX_COMMENTS};
 use run::{valid_key, JiraRuns, Lane, Run};
 
 /// More are not shown.
 const MAX_ROWS: usize = 200;
 /// Of the user's own issues, to know in which projects they work.
 const MAX_OWN: usize = 100;
+/// How long it is remembered in which projects that is.
+const TEAM_AGE: Duration = Duration::from_secs(10 * 60);
 const ROW_FIELDS: &str = "key,summary,status,issuetype,priority,assignee";
 const ISSUE_FIELDS: &str = "key,summary,status,issuetype,priority,assignee,parent,reporter,\
                             description,subtasks,attachment,updated,comment";
@@ -137,8 +141,24 @@ pub struct Jira {
 struct Known {
     who: Option<Identity>,
     generation: u64,
+    team: Option<Team>,
+}
+
+/// What has to be known before the issues of the team can be asked for. It is
+/// nearly always the same, and asking for it takes as long as for the issues.
+#[derive(Clone)]
+struct Team {
+    own: Own,
     /// Jira has refused to look for them. Not every one has sprints.
     has_no_sprints: bool,
+    /// When it was asked. This clock goes on while the computer sleeps.
+    at: SystemTime,
+}
+
+impl Team {
+    fn is_new(&self) -> bool {
+        self.at.elapsed().is_ok_and(|age| age < TEAM_AGE)
+    }
 }
 
 impl Jira {
@@ -159,7 +179,7 @@ impl Jira {
             *known = Known {
                 who: Some(who),
                 generation: known.generation + 1,
-                has_no_sprints: false,
+                team: None,
             };
         }
         Ok(JiraContext {
@@ -185,15 +205,21 @@ impl Jira {
         self.known_of(context).map(drop)
     }
 
+    /// `force` is for a user who asks for it: a project can be new to them.
     pub fn list(
         &self,
         env: &LoginEnvironment,
         context: &JiraContext,
         tab: JiraTab,
+        force: bool,
         number: u64,
     ) -> Result<JiraPage, ErrorPayload> {
         let run = self.runs.begin(Lane::List, number);
-        self.expect(context)?;
+        let mut known = self.known_of(context)?;
+        if force {
+            known.team = None;
+        }
+        drop(known);
         let page = match tab {
             JiraTab::Assigned => self.assigned(&run, env),
             JiraTab::Team => self.team(&run, env, context),
@@ -214,41 +240,56 @@ impl Jira {
         env: &LoginEnvironment,
         context: &JiraContext,
     ) -> Result<JiraPage, ErrorPayload> {
-        let query = "assignee = currentUser()";
-        let own = self.search(run, env, query, "key,assignee", MAX_OWN)?;
-        let Some(own) = answers::own(&own)? else {
-            return Ok(JiraPage {
-                rows: Vec::new(),
-                more: false,
-                no_projects: true,
-                scope: None,
-            });
+        let remembered = self.known_of(context)?.team.clone();
+        let mut team = match remembered.filter(Team::is_new) {
+            Some(team) => team,
+            None => {
+                let at = SystemTime::now();
+                let query = "assignee = currentUser()";
+                let own = self.search(run, env, query, "key,assignee", MAX_OWN)?;
+                let Some(own) = answers::own(&own)? else {
+                    return Ok(JiraPage {
+                        rows: Vec::new(),
+                        more: false,
+                        no_projects: true,
+                        scope: None,
+                    });
+                };
+                Team {
+                    own,
+                    has_no_sprints: false,
+                    at,
+                }
+            }
         };
         // In quotes, as a project can be called like a word of the query. There
         // are none in it: each comes from a key that was looked at.
-        let projects = own.projects.join("\",\"");
+        let projects = team.own.projects.join("\",\"");
         let read = |scope: JiraScope| {
             let which = match scope {
                 JiraScope::Sprint => "sprint in openSprints()",
                 JiraScope::Open => "statusCategory != Done",
             };
             let query = format!("project in (\"{projects}\") AND {which}");
-            let page = self.page(run, env, &query, |id| id == Some(&own.account_id))?;
+            let page = self.page(run, env, &query, |id| id == Some(&team.own.account_id))?;
             Ok(JiraPage {
                 scope: Some(scope),
                 ..page
             })
         };
-        let has_no_sprints = self.known_of(context)?.has_no_sprints;
-        if !has_no_sprints {
+        let page = if team.has_no_sprints {
+            read(JiraScope::Open)?
+        } else {
             match read(JiraScope::Sprint) {
-                Err(error) if answers::has_no_sprints(&error) => {}
-                answer => return answer,
+                Err(error) if answers::has_no_sprints(&error) => read(JiraScope::Open)?,
+                answer => answer?,
             }
-        }
-        let page = read(JiraScope::Open)?;
-        // So that the next time only this is asked.
-        self.known_of(context)?.has_no_sprints = true;
+        };
+        team.has_no_sprints = page.scope == Some(JiraScope::Open);
+        let mut known = self.known_of(context)?;
+        // A newer request can have forgotten it meanwhile, for a new project.
+        run.proceed()?;
+        known.team = Some(team);
         Ok(page)
     }
 
@@ -529,6 +570,8 @@ mod stand_in {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Instant;
+
     use serde_json::{json, Value};
 
     use super::stand_in::Stage;
@@ -578,7 +621,7 @@ mod tests {
         assert_eq!(context.site, "https://example.atlassian.net");
         assert_eq!(calls(&stage), [r#"["jira", "auth", "status"]"#]);
 
-        let page = jira.list(&env("250"), &context, JiraTab::Assigned, 2);
+        let page = jira.list(&env("250"), &context, JiraTab::Assigned, false, 2);
         let page = page.unwrap();
         assert_eq!(page.rows.len(), 200);
         assert!(page.more && !page.no_projects);
@@ -588,13 +631,15 @@ mod tests {
         let unfinished = "assignee = currentUser() AND statusCategory != Done";
         assert_eq!(calls(&stage)[1..], [search(unfinished, ROW_FIELDS, "201")]);
 
-        let page = jira.list(&env("200"), &context, JiraTab::Assigned, 3);
+        let page = jira.list(&env("200"), &context, JiraTab::Assigned, false, 3);
         let page = page.unwrap();
         assert_eq!((page.rows.len(), page.more), (200, false));
 
         // Everybody's issues, in the projects of the user's own ones.
         let before = calls(&stage).len();
-        let page = jira.list(&env("6"), &context, JiraTab::Team, 4).unwrap();
+        let page = jira
+            .list(&env("6"), &context, JiraTab::Team, false, 4)
+            .unwrap();
         assert_eq!(page.scope, Some(JiraScope::Sprint));
         let sprint = r#"project in ("ABC","DEF") AND sprint in openSprints()"#;
         assert_eq!(
@@ -612,24 +657,28 @@ mod tests {
         assert_eq!(row(2), (None, false));
 
         let before = calls(&stage).len();
-        let empty = jira.list(&env("0"), &context, JiraTab::Team, 5).unwrap();
+        let empty = jira
+            .list(&env("0"), &context, JiraTab::Team, true, 5)
+            .unwrap();
         let searches = calls(&stage).len() - before;
         assert!(empty.no_projects && searches == 1);
         assert!(empty.rows.is_empty() && !empty.more);
-        let none = jira.list(&env("0"), &context, JiraTab::Assigned, 6);
+        let none = jira.list(&env("0"), &context, JiraTab::Assigned, false, 6);
         let none = none.unwrap();
         assert!(none.rows.is_empty() && !none.no_projects);
     }
 
     #[test]
     fn shows_the_open_work_where_jira_has_no_sprints() {
-        let own = search("assignee = currentUser()", "key,assignee", "100");
         let of = |rest: &str| {
             let query = format!(r#"project in ("ABC","DEF") AND {rest}"#);
             search(&query, ROW_FIELDS, "201")
         };
-        let sprint = of("sprint in openSprints()");
-        let open = of("statusCategory != Done");
+        let all = [
+            search("assignee = currentUser()", "key,assignee", "100"),
+            of("sprint in openSprints()"),
+            of("statusCategory != Done"),
+        ];
         for language in ["", ",turkish"] {
             let stage = Stage::new();
             let jira = Jira::default();
@@ -641,24 +690,81 @@ mod tests {
             let context = jira.check(&env(&[]), 1).unwrap();
             let asked = |env: &LoginEnvironment, context: &JiraContext, number: u64| {
                 let before = calls(&stage).len();
-                let page = jira.list(env, context, JiraTab::Team, number).unwrap();
+                let page = jira
+                    .list(env, context, JiraTab::Team, false, number)
+                    .unwrap();
                 (page, calls(&stage).split_off(before))
             };
             let (page, first) = asked(&env(&[("JIRA_CLI_ISSUES", "250")]), &context, 2);
             assert_eq!(page.scope, Some(JiraScope::Open));
             assert_eq!((page.rows.len(), page.more), (200, true));
             assert!(page.rows[0].mine && !page.rows[1].mine);
-            assert_eq!(first, [own.clone(), sprint.clone(), open.clone()]);
+            assert_eq!(first, all);
 
             // It is not asked again what was refused, but for another account.
             let (page, second) = asked(&env(&[]), &context, 3);
             assert_eq!(page.scope, Some(JiraScope::Open));
-            assert_eq!(second, [own.clone(), open.clone()]);
+            assert_eq!(second, all[2..]);
             let bob = env(&[("JIRA_CLI_EMAIL", "bob@example.com")]);
             let context = jira.check(&bob, 4).unwrap();
             let (_, third) = asked(&bob, &context, 5);
-            assert_eq!(third, [own.clone(), sprint.clone(), open.clone()]);
+            assert_eq!(third, all);
         }
+    }
+
+    #[test]
+    fn remembers_for_a_while_where_the_user_works() {
+        let stage = Stage::new();
+        let jira = Jira::default();
+        let of = |email: &str| jira_env(&stage, &[("JIRA_CLI_EMAIL", email)]);
+        let numbers = std::cell::Cell::new(0);
+        let next = || {
+            numbers.set(numbers.get() + 1);
+            numbers.get()
+        };
+        let sprint = r#"project in ("ABC","DEF") AND sprint in openSprints()"#;
+        let all = [
+            search("assignee = currentUser()", "key,assignee", "100"),
+            search(sprint, ROW_FIELDS, "201"),
+        ];
+        let issues = &all[1..];
+        let read = |env: &LoginEnvironment, context: &JiraContext, force: bool| {
+            let before = calls(&stage).len();
+            let page = jira.list(env, context, JiraTab::Team, force, next());
+            let rows = page.unwrap().rows;
+            assert!(rows[0].mine && !rows[1].mine);
+            calls(&stage).split_off(before)
+        };
+        let since = || jira.known.lock().team.as_ref().unwrap().at;
+        let shift = |to: SystemTime| jira.known.lock().team.as_mut().unwrap().at = to;
+
+        let ada = of("ada@example.com");
+        let context = jira.check(&ada, next()).unwrap();
+        assert_eq!(read(&ada, &context, false), all);
+        let nearly = since() - Duration::from_secs(9 * 60);
+        shift(nearly);
+        assert_eq!(read(&ada, &context, false), *issues);
+        // Reading it does not make it any newer.
+        assert_eq!(since(), nearly);
+        shift(nearly - Duration::from_secs(61));
+        assert_eq!(read(&ada, &context, false), all);
+        // The clock was set back.
+        shift(since() + Duration::from_secs(3600));
+        assert_eq!(read(&ada, &context, false), all);
+
+        // The user wants to see what is new, in whichever tab.
+        assert_eq!(read(&ada, &context, true), all);
+        assert_eq!(read(&ada, &context, false), *issues);
+        let assigned = jira.list(&ada, &context, JiraTab::Assigned, true, next());
+        assigned.unwrap();
+        assert_eq!(read(&ada, &context, false), all);
+
+        // The same account does not lose it by a check, another one does.
+        assert_eq!(jira.check(&ada, next()).unwrap(), context);
+        assert_eq!(read(&ada, &context, false), *issues);
+        let bob = of("bob@example.com");
+        let context = jira.check(&bob, next()).unwrap();
+        assert_eq!(read(&bob, &context, false), all);
     }
 
     #[test]
@@ -670,7 +776,7 @@ mod tests {
             let env = jira_env(&stage, &[("JIRA_CLI_FAILS", fails)]);
             let before = calls(&stage).len();
             assert_eq!(
-                code(jira.list(&env, &context, JiraTab::Team, 2)),
+                code(jira.list(&env, &context, JiraTab::Team, false, 2)),
                 "JIRA_RESPONSE"
             );
             assert_eq!(calls(&stage).len() - before, 2);
@@ -692,7 +798,7 @@ mod tests {
             site: "https://example.atlassian.net".into(),
             generation: 0,
         };
-        let early = jira.list(&ada, &nobody, JiraTab::Assigned, 1);
+        let early = jira.list(&ada, &nobody, JiraTab::Assigned, false, 1);
         assert_eq!(code(early), "JIRA_CONTEXT");
 
         let before = jira.check(&ada, 2).unwrap();
@@ -714,7 +820,7 @@ mod tests {
 
         let asked = calls(&stage).len();
         for old in [before, after, elsewhere] {
-            let list = jira.list(&ada, &old, JiraTab::Assigned, 9);
+            let list = jira.list(&ada, &old, JiraTab::Assigned, false, 9);
             assert_eq!(code(list), "JIRA_CONTEXT");
             assert_eq!(code(jira.issue(&ada, &old, "ABC-1", 9)), "JIRA_CONTEXT");
         }
@@ -729,7 +835,7 @@ mod tests {
         let context = &jira.check(env, 1).unwrap();
         std::thread::scope(|scope| {
             let held = jira_env(&stage, &[("JIRA_CLI_HOLD", "list")]);
-            let list = scope.spawn(move || jira.list(&held, context, JiraTab::Assigned, 2));
+            let list = scope.spawn(move || jira.list(&held, context, JiraTab::Assigned, false, 2));
             stage.wait_until("the list", || calls(&stage).len() == 2);
             let bob = jira_env(&stage, &[("JIRA_CLI_EMAIL", "bob@example.com")]);
             jira.check(&bob, 3).unwrap();
@@ -746,7 +852,7 @@ mod tests {
         let context = &jira.check(env, 1).unwrap();
         std::thread::scope(|scope| {
             let held = jira_env(&stage, &[("JIRA_CLI_HOLD", "own")]);
-            let list = scope.spawn(move || jira.list(&held, context, JiraTab::Team, 2));
+            let list = scope.spawn(move || jira.list(&held, context, JiraTab::Team, false, 2));
             stage.wait_until("the own issues", || calls(&stage).len() == 2);
             jira.cancel(4);
             assert_eq!(code(list.join().unwrap()), "JIRA_CANCELLED");
@@ -854,7 +960,7 @@ mod tests {
             let env = fails(what);
             let issue = jira.issue(&env, &context, "ABC-1", 2).err();
             let check = jira.check(&env, 2).err();
-            let list = |tab| jira.list(&env, &context, tab, 2).err();
+            let list = |tab| jira.list(&env, &context, tab, false, 2).err();
             for error in [issue, check, list(JiraTab::Assigned), list(JiraTab::Team)] {
                 assert_eq!(error.unwrap().code, code);
             }
@@ -882,14 +988,14 @@ mod tests {
         }
         let old = stage.env(&[("JIRA_CLI_ANSWER", "malformed")]);
         assert_eq!(code(jira.check(&old, 4)), "JIRA_RESPONSE");
-        let malformed = jira.list(&old, &context, JiraTab::Assigned, 4);
+        let malformed = jira.list(&old, &context, JiraTab::Assigned, false, 4);
         assert_eq!(malformed.unwrap_err().code, "JIRA_RESPONSE");
         assert_eq!(
             code(jira.issue(&old, &context, "ABC-1", 4)),
             "JIRA_RESPONSE"
         );
         // Nothing at all is not an empty list.
-        let silent = jira.list(&stage.env(&[]), &context, JiraTab::Assigned, 5);
+        let silent = jira.list(&stage.env(&[]), &context, JiraTab::Assigned, false, 5);
         assert_eq!(code(silent), "JIRA_RESPONSE");
     }
 
@@ -953,9 +1059,16 @@ mod tests {
         };
         println!("  PASS");
         let mut keys = Vec::new();
-        for (tab, number) in [(JiraTab::Assigned, 2), (JiraTab::Team, 3)] {
+        for (tab, number) in [
+            (JiraTab::Assigned, 2),
+            (JiraTab::Team, 3),
+            // Faster, as the projects are known by now.
+            (JiraTab::Team, 4),
+        ] {
             println!("{tab:?}");
-            let page = verdict(jira.list(env, &context, tab, number));
+            let began = Instant::now();
+            let page = verdict(jira.list(env, &context, tab, false, number));
+            println!("  after {} ms", began.elapsed().as_millis());
             let Some(JiraPage {
                 rows, more, scope, ..
             }) = page
@@ -965,10 +1078,12 @@ mod tests {
             let mine = rows.iter().filter(|row| row.mine).count();
             let count = rows.len();
             println!("  PASS rows {count} mine {mine} more {more} scope {scope:?}");
-            keys.extend(rows.into_iter().map(|row| row.key).take(5));
+            if number < 4 {
+                keys.extend(rows.into_iter().map(|row| row.key).take(5));
+            }
         }
         println!("issues");
-        for (number, key) in (4..).zip(keys) {
+        for (number, key) in (5..).zip(keys) {
             let Some(issue) = verdict(jira.issue(env, &context, &key, number)) else {
                 continue;
             };

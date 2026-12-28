@@ -19,10 +19,11 @@ describe("tauriJiraApi", () => {
     await tauriJiraApi.check(1);
     expect(invokeMock).toHaveBeenLastCalledWith("jira_check", { number: 1 });
 
-    await tauriJiraApi.list(context, "team", 2);
+    await tauriJiraApi.list(context, "team", true, 2);
     expect(invokeMock).toHaveBeenLastCalledWith("jira_list", {
       context,
       tab: "team",
+      force: true,
       number: 2,
     });
 

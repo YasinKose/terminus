@@ -194,7 +194,7 @@ describe("closing", () => {
 
 describe("requests", () => {
   it("have rising numbers, which are known before they are sent", async () => {
-    api.list.mockImplementation(async (_context, _tab, number) => {
+    api.list.mockImplementation(async (_context, _tab, _force, number) => {
       expect(jira().pending.list).toBe(number);
       return jiraPage("ABC-1");
     });
@@ -371,6 +371,26 @@ describe("refreshing", () => {
     expect(api.check).toHaveBeenCalledTimes(2);
     expect(api.list).toHaveBeenCalledTimes(2);
     expect(api.issue).toHaveBeenCalledTimes(2);
+  });
+
+  it("tells Rust when the user asks, so that it looks for new projects", async () => {
+    await jira().open();
+    later(200_000);
+    await jira().refresh(false);
+    await jira().refresh(true);
+    await jira().changeTab("team");
+    // Also when the check that comes first fails.
+    api.check.mockRejectedValueOnce(jiraError("JIRA_NETWORK"));
+    await jira().refresh(true);
+    await jira().refresh(false);
+
+    expect(api.list.mock.calls.map(([, tab, force]) => [tab, force])).toEqual([
+      ["assigned", false],
+      ["assigned", false],
+      ["assigned", true],
+      ["team", false],
+      ["team", true],
+    ]);
   });
 
   it("keeps stale results", async () => {

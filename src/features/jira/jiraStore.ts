@@ -298,7 +298,7 @@ export const useJiraStore = create<JiraState>((set, get) => {
     await read(
       "list",
       isSecond,
-      (number) => api.list(context, tab, number),
+      (number) => api.list(context, tab, force, number),
       (page) => ({ pages: { ...get().pages, [tab]: page } }),
     );
   };

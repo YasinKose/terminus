@@ -328,6 +328,7 @@ pub(super) fn rows(
 }
 
 /// What the issues of the user tell about them.
+#[derive(Clone)]
 pub(super) struct Own {
     pub account_id: String,
     /// In which these issues are, the last changed one first.

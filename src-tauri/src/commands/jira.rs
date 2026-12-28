@@ -19,17 +19,19 @@ pub async fn jira_check(
     .await
 }
 
-/// The issues of a tab. `context` is from the last check.
+/// The issues of a tab. `context` is from the last check. With `force` nothing is
+/// taken from what is remembered.
 #[tauri::command]
 pub async fn jira_list(
     state: State<'_, SharedAppState>,
     context: JiraContext,
     tab: JiraTab,
+    force: bool,
     number: u64,
 ) -> Result<JiraPage, ErrorPayload> {
     blocking(state, move |state| {
         let env = state.login_environment();
-        state.jira().list(env, &context, tab, number)
+        state.jira().list(env, &context, tab, force, number)
     })
     .await
 }

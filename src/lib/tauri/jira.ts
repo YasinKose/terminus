@@ -60,8 +60,17 @@ export type JiraIssue = Omit<JiraRow, "mine"> & {
  */
 export interface JiraApi {
   check(number: number): Promise<JiraContext>;
-  /** Fails with `JIRA_CONTEXT` when the account is another one by now. */
-  list(context: JiraContext, tab: JiraTab, number: number): Promise<JiraPage>;
+  /**
+   * Fails with `JIRA_CONTEXT` when the account is another one by now. Rust
+   * remembers for a while in which projects the user works; with `force`, for a
+   * user who asks for the list, it looks again.
+   */
+  list(
+    context: JiraContext,
+    tab: JiraTab,
+    force: boolean,
+    number: number,
+  ): Promise<JiraPage>;
   /** Fails as `list` does. */
   issue(context: JiraContext, key: string, number: number): Promise<JiraIssue>;
   /** Ends the request with this number, and all those before it. */
@@ -70,8 +79,8 @@ export interface JiraApi {
 
 export const tauriJiraApi: JiraApi = {
   check: (number) => invoke<JiraContext>("jira_check", { number }),
-  list: (context, tab, number) =>
-    invoke<JiraPage>("jira_list", { context, tab, number }),
+  list: (context, tab, force, number) =>
+    invoke<JiraPage>("jira_list", { context, tab, force, number }),
   issue: (context, key, number) =>
     invoke<JiraIssue>("jira_issue", { context, key, number }),
   cancel: (through) => invoke<void>("jira_cancel", { through }),

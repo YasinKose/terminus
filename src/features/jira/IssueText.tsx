@@ -1,5 +1,10 @@
 import { useMemo, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { openWebUrl } from "@/lib/tauri/links";
 import { cn } from "@/lib/utils/cn";
 import { parseMarkdown, type Block, type Inline } from "./markdown";
@@ -16,19 +21,25 @@ export function WebLink({
   children: ReactNode;
 }) {
   return (
-    <a
-      role="link"
-      tabIndex={0}
-      // Its words can promise another page.
-      title={url}
-      className="cursor-pointer rounded-[3px] text-primary underline decoration-primary/40 underline-offset-[3px] hover:decoration-primary"
-      onClick={() => openWebUrl(url)}
-      onKeyDown={(event) => {
-        if (event.key === "Enter" && !event.repeat) openWebUrl(url);
-      }}
-    >
-      {children}
-    </a>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <a
+          role="link"
+          tabIndex={0}
+          className="cursor-pointer rounded-[3px] text-primary underline decoration-primary/40 underline-offset-[3px] hover:decoration-primary"
+          onClick={() => openWebUrl(url)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.repeat) openWebUrl(url);
+          }}
+        >
+          {children}
+        </a>
+      </TooltipTrigger>
+      {/* Its words can promise another page. */}
+      <TooltipContent translate="no" className="max-w-96 break-all text-wrap">
+        {url}
+      </TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -99,7 +110,11 @@ function BlockOf({ block, issueUrl }: { block: Block; issueUrl: string }) {
   const items = block.items.map((item, index) => (
     <li
       key={index}
-      className={cn("space-y-1 py-[3px]", block.start === null ? DOT : "pl-1")}
+      className={cn(
+        // Far in, there would be no room for the words. The pane scrolls then.
+        "min-w-32 space-y-1 py-[3px]",
+        block.start === null ? DOT : "pl-1",
+      )}
     >
       <Blocks blocks={item} issueUrl={issueUrl} />
     </li>

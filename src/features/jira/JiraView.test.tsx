@@ -164,6 +164,34 @@ describe("the list", () => {
     expect(screen.queryByText("Me Myself")).toBeNull();
     expect(screen.getByText("Ada Example")).toBeVisible();
     expect(screen.getByText("Unassigned")).toBeVisible();
+    // For who hears the rows, and only once each.
+    expect(row("ABC-1")).toHaveAccessibleName("Medium Task ABC-1 Title of ABC-1");
+    expect(row("ABC-2")).toHaveAccessibleName(
+      "Medium Task ABC-2 Title of ABC-2 Ada Example",
+    );
+    expect(row("ABC-3")).toHaveAccessibleName(/ Unassigned$/);
+    expect(row("ABC-2")).not.toHaveAccessibleDescription();
+    // Where there is only room for the initials.
+    expect(screen.getByText("AE").closest("[title]")).toHaveAttribute(
+      "title",
+      "Ada Example",
+    );
+  });
+
+  it("tells what an unknown type is called where one points at it", async () => {
+    api.list.mockResolvedValue(
+      page({ rows: [jiraRow("ABC-1", { issueType: "Spike", priority: "P0" })] }),
+    );
+    const { user } = await show();
+    for (const name of ["Spike", "P0"]) {
+      const sign = screen.getByRole("img", { name });
+      expect(sign.querySelector("title")).toHaveTextContent(name);
+      // Nothing of the row lies over it.
+      expect(row("ABC-1").className).not.toMatch(/(before|after):absolute/);
+      expect(row("ABC-1")).toContainElement(sign);
+    }
+    await user.click(screen.getByRole("img", { name: "Spike" }));
+    expect(jira().selected).toBe("ABC-1");
   });
 
   it("says how many it has, and that there are more", async () => {
@@ -345,6 +373,16 @@ describe("the keyboard", () => {
     expect(row("ABC-2")).toHaveFocus();
   });
 
+  it.each(["List", "Board"])("opens once with a held Enter: %s", async (name) => {
+    const { user } = await show();
+    await user.click(screen.getByRole("button", { name }));
+    const enter = (repeat: boolean) =>
+      fireEvent.keyDown(row("ABC-1"), { key: "Enter", repeat });
+    // The browser clicks the button for a key that nobody has prevented.
+    expect(enter(false)).toBe(true);
+    expect(enter(true)).toBe(false);
+  });
+
   it("goes between the columns of the board", async () => {
     const { user } = await show();
     await user.click(screen.getByRole("button", { name: "Board" }));
@@ -441,10 +479,15 @@ describe("an issue", () => {
       },
     ],
   });
-  const withText = (description: string) => {
+  const draw = (issue: JiraIssue) => {
     useJiraStore.setState({ context: jiraContext() });
-    return render(<IssueDetail issue={{ ...rich, description }} />);
+    return render(
+      <TooltipProvider>
+        <IssueDetail issue={issue} />
+      </TooltipProvider>,
+    );
   };
+  const withText = (description: string) => draw({ ...rich, description });
 
   it("safe detail", async () => {
     const { container } = withText(
@@ -481,6 +524,45 @@ describe("an issue", () => {
     expect(openWebUrl).toHaveBeenCalledTimes(2);
   });
 
+  it("draws lists that are far too deep", () => {
+    const deep = Array.from(
+      { length: 1_000 },
+      (_, depth) => `${"   ".repeat(depth)}1. a`,
+    ).join("\n");
+    for (const text of ["- ".repeat(50_000), "1. - ".repeat(50_000), deep]) {
+      const { container, unmount } = withText(text);
+      const lists = container.querySelectorAll("section ul, section ol");
+      expect(lists.length).toBeGreaterThan(10);
+      expect(lists.length).toBeLessThanOrEqual(40);
+      unmount();
+    }
+  });
+
+  it("tells where a link leads, also with the keyboard", async () => {
+    withText("[https://bank.example](https://example.org/other)");
+    await userEvent.tab();
+    expect(screen.getByRole("link")).toHaveFocus();
+    expect(screen.getByRole("tooltip")).toHaveTextContent(
+      "https://example.org/other",
+    );
+  });
+
+  it.each([
+    ["is a minute ahead of this computer", 60_000, "just now"],
+    ["is days ahead", 3 * 86_400_000, "Mar 8, 2020"],
+  ])("does not call a time just now that %s", (_, ahead, shown) => {
+    vi.useFakeTimers({ now: Date.parse("2020-03-05T12:00:00Z") });
+    try {
+      useJiraStore.setState({ context: jiraContext() });
+      const created = new Date(Date.now() + ahead).toISOString();
+      const comments = [{ author: "Ada Example", created, body: "a" }];
+      draw({ ...rich, comments });
+      expect(document.querySelector("time")).toHaveTextContent(shown);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("leaves to Jira what cannot be shown", async () => {
     withText("a\n\n[[jira:unsupported]]\n\n[[jira:unsupported]]");
     const note = screen.getByText(/cannot be shown here/);
@@ -514,8 +596,7 @@ describe("an issue", () => {
   });
 
   it("leaves out what it does not have", () => {
-    useJiraStore.setState({ context: jiraContext() });
-    render(<IssueDetail issue={jiraIssue("ABC-1", { priority: null })} />);
+    draw(jiraIssue("ABC-1", { priority: null }));
     for (const text of [
       "Priority",
       "Parent",
@@ -561,6 +642,40 @@ describe("an issue", () => {
     await act(async () => answer(jiraIssue("ABC-4", { title: "New title" })));
     expect(pane.getByRole("heading", { name: "New title" })).toBeVisible();
     expect(pane.queryByRole("status")).toBeNull();
+  });
+
+  it("is not drawn again while the user searches", async () => {
+    const read = vi.fn(() => []);
+    const issue = jiraIssue("ABC-1");
+    api.issue.mockResolvedValue(
+      Object.defineProperty(issue, "attachments", { get: read }),
+    );
+    const { user } = await show();
+    await user.click(row("ABC-1"));
+    await user.click(search());
+    const before = read.mock.calls.length;
+    expect(before).toBeGreaterThan(0);
+
+    await user.keyboard("ista");
+
+    expect(keysOfRows()).toEqual(["ABC-5"]);
+    expect(read).toHaveBeenCalledTimes(before);
+  });
+
+  it("says why it could not be read, also when the list could not", async () => {
+    const { user } = await show();
+    api.issue.mockRejectedValue(jiraError("JIRA_RESPONSE"));
+    api.list.mockRejectedValue(jiraError("JIRA_TIMEOUT"));
+    await user.click(row("ABC-1"));
+    await act(() => jira().refresh(true));
+
+    const pane = within(detail() as HTMLElement);
+    expect(pane.getByRole("alert")).toHaveTextContent("acli said JIRA_RESPONSE");
+    expect(pane.queryByText(/not been read/)).toBeNull();
+    expect(screen.getAllByRole("alert")).toHaveLength(2);
+    expect(screen.getAllByRole("alert")[0]).toHaveTextContent(
+      "Jira did not answer in time.",
+    );
   });
 
   it("says in its own place why it could not be read", async () => {

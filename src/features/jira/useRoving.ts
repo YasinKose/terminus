@@ -47,6 +47,8 @@ export function useRoving(columns: string[][]) {
     const { key, target } = event;
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     if (!(target instanceof HTMLElement) || !isIssue(target)) return;
+    // Held down, it would click again and again, and each click can ask Jira.
+    if (key === "Enter" && event.repeat) event.preventDefault();
     const from = target.dataset.issue ?? "";
     const column = columns.findIndex((one) => one.includes(from));
     const at = columns[column]?.indexOf(from) ?? -1;

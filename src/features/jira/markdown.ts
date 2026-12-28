@@ -21,7 +21,7 @@ export type Block =
 
 /** Alone in its line. Rust escapes the brackets of someone who writes that. */
 const UNSUPPORTED = "[[jira:unsupported]]";
-const HEADING = /^(#{1,6}) +(.*)$/;
+const HEADING = /^(#{1,6}) +(.*)$/s;
 const FENCE = /^(`{3,})[^`]*$/;
 const ITEM = /^(?:[-*+]|(\d{1,9})\.)(?: +|$)/;
 
@@ -31,8 +31,14 @@ const PUNCTUATION = /[!-/:-@[-`{-~]/;
 const LINK_END = /\]\(((?:\\[!-/:-@[-`{-~]|[^\s()\\]|\([^\s()\\]*\))+)\)/y;
 const WEB_URL = /^https?:\/\/[^/?#]/i;
 
+/**
+ * So many lists can be in each other. Drawing thousands of them would take the
+ * whole window down, and a line of a few KB can ask for that.
+ */
+const MAX_DEPTH = 20;
+
 export function parseMarkdown(text: string): Block[] {
-  return parseBlocks(text.replace(/\r\n?/g, "\n").split("\n"));
+  return parseBlocks(text.replace(/\r\n?/g, "\n").split("\n"), 0);
 }
 
 const isBlank = (line: string) => line.trim() === "";
@@ -41,7 +47,7 @@ const beginsBlock = (line: string) =>
   line.trim() === UNSUPPORTED ||
   [HEADING, FENCE, ITEM].some((pattern) => pattern.test(line));
 
-function parseBlocks(lines: string[]): Block[] {
+function parseBlocks(lines: string[], depth: number): Block[] {
   const blocks: Block[] = [];
   let at = 0;
   /** The lines from here to the first one that does not belong to it. */
@@ -76,7 +82,7 @@ function parseBlocks(lines: string[]): Block[] {
         level: heading[1].length,
         children: parseInline(heading[2].trimEnd()),
       });
-    } else if (ITEM.test(line)) {
+    } else if (depth < MAX_DEPTH && ITEM.test(line)) {
       const number = ITEM.exec(line)?.[1];
       const items: Block[][] = [];
       while (at < lines.length) {
@@ -87,9 +93,8 @@ function parseBlocks(lines: string[]): Block[] {
         // What else is in it stands below its first word.
         const indent = " ".repeat(item[0].length);
         const others = take((next) => isBlank(next) || next.startsWith(indent));
-        items.push(
-          parseBlocks([first, ...others.map((o) => o.slice(indent.length))]),
-        );
+        const inside = [first, ...others.map((o) => o.slice(indent.length))];
+        items.push(parseBlocks(inside, depth + 1));
       }
       const start = number === undefined ? null : Number(number);
       blocks.push({ kind: "list", start, items });
@@ -106,7 +111,11 @@ function parseBlocks(lines: string[]): Block[] {
 /** Begun, but not finished yet. The first one has all the others in it. */
 type Open = { mark: "" | "**" | "["; children: Inline[] };
 
-/** Goes over the text once, however much of it is never finished. */
+/**
+ * Bold and links can be in each other, but none in one of its own kind, so this
+ * is never deeper than two. What is never finished is not read again; only the
+ * end of code is looked for once for each number of marks.
+ */
 export function parseInline(text: string): Inline[] {
   const root: Open = { mark: "", children: [] };
   let open = [root];
@@ -115,8 +124,9 @@ export function parseInline(text: string): Inline[] {
     const { children } = open.at(-1) ?? root;
     const last = children.at(-1);
     if (typeof part !== "string") children.push(part);
-    else if (typeof last === "string") children[children.length - 1] = last + part;
-    else if (part) children.push(part);
+    else if (typeof last === "string") {
+      children[children.length - 1] = last + part;
+    } else if (part) children.push(part);
   };
   /** Ends the last one with this mark, and gives what is in it. */
   const end = (mark: Open["mark"]): Inline[] | null => {
@@ -210,5 +220,6 @@ export function parseInline(text: string): Inline[] {
 /** A space on both sides only keeps marks of the code from those around it. */
 function codeOf(text: string): string {
   const line = text.replace(/\n/g, " ");
-  return /^ .*\S.* $/.test(line) ? line.slice(1, -1) : line;
+  const isWrapped = line.startsWith(" ") && line.endsWith(" ");
+  return isWrapped && line.trim() !== "" ? line.slice(1, -1) : line;
 }

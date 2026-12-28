@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { memo, useLayoutEffect, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import {
@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils/cn";
 import { dropMenuKey } from "@/lib/utils/dropHeldKey";
 import { IssueMark } from "./IssueMarks";
 import { IssueText } from "./IssueText";
-import { useJiraStore } from "./jiraStore";
+import { neededStep, useJiraStore } from "./jiraStore";
 import { JiraButton } from "./JiraButton";
 import { Failure } from "./Notices";
 import { PersonMark } from "./PersonMark";
@@ -46,10 +46,12 @@ export function IssuePane({
   const { t } = useTranslation();
   const url = useIssueUrl(issueKey);
   const issue = useJiraStore((s) => s.detail?.value ?? null);
-  // What is not about this issue stands above the list, unless that is covered.
-  const error = useJiraStore((s) =>
-    covers || s.detailError === s.error ? s.error : null,
-  );
+  // The others stand above the list. Where that is covered, they stand here,
+  // and a lost connection comes first, as nothing helps before it is back.
+  const error = useJiraStore((s) => {
+    if (covers && neededStep(s.error)) return s.error;
+    return s.detailError ?? (covers ? s.error : null);
+  });
   const isReading = useJiraStore(
     (s) => s.pending.detail !== undefined || s.pending.check !== undefined,
   );
@@ -160,8 +162,12 @@ export function IssuePane({
   );
 }
 
-/** All that was read of an issue. */
-export function IssueDetail({ issue }: { issue: JiraIssue }) {
+/** All that was read of an issue. Not drawn again with each key in the search. */
+export const IssueDetail = memo(function IssueDetail({
+  issue,
+}: {
+  issue: JiraIssue;
+}) {
   const { t } = useTranslation();
   const url = useIssueUrl(issue.key);
   const { description, subtasks, attachments, comments } = issue;
@@ -275,7 +281,7 @@ export function IssueDetail({ issue }: { issue: JiraIssue }) {
       ) : null}
     </>
   );
-}
+});
 
 /** What it is, and how it stands. */
 function Summary({

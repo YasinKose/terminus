@@ -70,9 +70,9 @@ const Issue = memo(function Issue({
   return (
     <li
       className={cn(
-        "relative flex h-9 items-center gap-2.5 border-b border-border/25 pr-4 transition-colors duration-150 @max-[560px]/issues:pr-3",
+        "flex h-9 border-b border-border/25 transition-colors duration-150",
         isSelected
-          ? "bg-primary/13 before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:bg-primary"
+          ? "bg-primary/13 shadow-[inset_2px_0_var(--primary)]"
           : "hover:bg-accent/40",
       )}
     >
@@ -81,9 +81,7 @@ const Issue = memo(function Issue({
         data-issue={key}
         tabIndex={isStop ? 0 : -1}
         aria-current={isSelected || undefined}
-        title={title}
-        // The whole row can be clicked, but for what stands at its end.
-        className="flex h-full min-w-0 flex-1 scroll-mt-8 items-center gap-2.5 pl-4 text-left outline-none after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring/70 @max-[560px]/issues:pl-3"
+        className="flex min-w-0 flex-1 scroll-mt-8 items-center gap-2.5 px-4 text-left outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring/70 @max-[560px]/issues:px-3"
         onClick={({ currentTarget }) => {
           // WebKit gives the keyboard to no button that is clicked.
           focusIssue(currentTarget, currentTarget);
@@ -98,22 +96,27 @@ const Issue = memo(function Issue({
         >
           {key}
         </span>{" "}
-        <span className="min-w-0 flex-1 truncate">{title}</span>
+        <span title={title} className="min-w-0 flex-1 truncate">
+          {title}
+        </span>{" "}
+        {row.mine ? null : <Assignee name={row.assignee} />}
       </button>
-      <RowEnd row={row} />
     </li>
   );
 });
 
-/** What somebody does with it. For the issues of others, that is who has it. */
-function RowEnd({ row: { mine, assignee } }: { row: JiraRow }) {
+/** Who has it, on the issues of others. */
+function Assignee({ name }: { name: string | null }) {
   const { t } = useTranslation();
-  if (mine) return null;
   return (
-    <span className="pointer-events-none relative flex w-[22%] max-w-[262px] min-w-[132px] shrink-0 items-center gap-2 text-[12.5px] text-muted-foreground @max-[560px]/issues:w-auto @max-[560px]/issues:min-w-0">
-      {assignee ? <PersonMark name={assignee} isNamedBeside /> : null}
+    <span
+      title={name ?? undefined}
+      // As wide in every row, so that they begin below each other.
+      className="flex w-[clamp(132px,22cqw,262px)] shrink-0 items-center gap-2 text-[12.5px] text-muted-foreground @max-[560px]/issues:w-auto"
+    >
+      {name ? <PersonMark name={name} isNamedBeside /> : null}
       <span className="truncate @max-[560px]/issues:sr-only">
-        {assignee ?? t("jira.view.unassigned")}
+        {name ?? t("jira.view.unassigned")}
       </span>
     </span>
   );

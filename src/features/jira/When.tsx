@@ -3,6 +3,8 @@ import { useElapsed } from "@/features/sessions/Since";
 
 /** After so many days, the date says more. */
 const MAX_DAYS = 30;
+/** Clocks differ a little, but what is further ahead did not happen just now. */
+const MAX_AHEAD_MS = 5 * 60_000;
 
 /** Jira writes +0300, which not every WebKit can read. */
 const timeOf = (text: string): number =>
@@ -12,12 +14,13 @@ const timeOf = (text: string): number =>
 export function useWhen(at: number): string {
   const { t, i18n } = useTranslation();
   const [amount, unit] = useElapsed(at);
-  if (amount === 0) return t("sessions.justNow");
-  if (unit === "day" && amount > MAX_DAYS) {
+  const isAhead = at - Date.now() > MAX_AHEAD_MS;
+  if (isAhead || (unit === "day" && amount > MAX_DAYS)) {
     return new Intl.DateTimeFormat(i18n.language, {
       dateStyle: "medium",
     }).format(at);
   }
+  if (amount === 0) return t("sessions.justNow");
   return new Intl.RelativeTimeFormat(i18n.language, { style: "short" }).format(
     -amount,
     unit,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseInline, parseMarkdown } from "./markdown";
+import { parseInline, parseMarkdown, type Inline } from "./markdown";
 
 const paragraph = (...children: ReturnType<typeof parseInline>) => ({
   kind: "paragraph",
@@ -88,6 +88,27 @@ describe("words in a line", () => {
     expect(parseInline("a  \nb")).toEqual(parts);
   });
 
+  it("never puts more than a link and bold into each other", () => {
+    const depthOf = (parts: Inline[]): number =>
+      Math.max(
+        0,
+        ...parts.map((part) =>
+          typeof part === "string" || !("children" in part)
+            ? 0
+            : 1 + depthOf(part.children),
+        ),
+      );
+    const end = "](https://example.org)";
+    for (const text of [
+      `${"**[".repeat(500)}a${`${end}**`.repeat(500)}`,
+      `${"[**".repeat(500)}a${`**${end}`.repeat(500)}`,
+      `**a [b** c${end} `.repeat(500),
+      `[a **b${end} c** `.repeat(500),
+    ]) {
+      expect(depthOf(parseInline(text))).toBeLessThanOrEqual(2);
+    }
+  });
+
   it("does not take long for what is never finished", () => {
     const began = performance.now();
     for (const part of ["[", "**", "`", "[a](", "**[", "`a``"]) {
@@ -173,6 +194,59 @@ describe("blocks", () => {
         ],
       },
     ]);
+  });
+
+  it("puts only so many lists into each other", () => {
+    const depthOf = (text: string) => {
+      let blocks = parseMarkdown(text);
+      let depth = 0;
+      for (; blocks[0]?.kind === "list"; depth += 1) blocks = blocks[0].items[0];
+      return { depth, rest: blocks };
+    };
+    expect(depthOf(`${"- ".repeat(20)}a`)).toEqual({
+      depth: 20,
+      rest: [paragraph("a")],
+    });
+    // Nothing is lost, it is only not a list any more.
+    expect(depthOf(`${"- ".repeat(22)}a`)).toEqual({
+      depth: 20,
+      rest: [paragraph("- - a")],
+    });
+    expect(depthOf("1. - ".repeat(50_000)).depth).toBe(20);
+    expect(depthOf("- ".repeat(50_000)).depth).toBe(20);
+  });
+
+  it("keeps lines apart that are too deep for a list", () => {
+    const lines = [0, 1, 2].map(
+      (more) => `${" ".repeat(40 + more * 2)}- ${more}`,
+    );
+    const text = `${"- ".repeat(20)}a\n${lines.join("\n")}`;
+    let blocks = parseMarkdown(text);
+    while (blocks[0]?.kind === "list") blocks = blocks[0].items[0];
+    const br = { kind: "break" } as const;
+    expect(blocks).toEqual([
+      paragraph("a"),
+      paragraph("- 0", br, "- 1", br, "- 2"),
+    ]);
+  });
+
+  it("does not take long for what only wants to be slow", () => {
+    const deep = Array.from(
+      { length: 3_000 },
+      (_, depth) => `${"  ".repeat(depth)}- a`,
+    ).join("\n");
+    const spaces = " ".repeat(100_000);
+    const slow = [
+      deep,
+      `# ${spaces}\u2028`,
+      `\` ${"a".repeat(100_000)}\``,
+      `\`${spaces}a\``,
+    ];
+    for (const text of slow) {
+      const began = performance.now();
+      parseMarkdown(text);
+      expect(performance.now() - began).toBeLessThan(1_000);
+    }
   });
 
   it("marks once what stands in a row and cannot be shown", () => {

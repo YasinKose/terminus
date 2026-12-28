@@ -130,12 +130,13 @@ fn is_of_acli(reason: &str) -> bool {
 /// Whether something before Jira has answered, or nobody can read what came. Jira
 /// can have the change by then, or still make it. `reason` is in small letters.
 fn is_no_answer(reason: &str) -> bool {
-    const SIGNS: [&str; 13] = [
+    const SIGNS: [&str; 14] = [
         "internal server error",
         "bad gateway",
         "service unavailable",
         "gateway timeout",
         "gateway time-out",
+        "upstream request timeout",
         "giving up after",
         // With what it is, unlike in a sentence about a field.
         "invalid character '",
@@ -154,7 +155,8 @@ fn is_no_answer(reason: &str) -> bool {
 /// is: after a word for it, before its own words, or as all that is said, also
 /// after a colon. Some statuses have no words.
 fn has_unclear_status(reason: &str) -> bool {
-    const ITS_WORDS: [&str; 9] = [
+    const ITS_WORDS: [&str; 10] = [
+        "server error",
         "service temporarily unavailable",
         "request timeout",
         "request time-out",
@@ -1153,6 +1155,10 @@ mod tests {
             "502 Bad Gateway",
             "500 Internal Server Error",
             "503 Service Temporarily Unavailable",
+            "500 Server Error",
+            "HTTP/1.1 500 Server Error",
+            "upstream request timeout",
+            "Failure: ABC-1 can't be transitioned: upstream request timeout",
             "504 Gateway Time-out",
             "408 Request Timeout",
             "425 Too Early",
@@ -1196,6 +1202,8 @@ mod tests {
             "400 Bad Request",
             "status code 409",
             "The summary contains invalid characters.",
+            "Describe the server error first.",
+            "The upstream request ABC-2 is still open.",
             "It is too early to close this.",
         ] {
             for output in both(sentence) {

@@ -30,7 +30,7 @@ import {
   resetCloseRequestStoreForTests,
   type CloseRequest,
 } from "./closeRequestStore";
-import { executeClose, stopTerminal } from "./executeClose";
+import { executeClose, stopTerminal, stopWorkspace } from "./executeClose";
 
 const A = "0b9d6a52-6c1e-4a53-9d0a-0f0c6f4f1a01";
 const B = "0b9d6a52-6c1e-4a53-9d0a-0f0c6f4f1a02";
@@ -321,4 +321,100 @@ it("closes for good after it has stopped, when both are asked", async () => {
   await Promise.all([stopping, close()]);
   expect(terminals()).toEqual([]);
   expect(memory()).toBeUndefined();
+});
+
+describe("stopping all terminals of a workspace", () => {
+  const row = (id: string, leaves: TerminalLeaf[]) => ({
+    id,
+    projectId: "p1",
+    name: id,
+    rootJson: JSON.stringify({
+      type: "split",
+      id: `split-${id}`,
+      direction: "row",
+      children: leaves,
+      sizes: leaves.map(() => 100 / leaves.length),
+    }),
+    activePaneId: null,
+    position: 0,
+    createdAt: 0,
+    updatedAt: 0,
+    initialized: true,
+  });
+  const marks = () =>
+    Object.entries(useSessionMemory.getState().entries)
+      .filter(([, { stopped }]) => stopped)
+      .map(([id]) => id)
+      .sort();
+  const ended = () => closePty.mock.calls.map(([id]) => id).sort();
+  const run = (id: string) => {
+    useTerminalStore.getState().ensureSession(id, "p1");
+    useTerminalStore.getState().markRunning(id, "/shop");
+  };
+  const leaf = (id: string, more: Partial<TerminalLeaf> = {}) =>
+    createTerminalLeaf(id, more);
+
+  beforeEach(() => {
+    useWorkspaceStore.setState({
+      workspaces: [
+        row("w1", [
+          leaf("t1"),
+          leaf("t2", { hidden: true }),
+          leaf("t3", { tmuxSession: "work" }),
+          leaf("t4"),
+        ]),
+        row("w2", [leaf("t5"), leaf("t6")]),
+      ],
+    });
+    ["t2", "t3", "t5"].forEach(run);
+  });
+
+  it("stops all, also hidden ones and one that never started, but not tmux", async () => {
+    await stopWorkspace("w1", ["t1", "t2", "t3", "t4"], deps);
+    expect(marks()).toEqual(["t1", "t2", "t4"]);
+    expect(ended()).toEqual(["t1", "t2", "t4"]);
+    expect(Object.keys(useTerminalStore.getState().sessions).sort()).toEqual([
+      "t3",
+      "t5",
+    ]);
+    expect(terminals()).toHaveLength(6);
+  });
+
+  it("leaves alone what the user was not asked about, or moved away", async () => {
+    await stopWorkspace("w1", ["t1", "t5"], deps);
+    expect(ended()).toEqual(["t1"]);
+  });
+
+  it("does nothing for a workspace that is gone", async () => {
+    await stopWorkspace("w9", ["t1"], deps);
+    expect(closePty).not.toHaveBeenCalled();
+  });
+
+  it("ends no program before all of it is saved", async () => {
+    saveSetting.mockRejectedValue(new Error("disk full"));
+    await expect(stopWorkspace("w1", ["t1", "t2", "t4"], deps)).rejects.toThrow(
+      "disk full",
+    );
+    expect(closePty).not.toHaveBeenCalled();
+    expect(marks()).toEqual([]);
+  });
+
+  it("stops the others when one cannot be ended", async () => {
+    closePty.mockImplementation(async (id) => {
+      if (id === "t1") throw new Error("stuck");
+    });
+    await expect(stopWorkspace("w1", ["t1", "t2", "t4"], deps)).rejects.toThrow(
+      "stuck",
+    );
+    expect(marks()).toEqual(["t2", "t4"]);
+    expect(session()?.status).toBe("error");
+  });
+
+  it("ends each only once, however often it is asked", async () => {
+    await Promise.all([
+      stopWorkspace("w1", ["t1", "t2"], deps),
+      stopWorkspace("w1", ["t1", "t2"], deps),
+    ]);
+    expect(ended()).toEqual(["t1", "t2"]);
+  });
 });

@@ -402,6 +402,27 @@ export function stopTerminal(
   );
 }
 
+/**
+ * The same for all terminals of a workspace, at once. Only those are stopped
+ * that the user agreed to and that are still in it. When one fails, the others
+ * are stopped anyway.
+ */
+export async function stopWorkspace(
+  workspaceId: string,
+  agreed: string[],
+  deps: ExecuteCloseDeps = {},
+): Promise<void> {
+  const workspace = useWorkspaceStore.getState().getWorkspace(workspaceId);
+  if (!workspace) return;
+  const results = await Promise.allSettled(
+    terminalsIn([workspace])
+      .filter((id) => agreed.includes(id))
+      .map((id) => stopTerminal(id, deps)),
+  );
+  const failed = results.find((result) => result.status === "rejected");
+  if (failed) throw failed.reason;
+}
+
 async function close(
   request: CloseRequest,
   deps: ExecuteCloseDeps,

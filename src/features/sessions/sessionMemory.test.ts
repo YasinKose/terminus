@@ -101,6 +101,25 @@ describe("session memory", () => {
     expect(saveSetting).toHaveBeenCalledTimes(2);
   });
 
+  it("waits for a save that is under way, and hears when it fails", async () => {
+    let fail = (_error: Error) => {};
+    saveSetting.mockReturnValueOnce(
+      new Promise<undefined>((_resolve, reject) => (fail = reject)),
+    );
+    memory().remember("a", { stopped: true });
+    memory().remember("b", { stopped: true });
+    const first = memory().flush();
+    const second = memory().flush();
+    const isDone = vi.fn();
+    second.then(isDone, isDone);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(isDone).not.toHaveBeenCalled();
+    fail(new Error("disk full"));
+    await expect(first).rejects.toThrow("disk full");
+    await expect(second).rejects.toThrow("disk full");
+    expect(saveSetting).toHaveBeenCalledTimes(1);
+  });
+
   it("says so when asked to save now, but never keeps the app open", async () => {
     saveSetting.mockRejectedValue(new Error("disk full"));
     memory().remember("a", { title: "one" });

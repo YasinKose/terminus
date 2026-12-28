@@ -32,7 +32,10 @@ type SessionMemoryState = {
   /** Merges `patch`; a key set to undefined is removed. */
   remember: (sessionId: string, patch: SessionMemory) => void;
   forget: (sessionId: string) => void;
-  /** Writes pending changes now; they stay pending when that fails. */
+  /**
+   * Writes pending changes now; they stay pending when that fails. Settles only
+   * after a save that is under way, as that one can hold the changes meant here.
+   */
   flush: () => Promise<void>;
   /** The app closes its terminals, which says nothing about them. */
   freeze: () => Promise<void>;
@@ -43,6 +46,8 @@ let api: Pick<SettingsApi, "saveSetting"> = tauriSettingsApi;
 let timer: ReturnType<typeof setTimeout> | null = null;
 let dirty = false;
 let frozen = false;
+/** The last save, while it is under way. */
+let saving: Promise<void> | null = null;
 
 export function setSessionMemoryApi(
   next: Pick<SettingsApi, "saveSetting">,
@@ -130,16 +135,20 @@ export const useSessionMemory = create<SessionMemoryState>((set, get) => {
     flush: async () => {
       if (timer) clearTimeout(timer);
       timer = null;
-      if (!dirty) return;
+      if (!dirty) return saving ?? undefined;
       dirty = false;
+      const save = api.saveSetting(SESSION_MEMORY_KEY, get().entries);
+      saving = save;
       try {
-        await api.saveSetting(SESSION_MEMORY_KEY, get().entries);
+        await save;
       } catch (error) {
         dirty = true;
         if (!frozen) {
           timer ??= setTimeout(() => void flushQuietly(), RETRY_AFTER_MS);
         }
         throw error;
+      } finally {
+        if (saving === save) saving = null;
       }
     },
 
@@ -160,6 +169,7 @@ export function resetSessionMemoryForTests(): void {
   timer = null;
   dirty = false;
   frozen = false;
+  saving = null;
   api = tauriSettingsApi;
   useSessionMemory.setState({ entries: {} });
 }

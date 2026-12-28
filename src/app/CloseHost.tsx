@@ -8,7 +8,11 @@ import { useSettingsStore } from "@/features/settings/settingsStore";
 import { CloseTerminalDialog } from "@/features/terminal/CloseTerminalDialog";
 import { CloseWorkspaceDialog } from "@/features/workspaces/CloseWorkspaceDialog";
 import { reportError } from "@/lib/errors";
-import { executeClose, stopTerminal } from "@/stores/executeClose";
+import {
+  executeClose,
+  stopTerminal,
+  stopWorkspace,
+} from "@/stores/executeClose";
 import { textAtRisk, useCloseRequestStore } from "@/stores/closeRequestStore";
 import { useTranslation } from "react-i18next";
 
@@ -35,9 +39,6 @@ export function CloseHost({ destroyWindow }: CloseHostProps) {
   const confirmWorkspaceClose = useSettingsStore(
     (s) => s.confirmWorkspaceClose,
   );
-  const setConfirmWorkspaceClose = useSettingsStore(
-    (s) => s.setConfirmWorkspaceClose,
-  );
   const executingRequestRef = useRef<typeof request>(null);
 
   const runClose = useCallback(
@@ -49,28 +50,10 @@ export function CloseHost({ destroyWindow }: CloseHostProps) {
     [destroyWindow, t],
   );
 
-  const handleConfirm = useCallback(
-    (dontAskAgain = false) => {
-      const current = useCloseRequestStore.getState().request;
-      if (!current) return;
-      if (dontAskAgain !== true) {
-        runClose(current);
-        return;
-      }
-
-      void (async () => {
-        try {
-          if (current.kind === "workspace") {
-            await setConfirmWorkspaceClose(false);
-          }
-        } catch (error) {
-          reportError(t("errors.updateClosePreference"), error);
-        }
-        runClose(current);
-      })();
-    },
-    [runClose, setConfirmWorkspaceClose, t],
-  );
+  const handleConfirm = useCallback(() => {
+    const current = useCloseRequestStore.getState().request;
+    if (current) runClose(current);
+  }, [runClose]);
 
   /** Asks the next thing, or once more about text that was changed since. */
   const handleSettled = useCallback((discarded: string[]) => {
@@ -84,18 +67,24 @@ export function CloseHost({ destroyWindow }: CloseHostProps) {
 
   const handleStop = useCallback(() => {
     const { request: current, clear } = useCloseRequestStore.getState();
-    if (current?.kind !== "terminal") return;
-    clear();
-    stopTerminal(current.sessionId).catch((error) => {
-      reportError(t("errors.stopTerminal"), error);
-    });
+    if (current?.kind === "terminal") {
+      clear();
+      stopTerminal(current.sessionId).catch((error) => {
+        reportError(t("errors.stopTerminal"), error);
+      });
+    } else if (current?.kind === "workspace") {
+      clear();
+      stopWorkspace(current.workspaceId, current.terminalIds).catch((error) => {
+        reportError(t("errors.stopWorkspace"), error);
+      });
+    }
   }, [t]);
 
   const bypassConfirmation =
     request?.kind === "terminal"
       ? !confirmTerminalClose && !request.stops
       : request?.kind === "workspace"
-        ? !confirmWorkspaceClose && !request.changed
+        ? !confirmWorkspaceClose && !request.changed && !request.stops
         : false;
 
   useEffect(() => {
@@ -140,7 +129,7 @@ export function CloseHost({ destroyWindow }: CloseHostProps) {
       return (
         <CloseTerminalDialog
           request={request}
-          onConfirm={() => handleConfirm()}
+          onConfirm={handleConfirm}
           onStop={handleStop}
           onCancel={cancel}
         />
@@ -150,6 +139,7 @@ export function CloseHost({ destroyWindow }: CloseHostProps) {
         <CloseWorkspaceDialog
           request={request}
           onConfirm={handleConfirm}
+          onStop={handleStop}
           onCancel={cancel}
         />
       );

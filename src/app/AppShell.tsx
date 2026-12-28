@@ -38,6 +38,7 @@ import type { DialogApi } from "@/lib/tauri/dialog";
 import { tauriDialogApi } from "@/lib/tauri/dialog";
 import type { WorkspaceApi } from "@/lib/tauri/workspaces";
 import { MoveSessionDialog } from "@/features/sessions/MoveSessionDialog";
+import { requestCloseWorkspace } from "@/features/sessions/sessionActions";
 import { isQuiet } from "@/features/terminal/mayTakeKeyboard";
 import { useKeyboardHome } from "@/features/terminal/useKeyboardHome";
 import { PasteQuestion } from "@/features/terminal/PasteQuestion";
@@ -196,21 +197,6 @@ export function AppShell({
     await selectWorkspace(projectId, saved.id);
   }, [listForProject, saveWorkspace, selectWorkspace, t]);
 
-  const handleCloseWorkspace = useCallback(
-    (workspaceId: string) => {
-      const ws = workspaces.find((w) => w.id === workspaceId);
-      if (!ws) return;
-      useCloseRequestStore.getState().requestClose({
-        kind: "workspace",
-        workspaceId,
-        projectId: ws.projectId,
-        name: ws.name,
-        terminalIds: terminalsIn([ws]),
-      });
-    },
-    [workspaces],
-  );
-
   const handleCloseProject = useCallback(
     (projectId: string) => {
       const project = projects.find((p) => p.id === projectId);
@@ -291,7 +277,7 @@ export function AppShell({
                   handleCreateWorkspace(projectId),
                 );
               }}
-              onCloseWorkspace={handleCloseWorkspace}
+              onCloseWorkspace={requestCloseWorkspace}
               onRenameWorkspace={(workspaceId, name) => {
                 runAction(t("errors.renameWorkspace"), () =>
                   handleRenameWorkspace(workspaceId, name),

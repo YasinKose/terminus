@@ -55,6 +55,7 @@ function ShortcutHarness() {
       splitVertical: () => setLastCommand("vertical"),
       closePane: () => setLastCommand((before) => `${before} close`.trim()),
       stopTerminal: () => undefined,
+      stopWorkspace: () => undefined,
       continueTerminal: () => undefined,
       hidePane: () => undefined,
       toggleWaiting: () => undefined,

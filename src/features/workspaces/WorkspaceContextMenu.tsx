@@ -14,6 +14,7 @@ export type WorkspaceContextMenuProps = {
   canMoveRight: boolean;
   onRename: () => void;
   onMove: (direction: -1 | 1) => void;
+  onStop: () => void;
   onClose: () => void;
 };
 
@@ -23,6 +24,7 @@ export function WorkspaceContextMenu({
   canMoveRight,
   onRename,
   onMove,
+  onStop,
   onClose,
 }: WorkspaceContextMenuProps) {
   const { t } = useTranslation();
@@ -47,6 +49,9 @@ export function WorkspaceContextMenu({
           {t("workspaces.menu.moveDown")}
         </ContextMenuItem>
         <ContextMenuSeparator />
+        <ContextMenuItem onSelect={onStop}>
+          {t("workspaces.menu.stop")}
+        </ContextMenuItem>
         <ContextMenuItem variant="destructive" onSelect={onClose}>
           {t("workspaces.menu.close")}
         </ContextMenuItem>

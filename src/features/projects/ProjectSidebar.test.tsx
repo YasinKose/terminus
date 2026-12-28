@@ -284,6 +284,32 @@ describe("the list of a project", () => {
   });
 });
 
+describe("the menu of a workspace", () => {
+  const choose = async (id: string, item: string) => {
+    fireEvent.contextMenu(screen.getByTestId(`workspace-tree-item-${id}`));
+    await userEvent.click(await screen.findByRole("menuitem", { name: item }));
+  };
+
+  it("stops all its terminals after a question", async () => {
+    show();
+    await choose("w1", "Stop all terminals…");
+    expect(useCloseRequestStore.getState().request).toMatchObject({
+      kind: "workspace",
+      workspaceId: "w1",
+      name: "Name w1",
+      terminalIds: collectTerminalIds(root("w1")),
+      stops: true,
+    });
+    expect(actions.onCloseWorkspace).not.toHaveBeenCalled();
+  });
+
+  it("closes it with all its terminals", async () => {
+    show();
+    await choose("w1", "Close workspace…");
+    expect(actions.onCloseWorkspace).toHaveBeenCalledExactlyOnceWith("w1");
+  });
+});
+
 describe("the menu of a terminal", () => {
   const choose = async (id: string, item: string) => {
     fireEvent.contextMenu(row(id));

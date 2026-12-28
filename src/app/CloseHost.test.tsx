@@ -13,7 +13,6 @@ import { useProjectStore } from "@/features/projects/projectStore";
 import { useSettingsStore } from "@/features/settings/settingsStore";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import type { EditorApi, Written } from "@/lib/tauri/editor";
-import type { SettingsApi } from "@/lib/tauri/settings";
 import {
   resetCloseRequestStoreForTests,
   textAtRisk,
@@ -28,20 +27,25 @@ import {
 } from "@/test/unsavedFiles";
 import { CloseHost } from "./CloseHost";
 
-const { executeCloseMock, stopTerminalMock } = vi.hoisted(() => ({
-  executeCloseMock: vi.fn(async () => {}),
-  stopTerminalMock: vi.fn(async () => {}),
-}));
+const { executeCloseMock, stopTerminalMock, stopWorkspaceMock } = vi.hoisted(
+  () => ({
+    executeCloseMock: vi.fn(async () => {}),
+    stopTerminalMock: vi.fn(async () => {}),
+    stopWorkspaceMock: vi.fn(async () => {}),
+  }),
+);
 
 vi.mock("@/stores/executeClose", () => ({
   executeClose: executeCloseMock,
   stopTerminal: stopTerminalMock,
+  stopWorkspace: stopWorkspaceMock,
 }));
 
 describe("CloseHost confirmation preferences", () => {
   beforeEach(() => {
     executeCloseMock.mockClear();
     stopTerminalMock.mockClear();
+    stopWorkspaceMock.mockClear();
     resetCloseRequestStoreForTests();
     useWorkspaceStore.setState({
       workspaces: [
@@ -166,41 +170,24 @@ describe("CloseHost confirmation preferences", () => {
     expect(useCloseRequestStore.getState().request).toBeNull();
   });
 
-  it("disables only workspace confirmations when the workspace dialog choice is confirmed", async () => {
-    const api: SettingsApi = {
-      saveProfile: vi.fn(async (profile) => profile),
-      deleteProfile: vi.fn(async () => {}),
-      saveSetting: vi.fn(async () => {}),
-    };
-    const request: CloseRequest = {
+  it("asks before it stops a workspace, also when closing does not ask", async () => {
+    useSettingsStore.setState({ confirmWorkspaceClose: false });
+    useCloseRequestStore.getState().requestClose({
       kind: "workspace",
       workspaceId: "workspace-1",
       projectId: "project-1",
-      name: "Backend",
-      terminalIds: ["t1", "t2"],
-    };
-    useSettingsStore.getState().setApi(api);
-    useCloseRequestStore.getState().requestClose(request);
-    const user = userEvent.setup();
-
+      name: "Main",
+      terminalIds: ["terminal-1"],
+      stops: true,
+    });
     render(<CloseHost />);
-
-    await user.click(
-      screen.getByRole("checkbox", { name: /don't ask again/i }),
-    );
-    await user.click(screen.getByTestId("close-workspace-confirm"));
-
-    await waitFor(() => {
-      expect(api.saveSetting).toHaveBeenCalledWith(
-        "confirmClose.workspace",
-        false,
-      );
-    });
-    expect(useSettingsStore.getState().confirmWorkspaceClose).toBe(false);
-    expect(useSettingsStore.getState().confirmTerminalClose).toBe(true);
-    expect(executeCloseMock).toHaveBeenCalledWith(request, {
-      destroyWindow: undefined,
-    });
+    expect(stopWorkspaceMock).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByTestId("stop-workspace-confirm"));
+    expect(stopWorkspaceMock).toHaveBeenCalledExactlyOnceWith("workspace-1", [
+      "terminal-1",
+    ]);
+    expect(executeCloseMock).not.toHaveBeenCalled();
+    expect(useCloseRequestStore.getState().request).toBeNull();
   });
 });
 

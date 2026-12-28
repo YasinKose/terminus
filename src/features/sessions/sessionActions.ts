@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import { getPaneInFront, useAttentionStore } from "@/features/notifications/attention";
 import { findTerminal } from "@/features/notifications/findTerminal";
 import {
@@ -16,6 +17,7 @@ import { parseRoot } from "@/features/panes/parseRoot";
 import {
   appendPane,
   collectTerminalIds,
+  collectTerminals,
   collectVisibleIds,
   removePane,
   renameTerminal,
@@ -26,7 +28,7 @@ import {
 import { revealTerminals } from "@/features/editor/editorStore";
 import { useProjectStore } from "@/features/projects/projectStore";
 import { resolveSplitCwd } from "@/features/terminal/splitCwd";
-import { startAgain } from "@/features/terminal/stopped";
+import { canStop, startAgain } from "@/features/terminal/stopped";
 import { useUiStore } from "@/features/ui/uiStore";
 import {
   activePaneOf,
@@ -38,6 +40,7 @@ import {
   updateLayout,
 } from "@/features/workspaces/layout";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
+import i18n from "@/i18n";
 import type { WorkspaceView } from "@/lib/tauri/contracts";
 import { useCloseRequestStore } from "@/stores/closeRequestStore";
 import { currentSessionTitle } from "./sessionTitle";
@@ -318,6 +321,28 @@ export function requestCloseSession(
     workspaceId: found.workspace.id,
     projectId: found.workspace.projectId,
     title: currentSessionTitle(found.leaf),
+    ...(stops ? { stops } : {}),
+  });
+}
+
+/** The same for a workspace and all its terminals, hidden ones included. */
+export function requestCloseWorkspace(
+  workspaceId: string,
+  { stops = false } = {},
+): void {
+  const workspace = openWorkspace(workspaceId);
+  if (!workspace) return;
+  const leaves = collectTerminals(parseRoot(workspace.rootJson));
+  if (stops && !leaves.some(canStop)) {
+    toast.info(i18n.t("workspaces.nothingToStop"));
+    return;
+  }
+  useCloseRequestStore.getState().requestClose({
+    kind: "workspace",
+    workspaceId,
+    projectId: workspace.projectId,
+    name: workspace.name,
+    terminalIds: leaves.map(({ id }) => id),
     ...(stops ? { stops } : {}),
   });
 }

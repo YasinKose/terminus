@@ -634,6 +634,24 @@ it("does not ask to close one that cannot be stopped", () => {
   expect(info).toHaveBeenCalledTimes(2);
 });
 
+it("asks before it stops all terminals of the workspace", () => {
+  commands().stopWorkspace();
+  expect(request()).toMatchObject({
+    kind: "workspace",
+    workspaceId: "w1",
+    terminalIds: ["t1"],
+    stops: true,
+  });
+});
+
+it("says so when nothing in the workspace can be stopped", () => {
+  commands({ tmuxSession: "work" }).stopWorkspace();
+  useSessionMemory.setState({ entries: { t1: { stopped: true } } });
+  commands().stopWorkspace();
+  expect(request()).toBeNull();
+  expect(info).toHaveBeenCalledTimes(2);
+});
+
 it("finds nothing in one that is stopped", () => {
   commands().findInTerminal();
   expect(useUiStore.getState().terminalSearch?.sessionId).toBe("t1");

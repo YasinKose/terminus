@@ -27,6 +27,8 @@ export type CloseRequest =
       terminalIds: string[];
       /** They changed since the user agreed, so a dialog must ask. */
       changed?: true;
+      /** The user chose to stop them, which is always confirmed. */
+      stops?: true;
     }
   | {
       kind: "project";

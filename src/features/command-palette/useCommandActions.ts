@@ -24,6 +24,7 @@ import {
   goBack,
   nextWaitingSession,
   requestCloseSession,
+  requestCloseWorkspace,
   showSession,
 } from "@/features/sessions/sessionActions";
 import { focusTerminal } from "@/features/terminal/focusTerminal";
@@ -133,6 +134,12 @@ export function useCommandActions(options: {
       toast.info(t("sessions.runsInTmux"));
     } else requestCloseSession(paneId, { stops: true });
   }, [t]);
+
+  const stopWorkspace = useCallback(() => {
+    if (activeWorkspaceId) {
+      requestCloseWorkspace(activeWorkspaceId, { stops: true });
+    }
+  }, [activeWorkspaceId]);
 
   const continueTerminal = useCallback(async () => {
     const paneId = shownTerminal();
@@ -269,6 +276,7 @@ export function useCommandActions(options: {
       splitVertical: () => addToActive("column"),
       closePane,
       stopTerminal,
+      stopWorkspace,
       continueTerminal,
       hidePane,
       toggleWaiting,
@@ -310,6 +318,7 @@ export function useCommandActions(options: {
       addToActive,
       closePane,
       stopTerminal,
+      stopWorkspace,
       continueTerminal,
       findInTerminal,
       goToCommand,

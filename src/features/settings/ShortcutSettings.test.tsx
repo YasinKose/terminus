@@ -45,6 +45,7 @@ function SettingsWithShortcutHost() {
       splitVertical: () => undefined,
       closePane: () => undefined,
       stopTerminal: () => undefined,
+      stopWorkspace: () => undefined,
       continueTerminal: () => undefined,
       hidePane: () => undefined,
       toggleWaiting: () => undefined,

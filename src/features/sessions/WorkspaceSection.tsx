@@ -10,6 +10,7 @@ import { WaitingBadge } from "@/features/projects/WaitingBadge";
 import { WorkspaceContextMenu } from "@/features/workspaces/WorkspaceContextMenu";
 import type { WorkspaceView } from "@/lib/tauri/contracts";
 import { cn } from "@/lib/utils/cn";
+import { requestCloseWorkspace } from "./sessionActions";
 import { SessionRow, type SessionRowProps } from "./SessionRow";
 
 const ACTION =
@@ -72,6 +73,7 @@ export function WorkspaceSection({
           canMoveRight={!isLast}
           onRename={onRenameWorkspace}
           onMove={onMoveWorkspace}
+          onStop={() => requestCloseWorkspace(id, { stops: true })}
           onClose={onCloseWorkspace}
         >
           <button

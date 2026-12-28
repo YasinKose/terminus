@@ -10,6 +10,7 @@ describe("WorkspaceContextMenu", () => {
         canMoveRight
         onRename={vi.fn()}
         onMove={vi.fn()}
+        onStop={vi.fn()}
         onClose={vi.fn()}
       >
         <button type="button">Development</button>

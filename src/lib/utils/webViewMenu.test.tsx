@@ -81,6 +81,7 @@ describe("the menu of the web view", () => {
         canMoveRight
         onRename={() => {}}
         onMove={() => {}}
+        onStop={() => {}}
         onClose={() => {}}
       >
         <button>workspace</button>

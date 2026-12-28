@@ -340,6 +340,7 @@
     "nextCommand": "Sonraki komuta git",
     "askForTerminal": "Claude'a terminal buldur veya sor",
     "stopTerminal": "Terminali durdur (belleği boşalt)",
+    "stopWorkspace": "Çalışma alanındaki tüm terminalleri durdur (belleği boşalt)",
     "continueTerminal": "Durdurulan terminale devam et"
   },
   "commandPalette": {
@@ -370,6 +371,7 @@
     "newInProject": "{{name}} içinde yeni çalışma alanı",
     "terminalCount_one": "{{count}} terminal",
     "terminalCount_other": "{{count}} terminal",
+    "nothingToStop": "Bu çalışma alanında durdurulacak bir şey yok.",
     "defaultName": "Çalışma Alanı {{number}}",
     "overflow": "{{count}} çalışma alanı daha göster",
     "overflow_other": "{{count}} çalışma alanı daha göster",
@@ -383,6 +385,7 @@
       "rename": "Yeniden adlandır…",
       "moveUp": "Yukarı taşı",
       "moveDown": "Aşağı taşı",
+      "stop": "Tüm terminalleri durdur…",
       "close": "Çalışma alanını kapat…"
     },
     "area": {
@@ -395,8 +398,6 @@
     }
   },
   "closeDialogs": {
-    "dontAskAgain": "Bir daha sorma",
-    "workspacePreference": "Çalışma alanı onaylarını Ayarlar'dan geri açabilirsiniz.",
     "terminal": {
       "title": "Terminal kapatılsın mı?",
       "description": "“{{name}}” kapatılsın mı? Kabuk işlemi sonlandırılacak.",
@@ -414,7 +415,19 @@
     "workspace": {
       "title": "Çalışma alanı kapatılsın mı?",
       "description": "“{{name}}” kapatılsın mı? Bu işlem {{terminals}} sonlandıracak.",
-      "action": "Çalışma alanını kapat"
+      "action": "Çalışma alanını kapat",
+      "stop": "Tümünü durdur",
+      "stopClaude": "Terminallerde çalışanlar sonlanır ve kullandıkları bellek boşalır. Terminaller yerinde kalır; her birine ve içindeki Claude konuşmasına sonra bir düğmeyle devam edersiniz. Ekranlarındaki yazılar silinir.",
+      "stopShell": "Terminallerde çalışanlar sonlanır ve kullandıkları bellek boşalır. Terminaller yerinde kalır; her birini sonra bir düğmeyle yeniden başlatırsınız. Ekranlarındaki yazılar silinir.",
+      "closeDescription": "Çalışma alanı, içindeki terminallerle birlikte kalkar.",
+      "working_one": "Claude şu an {{count}} terminalde çalışıyor. İki seçenekte de yaptığı iş yarıda kesilir.",
+      "working_other": "Claude şu an {{count}} terminalde çalışıyor. İki seçenekte de yaptığı iş yarıda kesilir.",
+      "unknownClaude_one": "{{count}} terminalde Claude'un hangi konuşmada olduğu bilinmiyor. Durdurursanız o konuşmaya buradan devam edilemeyebilir.",
+      "unknownClaude_other": "{{count}} terminalde Claude'un hangi konuşmada olduğu bilinmiyor. Durdurursanız o konuşmalara buradan devam edilemeyebilir.",
+      "tmux_one": "{{count}} terminal tmux'a bağlı. O durdurulmaz, içindekiler çalışmayı sürdürür.",
+      "tmux_other": "{{count}} terminal tmux'a bağlı. Onlar durdurulmaz, içindekiler çalışmayı sürdürür.",
+      "stoppedDescription_one": "“{{name}}” kapatılsın mı? İçindeki {{count}} terminal durdurulmuş, bir şey çalışmıyor. Kapatırsanız ona buradan devam edilemez.",
+      "stoppedDescription_other": "“{{name}}” kapatılsın mı? İçindeki {{count}} terminal durdurulmuş, bir şey çalışmıyor. Kapatırsanız onlara buradan devam edilemez."
     },
     "project": {
       "title": "Proje kapatılsın mı?",
@@ -869,7 +882,8 @@
     "changeLayout": "Yerleşim değiştirilemedi",
     "openFile": "Dosya açılamadı",
     "passToAgent": "Ajana yazılamadı",
-    "stopTerminal": "Terminal durdurulamadı"
+    "stopTerminal": "Terminal durdurulamadı",
+    "stopWorkspace": "Terminallerin hepsi durdurulamadı"
   },
   "updates": {
     "titlebar": "{{version}} sürümüne güncelle",

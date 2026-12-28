@@ -340,6 +340,7 @@
     "nextCommand": "Go to the next command",
     "askForTerminal": "Find a terminal or ask Claude",
     "stopTerminal": "Stop terminal (free its memory)",
+    "stopWorkspace": "Stop all terminals of the workspace (free their memory)",
     "continueTerminal": "Continue stopped terminal"
   },
   "commandPalette": {
@@ -370,6 +371,7 @@
     "newInProject": "New workspace in {{name}}",
     "terminalCount_one": "{{count}} terminal",
     "terminalCount_other": "{{count}} terminals",
+    "nothingToStop": "Nothing in this workspace can be stopped.",
     "defaultName": "Workspace {{number}}",
     "overflow": "Show {{count}} more workspace",
     "overflow_other": "Show {{count}} more workspaces",
@@ -383,6 +385,7 @@
       "rename": "Rename…",
       "moveUp": "Move up",
       "moveDown": "Move down",
+      "stop": "Stop all terminals…",
       "close": "Close workspace…"
     },
     "area": {
@@ -395,8 +398,6 @@
     }
   },
   "closeDialogs": {
-    "dontAskAgain": "Don't ask again",
-    "workspacePreference": "You can restore workspace confirmations in Settings.",
     "terminal": {
       "title": "Close terminal?",
       "description": "Close “{{name}}”? The shell process will be terminated.",
@@ -414,7 +415,19 @@
     "workspace": {
       "title": "Close workspace?",
       "description": "Close “{{name}}”? This will terminate {{terminals}}.",
-      "action": "Close workspace"
+      "action": "Close workspace",
+      "stop": "Stop all",
+      "stopClaude": "What runs in the terminals ends and the memory it uses is freed. They keep their places; a button in each one starts it again later and continues the Claude conversation. What is on their screens is lost.",
+      "stopShell": "What runs in the terminals ends and the memory it uses is freed. They keep their places; a button in each one starts it again later. What is on their screens is lost.",
+      "closeDescription": "The workspace and its terminals are removed.",
+      "working_one": "Claude is working in {{count}} terminal right now. Both cut off what it does.",
+      "working_other": "Claude is working in {{count}} terminals right now. Both cut off what it does.",
+      "unknownClaude_one": "For {{count}} terminal it is not known which conversation Claude has open. If you stop it, that one may not be continued from here.",
+      "unknownClaude_other": "For {{count}} terminals it is not known which conversation Claude has open. If you stop them, those may not be continued from here.",
+      "tmux_one": "{{count}} terminal is attached to tmux. It is not stopped, and what runs in it goes on.",
+      "tmux_other": "{{count}} terminals are attached to tmux. They are not stopped, and what runs in them goes on.",
+      "stoppedDescription_one": "Close “{{name}}”? Nothing runs in its {{count}} terminal. If you close it, what you stopped there cannot be continued from here.",
+      "stoppedDescription_other": "Close “{{name}}”? Nothing runs in its {{count}} terminals. If you close it, what you stopped there cannot be continued from here."
     },
     "project": {
       "title": "Close project?",
@@ -869,7 +882,8 @@
     "changeLayout": "Could not change the layout",
     "openFile": "Could not open the file",
     "passToAgent": "Could not write to the agent",
-    "stopTerminal": "Could not stop the terminal"
+    "stopTerminal": "Could not stop the terminal",
+    "stopWorkspace": "Not every terminal could be stopped"
   },
   "updates": {
     "titlebar": "Update {{version}}",

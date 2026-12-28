@@ -15,6 +15,7 @@ import { useSessionMemory } from "@/features/sessions/sessionMemory";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import type { CloseRequest } from "@/stores/closeRequestStore";
 import { useTranslation } from "react-i18next";
+import { Choice, Warning } from "./StopOrClose";
 import { useIsStopped } from "./stopped";
 import { useTerminalStore } from "./terminalStore";
 
@@ -128,16 +129,4 @@ export function CloseTerminalDialog({
       </AlertDialogContent>
     </AlertDialog>
   );
-}
-
-function Choice({ name, text }: { name: string; text: string }) {
-  return (
-    <p>
-      <span className="font-medium text-foreground">{name}:</span> {text}
-    </p>
-  );
-}
-
-function Warning({ children }: { children: string }) {
-  return <p className="text-status-warning">{children}</p>;
 }

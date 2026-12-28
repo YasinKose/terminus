@@ -1,6 +1,8 @@
 //! Starts Claude Code with the text for an issue, in a terminal that was just
 //! opened for it. Others have written parts of that text, so no shell ever reads
-//! it: it lies in a private file for a moment, and the command only names that.
+//! it: it lies in a private file for a moment, and the command only names that. For
+//! `claude` itself the text is an argument. While that runs, another account on the
+//! same computer could read it in the list of processes.
 
 use std::fs::{self, DirBuilder, OpenOptions};
 use std::io::{self, Write};

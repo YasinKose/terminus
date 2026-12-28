@@ -87,10 +87,14 @@ archived `legacy/` trees are intentionally excluded from version control.
   issue itself says afterwards counts as changed. The commands that install `acli`
   and log in are shown, and run in a new terminal only when the user presses the
   button beside them.
-- **Giving an issue to Claude**: only when the user presses the button, a new
-  terminal starts Claude Code with the text that they can see and change first.
-  It never starts with skipped permissions and never by itself, and Terminus
-  decides nothing for it afterwards. Not on Windows yet.
+- **Giving an issue to Claude**: only when the user presses the button or its keys,
+  a new terminal starts Claude Code with the text that they can see and change
+  first. It never starts by itself, and Terminus decides nothing for it afterwards.
+  Terminus adds no option that skips permissions; what the user has set up for
+  `claude` themselves holds there as well. What comes from Jira is marked in the
+  text as the words of others. While Claude runs, the text is an argument of its
+  command, so another account on the same computer could read it in the list of
+  processes. Not on Windows yet.
 - Opening files that the output names in the user's own editor. Rust looks them
   up and only uses known editor links, or Preview for pictures; the default
   program of a file is never asked, and other files are only shown in their

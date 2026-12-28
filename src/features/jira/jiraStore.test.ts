@@ -6,6 +6,7 @@ import type {
   JiraContext,
   JiraIssue,
   JiraPage,
+  JiraRow,
   JiraStatus,
 } from "@/lib/tauri/jira";
 import {
@@ -20,6 +21,7 @@ import {
   STATUSES,
   teamPage,
 } from "@/test/jiraApi";
+import { groupIssues } from "./groupIssues";
 import {
   issueId,
   resetJiraStoreForTests,
@@ -850,6 +852,19 @@ describe("changing a status", () => {
     api.move.mockReturnValueOnce(answer.promise);
     return { ...answer, sent: jira().move("ABC-1", REVIEW.name) };
   };
+  /** What the lists show, from the tab that was read first. */
+  const statusesOf = (key: string) =>
+    (["assigned", "team"] as const).map(
+      (tab) =>
+        jira().pages[tab]?.value.rows.find((row) => row.key === key)?.status
+          .name,
+    );
+  /** What a search of Jira gives, for both tabs. */
+  const finds = (...rows: JiraRow[]) =>
+    api.list.mockImplementation(async (_context, tab) => ({
+      ...teamPage(tab === "team" ? "sprint" : null),
+      rows,
+    }));
   const said = {
     success: vi.spyOn(toast, "success"),
     warning: vi.spyOn(toast, "warning"),
@@ -925,6 +940,7 @@ describe("changing a status", () => {
       Math.max(...numbers()),
     );
 
+    finds(jiraRow("ABC-1", { status: REVIEW }));
     resolve(REVIEW);
     await sent;
     expect(statusShown()).toEqual(REVIEW);
@@ -941,6 +957,139 @@ describe("changing a status", () => {
       "assigned",
       "team",
     ]);
+  });
+
+  describe("in the lists", () => {
+    const row = (status: JiraStatus) => jiraRow("ABC-1", { status });
+    const change = async (status = REVIEW) => {
+      const { resolve, sent } = send();
+      resolve(status);
+      return sent;
+    };
+
+    beforeEach(async () => {
+      finds(row(OPEN), jiraRow("ABC-2"));
+      await jira().refresh(true);
+      await jira().changeTab("team");
+      await jira().changeTab("assigned");
+      api.list.mockClear();
+    });
+
+    it("is there at once, for this issue in both tabs", async () => {
+      api.list.mockReturnValue(new Promise(() => undefined));
+      void change();
+      await settle();
+      expect(jira().pending.list).toBeDefined();
+      expect(statusesOf("ABC-1")).toEqual(["In Review", "In Review"]);
+      expect(rowOf(jira(), "ABC-1")?.status).toEqual(REVIEW);
+      expect(statusesOf("ABC-2")).toEqual(["Open", "Open"]);
+    });
+
+    it("is not taken back by an answer that is older than it", async () => {
+      await change();
+      expect(api.list).toHaveBeenCalledTimes(1);
+      expect(statusesOf("ABC-1")).toEqual(["In Review", "In Review"]);
+
+      // It is read again whenever the user comes back to it.
+      later(60_000);
+      await jira().refresh(false);
+      await jira().changeTab("team");
+      expect(api.list).toHaveBeenCalledTimes(3);
+      expect(statusesOf("ABC-1")).toEqual(["In Review", "In Review"]);
+
+      // Nothing does that by itself.
+      await vi.advanceTimersByTimeAsync(59_000);
+      expect(api.list).toHaveBeenCalledTimes(3);
+    });
+
+    it("is read no more once an answer has it", async () => {
+      await change();
+      finds(row(REVIEW));
+      await jira().refresh(false);
+      expect(api.list).toHaveBeenCalledTimes(2);
+      await jira().refresh(false);
+      expect(api.list).toHaveBeenCalledTimes(2);
+      expect(statusesOf("ABC-1")).toEqual(["In Review", "In Review"]);
+    });
+
+    it("hides no change by somebody else for more than two minutes", async () => {
+      await change();
+      finds(row(DONE));
+      later(120_000);
+      await jira().refresh(false);
+      expect(statusesOf("ABC-1")).toEqual(["In Review", "In Review"]);
+      later(1);
+      await jira().refresh(false);
+      expect(statusesOf("ABC-1")).toEqual(["Done", "In Review"]);
+      await jira().changeTab("team");
+      expect(statusesOf("ABC-1")).toEqual(["Done", "Done"]);
+      api.list.mockClear();
+      await jira().changeTab("assigned");
+      expect(api.list).not.toHaveBeenCalled();
+    });
+
+    it("follows the issue itself, which is never behind", async () => {
+      await change();
+      has(DONE);
+      await jira().refresh(true);
+      expect(statusShown()).toEqual(DONE);
+      expect(statusesOf("ABC-1")).toEqual(["Done", "Done"]);
+      later(120_001);
+      await jira().refresh(false);
+      expect(statusesOf("ABC-1")[0]).toBe("Open");
+    });
+
+    it("stays when it is done, until an answer no longer has it", async () => {
+      await change(DONE);
+      const groups = () =>
+        groupIssues(rows() ?? [], "").map(({ status, rows: these }) => [
+          status.name,
+          ...these.map(({ key }) => key),
+        ]);
+      expect(groups()).toEqual([
+        ["Open", "ABC-2"],
+        ["Done", "ABC-1"],
+      ]);
+      finds(jiraRow("ABC-2"));
+      await jira().refresh(false);
+      expect(groups()).toEqual([["Open", "ABC-2"]]);
+    });
+
+    it.each([
+      ["account", jiraContext(2)],
+      ["site", jiraContext(2, OTHER_SITE)],
+    ])("is nothing that another %s is told", async (_what, context) => {
+      await change();
+      api.check.mockResolvedValue(context);
+      // It does not say itself what it has.
+      api.issue.mockRejectedValue(jiraError("JIRA_NETWORK"));
+      await jira().refresh(true);
+      expect(jira().context).toEqual(context);
+      expect(statusesOf("ABC-1")).toEqual(["Open", undefined]);
+    });
+
+    it("is not kept against a later change that nobody has seen", async () => {
+      await change();
+      has(REVIEW);
+      await jira().refresh(false);
+      jira().chooseStatus("ABC-1");
+      api.move.mockRejectedValueOnce(UNKNOWN);
+      await jira().move("ABC-1", DONE.name);
+      finds(row(DONE));
+      await jira().refresh(false);
+      expect(statusesOf("ABC-1")[0]).toBe("Done");
+    });
+
+    it("is also there when only a later look has found it", async () => {
+      const { reject, sent } = send();
+      reject(UNKNOWN);
+      await sent;
+      expect(statusesOf("ABC-1")).toEqual(["Open", "Open"]);
+      has(REVIEW);
+      await jira().refresh(true);
+      expect(news()).toEqual(["success: ABC-1 is now In Review"]);
+      expect(statusesOf("ABC-1")).toEqual(["In Review", "In Review"]);
+    });
   });
 
   it("sends nothing twice", async () => {
@@ -1015,7 +1164,7 @@ describe("changing a status", () => {
     api.list.mockClear();
     api.issue.mockClear();
     const { reject, sent } = send();
-    reject(jiraError("JIRA_REFUSED"));
+    reject({ ...jiraError("JIRA_REFUSED"), details: "Not so." });
     await sent;
     await settle();
     const rowsAfterRefusal = rows();
@@ -1026,7 +1175,7 @@ describe("changing a status", () => {
     // Beside the question, which is still open.
     expect(move()).toMatchObject({
       state: "refused",
-      error: { message: "acli said JIRA_REFUSED" },
+      error: { details: "Not so." },
     });
     expect(news()).toEqual([]);
 
@@ -1035,26 +1184,75 @@ describe("changing a status", () => {
   });
 
   it("says elsewhere what came of it when the question is gone", async () => {
-    const refused = send();
-    jira().chooseStatus(null);
-    refused.reject(jiraError("JIRA_REFUSED"));
-    await refused.sent;
-    expect(news()).toEqual(["error: ABC-1 was not changed"]);
-    expect(said.error.mock.calls[0][1]).toMatchObject({
-      description: "acli said JIRA_REFUSED",
-    });
+    // Only Jira's own sentence says why, if there is one.
+    for (const [details, description] of [
+      ["Not so.", "Not so."],
+      [undefined, undefined],
+    ]) {
+      said.error.mockClear();
+      const refused = send();
+      jira().chooseStatus(null);
+      refused.reject({ ...jiraError("JIRA_REFUSED"), details });
+      await refused.sent;
+      expect(news()).toEqual(["error: ABC-1 was not changed"]);
+      expect(said.error.mock.calls[0][1]).toEqual({ description });
+    }
     // The user knows it by now.
     expect(jira().moves).toEqual({});
 
     const unknown = send();
     await jira().select("ABC-2");
-    unknown.reject(UNKNOWN);
+    unknown.reject({ ...UNKNOWN, details: "A field is required." });
     await unknown.sent;
     expect(news()).toContainEqual(
       expect.stringMatching(/^warning: ABC-1: it is not known/),
     );
+    expect(said.warning.mock.calls[0][1]).toMatchObject({
+      description: "Jira said: A field is required.",
+    });
     // Until it was read again.
     expect(move()).toMatchObject({ state: "unknown", found: null });
+  });
+
+  it("takes back that nobody knows it, once it is known", async () => {
+    const dismiss = vi.spyOn(toast, "dismiss");
+    const shown = () =>
+      toast.getToasts().flatMap((one) => ("title" in one ? [one.title] : []));
+    const warned = "ABC-1: it is not known whether Jira has changed the status";
+    const ends = async () => {
+      const { reject, sent } = send();
+      await jira().select("ABC-2");
+      reject(UNKNOWN);
+      await sent;
+      api.issue.mockRejectedValueOnce(jiraError("JIRA_NETWORK"));
+      await jira().select("ABC-1");
+      expect(shown()).toContain(warned);
+    };
+    // It has worked.
+    await ends();
+    has(REVIEW);
+    await jira().refresh(true);
+    expect(shown()).not.toContain(warned);
+    expect(shown()).toContain("ABC-1 is now In Review");
+
+    // It has not, and the user reads that in the menu.
+    await ends();
+    jira().chooseStatus("ABC-1");
+    has(OPEN);
+    await jira().refresh(true);
+    expect(move()).toMatchObject({ found: "Open" });
+    jira().chooseStatus(null);
+    expect(shown()).not.toContain(warned);
+
+    // One that comes with the last look is not taken back at once.
+    const closed = send();
+    jira().close();
+    closed.reject(UNKNOWN);
+    await closed.sent;
+    dismiss.mockClear();
+    await jira().open();
+    expect(shown()).toContain(warned);
+    expect(dismiss).not.toHaveBeenCalled();
   });
 
   it.each(["JIRA_UNCONFIRMED", "JIRA_PROCESS", null])(

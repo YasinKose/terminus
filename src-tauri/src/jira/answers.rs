@@ -40,14 +40,19 @@ pub(super) fn said(output: Output) -> Result<Vec<u8>, ErrorPayload> {
         return Ok(output.stdout);
     }
     let reason = reason(&output.stderr);
+    Err(known_cause(&reason).unwrap_or_else(|| {
+        let told = told(&reason).unwrap_or(NO_REASON.into());
+        error("JIRA_RESPONSE", told)
+    }))
+}
+
+/// A sentence of `acli` itself, which has a code instead.
+fn known_cause(reason: &str) -> Option<ErrorPayload> {
     if reason.contains("unauthorized") && reason.contains("auth login") {
-        return Err(error("JIRA_AUTH", "acli is not logged in to Jira"));
+        return Some(error("JIRA_AUTH", "acli is not logged in to Jira"));
     }
-    if NO_NETWORK.contains(&reason.as_str()) {
-        return Err(error("JIRA_NETWORK", "acli could not reach Jira"));
-    }
-    let told = told(&reason).unwrap_or(NO_REASON.into());
-    Err(error("JIRA_RESPONSE", told))
+    let is_offline = NO_NETWORK.contains(&reason);
+    is_offline.then(|| error("JIRA_NETWORK", "acli could not reach Jira"))
 }
 
 /// The line that says why a call failed.
@@ -66,10 +71,17 @@ fn told(reason: &str) -> Option<String> {
     says_something.then(|| reason.chars().take(MAX_REASON_CHARS).collect())
 }
 
-/// Why Jira has not changed a status, if `acli` says that it has not. Its report
-/// is described nowhere. So all that is not clearly a refusal is none, and says
-/// nothing else either: only the issue itself does.
-pub(super) fn refusal(output: &Output) -> Option<ErrorPayload> {
+/// `acli` says that Jira has not changed a status.
+#[derive(Debug, PartialEq)]
+pub(super) struct Refusal {
+    /// The sentence of Jira, in the language of the account. What `acli` itself
+    /// says is English for everybody, and tells the user nothing.
+    pub why: Option<String>,
+}
+
+/// Its report is described nowhere, and an error can come after the change has
+/// worked. So this only gives a reason: what has changed, the issue itself says.
+pub(super) fn refusal(output: &Output) -> Option<Refusal> {
     let report: Option<Value> = serde_json::from_slice(&output.stdout).ok();
     let failure = report.as_ref().and_then(failure_in);
     let has_ended_well = output.status.success();
@@ -80,16 +92,15 @@ pub(super) fn refusal(output: &Output) -> Option<ErrorPayload> {
     if !has_ended_well {
         let reason = reason(&output.stderr);
         // The sentence of Jira is elsewhere then.
-        let is_empty_talk = reason == "command execution failed";
+        let is_of_acli = reason == "command execution failed" || known_cause(&reason).is_some();
         let said = plain(&output.stdout);
         let mut lines = said.lines().map(str::trim);
         let marked = lines.find_map(|line| line.strip_prefix('✗'));
         let marked = marked.map(str::to_owned);
-        reasons.extend([(!is_empty_talk).then(|| reason.clone()), marked]);
-        reasons.push(Some(reason));
+        reasons.extend([(!is_of_acli).then_some(reason), marked]);
     }
-    let told = reasons.into_iter().flatten().find_map(|why| told(&why));
-    Some(error("JIRA_REFUSED", told.unwrap_or(NO_REASON.into())))
+    let why = reasons.into_iter().flatten().find_map(|why| told(&why));
+    Some(Refusal { why })
 }
 
 /// Whether a report says that nothing has changed, and the reason if it has one.
@@ -871,9 +882,10 @@ mod tests {
 
     #[test]
     fn knows_a_change_that_was_refused() {
-        let told = |output: Output| refusal(&output).map(|error| (error.code, error.message));
-        let refused = |sentence: &str| Some(("JIRA_REFUSED", sentence.to_owned()));
-        const NO_REASON: &str = "acli ended with an error";
+        let told = |output: Output| refusal(&output).map(|refusal| refusal.why);
+        // Without a sentence there is none to show.
+        let refused = |sentence: &str| Some(Some(sentence.to_owned()).filter(|it| !it.is_empty()));
+        const NO_REASON: &str = "";
         for (report, sentence) in [
             (
                 json!({ "results": [{ "id": "ABC-1", "status": "FAILURE", "message": "Not\nso." }] }),
@@ -923,12 +935,18 @@ mod tests {
             assert_eq!(told(ended(true, text, "✗ Error: no")), None, "{text}");
         }
 
-        // It did not end well: nothing in it can say otherwise.
+        // It did not end well.
         const GENERIC: &str = "✗ Error: command execution failed";
         for (stdout, stderr, sentence) in [
             ("", "✗ Error: Not so.", "Not so."),
             ("✗ Not so.\n", GENERIC, "Not so."),
-            ("A notice.\n", GENERIC, "command execution failed"),
+            ("A notice.\n", GENERIC, NO_REASON),
+            (
+                "",
+                "✗ Error: unauthorized: use 'acli jira auth login' to authenticate",
+                NO_REASON,
+            ),
+            ("", "✗ Error: failed to fetch work item details", NO_REASON),
             ("", "", NO_REASON),
             ("✗ Not so.", "", "Not so."),
             (
@@ -941,7 +959,7 @@ mod tests {
                 "✗ Error: Not so.",
                 "Not so.",
             ),
-            ("✗ {\"key\":\"ABC-1\"}", GENERIC, "command execution failed"),
+            ("✗ {\"key\":\"ABC-1\"}", GENERIC, NO_REASON),
         ] {
             let output = ended(false, stdout, stderr);
             assert_eq!(told(output), refused(sentence), "{stdout} {stderr}");

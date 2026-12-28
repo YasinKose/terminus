@@ -34,7 +34,7 @@
 //!     are a guess.
 //!     - Refused: it ends with an error (`refused`, or `unnamed` with its sentence
 //!       only among what it says), or well with a report of a `failure` or with
-//!       `counts` of none.
+//!       `counts` of none. With `works` it has changed all the same.
 //!     - It works, but the report is `empty`, `strange` or `broken`, or the issue
 //!       is `lost` afterwards: it cannot be read.
 //!     - `nothing` changes, whatever it says.
@@ -426,6 +426,13 @@ fn change(key: &str, status: &str) -> Answer {
             r#"{{"results":[{{"id":"{key}","status":"{result}","message":"{message}"}}],"totalCount":1,"successCount":{worked}}}"#
         )
     };
+    let is_refused = ["refused", "unnamed", "failure", "counts"]
+        .into_iter()
+        .any(moves);
+    let works = !moves("nothing") && (!is_refused || moves("works"));
+    if let Some(folder) = notes().filter(|_| works) {
+        std::fs::write(folder.join(format!("status-{key}")), status).unwrap();
+    }
     if moves("refused") {
         return Err(why);
     }
@@ -438,9 +445,6 @@ fn change(key: &str, status: &str) -> Answer {
     }
     if moves("counts") {
         return Ok(r#"{"totalCount":1,"successCount":0}"#.into());
-    }
-    if let Some(folder) = notes().filter(|_| !moves("nothing")) {
-        std::fs::write(folder.join(format!("status-{key}")), status).unwrap();
     }
     if moves("hangs") {
         hold("never");

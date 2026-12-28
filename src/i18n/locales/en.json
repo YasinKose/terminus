@@ -1324,6 +1324,7 @@
       "again": "Back to the statuses",
       "unknown": "It is not known whether Jira has changed it.",
       "found": "The status in Jira is now: {{status}}.",
+      "said": "Jira said: {{reason}}",
       "readAgain": "Read again",
       "moved": "{{key}} is now {{status}}",
       "notMoved": "{{key}} was not changed",
@@ -1332,7 +1333,7 @@
         "account": "acli is logged in to another Jira account by now.",
         "login": "You are no longer logged in to Jira.",
         "install": "The tool acli was not found.",
-        "gone": "This project no longer has this status.",
+        "name": "Terminus cannot send a status with this name. Change it in Jira.",
         "busy": "Another change is still going on. Try again when it is done."
       }
     },

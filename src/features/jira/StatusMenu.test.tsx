@@ -181,6 +181,12 @@ describe("a change", () => {
     expect(menu()).toHaveTextContent(
       "Change to In Review?It changes in Jira, and your team sees it too.",
     );
+    // Who does not see it hears with the button what it is about.
+    for (const button of [change(), inMenu("Cancel")]) {
+      expect(button).toHaveAccessibleDescription(
+        "Change to In Review? It changes in Jira, and your team sees it too.",
+      );
+    }
     // The same key again takes it back.
     expect(inMenu("Cancel")).toHaveFocus();
     await user.keyboard("{Enter}");
@@ -304,7 +310,7 @@ describe("a change", () => {
     const rowsBefore = jira().pages.assigned?.value.rows;
     api.move.mockRejectedValueOnce({
       ...jiraError("JIRA_REFUSED"),
-      message: "The field “Reviewer” is required.",
+      details: "The field “Reviewer” is required.",
     });
     await user.click(status());
     await user.click(inMenu("In Review")!);
@@ -323,18 +329,64 @@ describe("a change", () => {
     expect(api.move).toHaveBeenCalledTimes(1);
   });
 
-  it("reads the statuses again when the chosen one is gone", async () => {
+  it("says no more than that when Jira gave no reason", async () => {
+    const { user } = await show();
+    api.move.mockRejectedValueOnce(jiraError("JIRA_REFUSED"));
+    await user.click(status());
+    await user.click(inMenu("In Review")!);
+    await user.click(change());
+    expect(within(menu()!).getByRole("alert").textContent).toBe(
+      "Jira did not change the status.",
+    );
+  });
+
+  it("leads to Jira for a status that Terminus cannot send", async () => {
     const { user } = await show();
     api.move.mockRejectedValueOnce(jiraError("JIRA_STATUS"));
     await user.click(status());
     await user.click(inMenu("In Review")!);
-    api.statuses.mockResolvedValue([OPEN]);
     await user.click(change());
     expect(menu()).toHaveTextContent(
-      "The status was not changed.This project no longer has this status.",
+      "The status was not changed.Terminus cannot send a status with this name. Change it in Jira.",
     );
-    await user.click(inMenu("Back to the statuses")!);
-    expect(choices()).toEqual(["Open", "Open in Jira"]);
+    await user.click(inMenu("Open in Jira")!);
+    expect(openWebUrl).toHaveBeenCalledWith(`${SITE}/browse/ABC-1`);
+  });
+
+  it("shows what Jira said also when nobody knows whether it has worked", async () => {
+    const { user } = await show();
+    api.move.mockRejectedValueOnce({
+      ...jiraError("JIRA_UNCONFIRMED"),
+      details: "A field is required.",
+    });
+    await user.click(status());
+    await user.click(inMenu("In Review")!);
+    await user.click(change());
+    const said = () => within(menu()!).getByRole("alert").textContent;
+    const UNKNOWN = "It is not known whether Jira has changed it.";
+    expect(said()).toBe(`${UNKNOWN}Jira said: A field is required.`);
+
+    await user.click(inMenu("Read again")!);
+    expect(said()).toBe(
+      `${UNKNOWN}The status in Jira is now: Open.\nJira said: A field is required.`,
+    );
+  });
+
+  it("gives no older trouble with the list as the reason", async () => {
+    const { user } = await show();
+    api.list.mockRejectedValue(jiraError("JIRA_TIMEOUT"));
+    await act(() => jira().refresh(true));
+    expect(jira().error?.code).toBe("JIRA_TIMEOUT");
+    api.move.mockRejectedValueOnce(jiraError("JIRA_UNCONFIRMED"));
+    await user.click(status());
+    await user.click(inMenu("In Review")!);
+    await user.click(change());
+    const said = () => within(menu()!).getByRole("alert").textContent;
+    expect(said()).toBe("It is not known whether Jira has changed it.");
+
+    api.check.mockRejectedValueOnce(jiraError("JIRA_NETWORK"));
+    await user.click(inMenu("Read again")!);
+    expect(said()).toMatch(/Jira could not be reached\./);
   });
 
   it("can be read again when nobody knows whether it has worked", async () => {
@@ -403,13 +455,41 @@ describe("a change", () => {
     const again = await show();
     // Nothing is claimed, and nothing sent, before Jira has said it.
     await again.user.click(status());
-    expect(choices()).toEqual(["Read again", "Open in Jira"]);
-    expect(isOff(inMenu("Read again")!)).toBe(true);
+    expect(within(menu()!).getByRole("status")).toHaveTextContent(
+      "Reading the issue…",
+    );
+    expect(within(menu()!).queryByRole("alert")).toBeNull();
+    expect(choices()).toEqual(["Open in Jira"]);
     await act(async () => answer(jiraIssue("ABC-1", { status: REVIEW })));
     expect(menu()).toBeNull();
     expect(status()).toHaveTextContent("In Review");
     expect(toast.success).toHaveBeenCalledWith("ABC-1 is now In Review");
     expect(api.move).toHaveBeenCalledTimes(1);
+  });
+
+  it("says that nobody knows it when the first look fails", async () => {
+    const { user, unmount } = await show();
+    const { reject } = answersLater();
+    await user.click(status());
+    await user.click(inMenu("In Review")!);
+    await user.click(change());
+    unmount();
+    await reject(jiraError("JIRA_UNCONFIRMED"));
+
+    let fail!: (error: unknown) => void;
+    api.issue.mockImplementationOnce(
+      () => new Promise((_done, failed) => (fail = failed)),
+    );
+    const again = await show();
+    await again.user.click(status());
+    await act(async () => fail(jiraError("JIRA_NETWORK")));
+    expect(within(menu()!).getByRole("alert")).toHaveTextContent(
+      /^It is not known whether Jira has changed it\.Jira could not be reached\./,
+    );
+    expect(inMenu("Read again")).toHaveFocus();
+    await again.user.keyboard("{Enter}");
+    expect(menu()).toHaveTextContent("The status in Jira is now: Open.");
+    expect(inMenu("Back to the statuses")).toHaveFocus();
   });
 });
 

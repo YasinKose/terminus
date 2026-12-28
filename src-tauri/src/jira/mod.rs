@@ -421,9 +421,11 @@ impl Jira {
     }
 
     /// Gives an issue another status, which the user has confirmed. It is sent at
-    /// most once. After that, only three things come back: the status that the
-    /// issue has now, `JIRA_REFUSED`, or `JIRA_UNCONFIRMED`. Closing the view does
-    /// not end it, but then the issue is not looked at any more.
+    /// most once. After that the issue itself decides, and only three things come
+    /// back: the status that it has now, `JIRA_REFUSED` when it has another one and
+    /// `acli` says so, too, or else `JIRA_UNCONFIRMED`. The sentence of Jira is in
+    /// the details of both, if there is one. Closing the view does not end it, but
+    /// then the issue is not looked at any more.
     pub fn change(
         &self,
         env: &LoginEnvironment,
@@ -441,28 +443,28 @@ impl Jira {
         let transition = [&transition[..], &["--status", status, "--yes", "--json"]].concat();
         let said = self.runs.execute(&change, env, &transition);
         change.is_sent();
-        if let Some(refusal) = said.as_ref().ok().and_then(answers::refusal) {
-            return Err(refusal);
-        }
-        // One that took too long can have worked. But time has passed, and another
-        // Jira can have an issue with this key, too.
-        let login = match said {
-            Ok(_) => Ok(()),
-            Err(_) => self.expect_login(&change, env, context),
-        };
+        let refusal = said.ok().as_ref().and_then(answers::refusal);
         let read = || {
-            login?;
+            // Time has passed, and another Jira can have an issue with this key, too.
+            self.expect_login(&change, env, context)?;
             let found = answers::status(&self.view(&change, env, key, "key,status")?, key)?;
             self.expect(context)?;
             Ok::<_, ErrorPayload>(found)
         };
-        match read() {
-            Ok(found) if found.name == status => Ok(found),
-            _ => {
-                let message = "it is not known whether Jira has changed the status";
-                Err(error("JIRA_UNCONFIRMED", message))
-            }
-        }
+        let (code, message) = match (read(), &refusal) {
+            (Ok(found), _) if found.name == status => return Ok(found),
+            (Ok(_), Some(_)) => ("JIRA_REFUSED", "Jira has not changed the status"),
+            _ => (
+                "JIRA_UNCONFIRMED",
+                "it is not known whether Jira has changed the status",
+            ),
+        };
+        Err(ErrorPayload {
+            details: refusal
+                .and_then(|refusal| refusal.why)
+                .map(serde_json::Value::from),
+            ..error(code, message)
+        })
     }
 
     /// Only one that the user could choose is sent, and nothing that `acli` could
@@ -482,7 +484,7 @@ impl Jira {
         if is_known && is_plain {
             return Ok(());
         }
-        Err(error("JIRA_STATUS", "this project has no such status"))
+        Err(error("JIRA_STATUS", "this status cannot be sent"))
     }
 
     /// Asks `acli` again who is logged in.
@@ -1315,7 +1317,14 @@ mod tests {
     /// all shapes of that.
     #[test]
     fn a_change_is_what_the_issue_says() {
-        for how in ["", "empty", "strange", "broken"] {
+        // Also when it says that it has not.
+        let refusals = [
+            "refused,works",
+            "unnamed,works",
+            "failure,works",
+            "counts,works",
+        ];
+        for how in [&["", "empty", "strange", "broken"][..], &refusals].concat() {
             let stage = Stage::new();
             let (jira, context) = ready(&stage);
             let env = jira_env(&stage, &[("JIRA_CLI_MOVE", how)]);
@@ -1328,11 +1337,13 @@ mod tests {
             );
             let view = ["jira", "workitem", "view", "ABC-1"];
             let view = [&view[..], &["--fields", "key,status", "--json"]].concat();
+            let login = r#"["jira", "auth", "status"]"#.to_owned();
             assert_eq!(
                 calls(&stage)[before..],
                 [
-                    r#"["jira", "auth", "status"]"#.to_owned(),
+                    login.clone(),
                     transition("ABC-1", "Done"),
+                    login,
                     format!("{view:?}"),
                 ],
                 "{how}"
@@ -1343,12 +1354,18 @@ mod tests {
 
     #[test]
     fn zero_exit_refusal() {
-        const SENTENCE: &str = "Durum değiştirilemedi: {0} alanı zorunlu.";
-        for (how, sentence) in [
-            ("failure", SENTENCE),
-            ("counts", "acli ended with an error"),
-            ("refused", SENTENCE),
-            ("unnamed", SENTENCE),
+        const SENTENCE: Option<&str> = Some("Durum değiştirilemedi: {0} alanı zorunlu.");
+        const REFUSED: &str = "JIRA_REFUSED";
+        for (how, code, sentence) in [
+            ("failure", REFUSED, SENTENCE),
+            // That is not a sentence of Jira.
+            ("counts", REFUSED, None),
+            ("refused", REFUSED, SENTENCE),
+            ("unnamed", REFUSED, SENTENCE),
+            // It says so, but the issue does not.
+            ("failure,lost", "JIRA_UNCONFIRMED", SENTENCE),
+            ("counts,lost", "JIRA_UNCONFIRMED", None),
+            ("refused,lost", "JIRA_UNCONFIRMED", SENTENCE),
         ] {
             let stage = Stage::new();
             let (jira, context) = ready(&stage);
@@ -1356,10 +1373,10 @@ mod tests {
             let env = jira_env(&stage, &set);
             let refusal = jira.change(&env, &context, "ABC-1", "Done", 2);
             let refusal = refusal.unwrap_err();
-            assert_eq!(refusal.code, "JIRA_REFUSED", "{how}");
-            assert_eq!(refusal.message, sentence, "{how}");
-            // Nothing else is read, and nothing sent again.
-            assert_eq!((writes(&stage), views(&stage)), (1, 0), "{how}");
+            assert_eq!(refusal.code, code, "{how}");
+            assert_eq!(refusal.details, sentence.map(Value::from), "{how}");
+            // The issue is read, and nothing sent again.
+            assert_eq!((writes(&stage), views(&stage)), (1, 1), "{how}");
         }
     }
 
@@ -1402,6 +1419,24 @@ mod tests {
             assert_eq!(code(change.join().unwrap()), "JIRA_UNCONFIRMED");
         });
         assert_eq!((writes(&stage), views(&stage)), (1, 0));
+    }
+
+    /// Nobody but Rust has asked who is logged in since.
+    #[test]
+    fn an_answer_in_time_of_another_site_confirms_nothing() {
+        for how in ["waits", "waits,refused", "waits,refused,works"] {
+            let stage = Stage::new();
+            let (jira, context) = &ready(&stage);
+            let env = &jira_env(&stage, &[("JIRA_CLI_MOVE", how)]);
+            std::thread::scope(|scope| {
+                let change = scope.spawn(move || jira.change(env, context, "ABC-1", "Done", 2));
+                stage.wait_until("the change", || writes(&stage) == 1);
+                stage.write("site", "other.atlassian.net");
+                stage.release("move");
+                assert_eq!(code(change.join().unwrap()), "JIRA_UNCONFIRMED", "{how}");
+            });
+            assert_eq!((writes(&stage), views(&stage)), (1, 0), "{how}");
+        }
     }
 
     /// A window that comes back asks who is logged in, also just now.

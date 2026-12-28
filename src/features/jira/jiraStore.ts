@@ -12,7 +12,12 @@ import {
   type JiraTab,
   type JiraTarget,
 } from "@/lib/tauri/jira";
-import { sayMoved, sayNotMoved, sayUnknown } from "./moveNews";
+import {
+  sayMoved,
+  sayNotMoved,
+  sayUnknown,
+  takeBackUnknown,
+} from "./moveNews";
 import type { JiraDraft } from "./prompt";
 
 /** What is older is read again when the view opens or its window comes back. */
@@ -61,6 +66,7 @@ export type JiraMove = JiraTarget & {
     | "refused"
     /** Jira may have changed it or not. */
     | "unknown";
+  /** It can hold a sentence of Jira also when it is not known what happened. */
   error: ErrorPayload | null;
   /** The other status that it had when it was read since. */
   found: string | null;
@@ -107,6 +113,8 @@ export type JiraState = {
   pending: Partial<Record<Lane, number>>;
   /** Why something could not be read. What was read before is still here. */
   error: ErrorPayload | null;
+  /** Why nothing can be read. */
+  checkError: ErrorPayload | null;
   /** Why the selected issue could not be read. `error` too, if only that failed. */
   detailError: ErrorPayload | null;
   /**
@@ -190,6 +198,7 @@ const INITIAL = {
   moves: {},
   pending: {},
   error: null,
+  checkError: null,
   detailError: null,
   elsewhere: null,
 } satisfies Partial<JiraState>;
@@ -229,8 +238,13 @@ let wish = NO_WISH;
 let failures: Partial<Record<Lane, ErrorPayload>> = {};
 /** Read again, however new the older data is: the last try has failed. */
 const toReadAgain = new Set<Lane>();
-/** Lists that are older than a change of an issue. */
+/** Lists that do not have a change of an issue yet. */
 const outdated = new Set<JiraTab>();
+/**
+ * What issues of this account have had since a change, by key. The search of Jira
+ * is behind the issues themselves for a while, and would take it back.
+ */
+const changed = new Map<string, { status: JiraStatus; at: number }>();
 /** The highest number that nobody waits for and that Rust may still work on. */
 let leftOver = 0;
 
@@ -242,8 +256,26 @@ function without<T>(
   return others;
 }
 
+/**
+ * The same page if there is nothing to add. Not for long: after that, another
+ * status is what somebody else has given it.
+ */
+function withChanges(page: JiraPage): JiraPage {
+  const rows = page.rows.map((row) => {
+    const change = changed.get(row.key);
+    const isBehind =
+      change !== undefined &&
+      Date.now() - change.at <= MAX_AGE_MS &&
+      change.status.name !== row.status.name;
+    return isBehind ? { ...row, status: change.status } : row;
+  });
+  const isSame = rows.every((row, index) => row === page.rows[index]);
+  return isSame ? page : { ...page, rows };
+}
+
 const shownFailures = () => ({
   error: failures.check ?? failures.list ?? failures.detail ?? null,
+  checkError: failures.check ?? null,
   detailError: failures.detail ?? null,
 });
 
@@ -355,9 +387,10 @@ export const useJiraStore = create<JiraState>((set, get) => {
     const { context: known, elsewhere } = get();
     const isSameSite = known?.site === context.site;
     if (!isSameSite || known?.generation !== context.generation) {
-      abandon("list", "detail");
+      abandon("list", "detail", "moved");
       failures = {};
       toReadAgain.clear();
+      changed.clear();
       set({ ...NOTHING_READ, ...shownFailures(), context });
     }
     // The user can have changed to the site that they were told about.
@@ -409,8 +442,10 @@ export const useJiraStore = create<JiraState>((set, get) => {
       "list",
       isSecond,
       (number) => api.list(context, tab, force, number),
-      (page) => {
-        if (isOutdated) outdated.delete(tab);
+      ({ value, at }) => {
+        const page = { value: withChanges(value), at };
+        if (page.value !== value) outdated.add(tab);
+        else if (isOutdated) outdated.delete(tab);
         return { pages: { ...get().pages, [tab]: page } };
       },
     );
@@ -419,20 +454,45 @@ export const useJiraStore = create<JiraState>((set, get) => {
   const setMove = (move: JiraMove) =>
     set(({ moves }) => ({ moves: { ...moves, [issueId(move)]: move } }));
 
-  const forgetMove = (move: JiraMove) =>
+  const removeMove = (move: JiraMove) =>
     set(({ moves }) => {
       const { [issueId(move)]: _known, ...others } = moves;
       return { moves: others };
     });
 
+  /** The user knows what came of it. */
+  const forgetMove = (move: JiraMove) => {
+    removeMove(move);
+    takeBackUnknown(issueId(move));
+  };
+
+  /** What the issue itself has said is shown wherever it stands. */
+  const showStatus = (key: string, status: JiraStatus, at = Date.now()) => {
+    changed.set(key, { status, at });
+    set(({ pages, detail }) => ({
+      // Only of the tabs that were read.
+      pages: Object.fromEntries(
+        Object.entries(pages).map(([tab, { value, at: readAt }]) => [
+          tab,
+          { value: withChanges(value), at: readAt },
+        ]),
+      ),
+      detail:
+        detail?.value.key === key
+          ? { ...detail, value: { ...detail.value, status } }
+          : detail,
+    }));
+  };
+
   /** Beside the question, if that is still open for it. */
   const isBeforeUser = ({ site, key }: JiraTarget) =>
     get().choosing === key && get().context?.site === site;
 
-  const succeedMove = (move: JiraMove, { name }: JiraStatus) => {
+  const succeedMove = (move: JiraMove, status: JiraStatus) => {
+    if (get().context?.site === move.site) showStatus(move.key, status);
     if (isBeforeUser(move)) set({ choosing: null });
     forgetMove(move);
-    sayMoved(move.key, name);
+    sayMoved(move.key, status.name);
   };
 
   /**
@@ -450,8 +510,13 @@ export const useJiraStore = create<JiraState>((set, get) => {
       setMove({ ...move, state: "unknown", found: status.name });
       return;
     }
-    if (move.state === "sent") sayUnknown(move.key, issueId(move));
-    forgetMove(move);
+    if (move.state === "unknown") {
+      forgetMove(move);
+      return;
+    }
+    // Not `forgetMove`, which would take the news back.
+    removeMove(move);
+    sayUnknown(move.key, issueId(move), move.error);
   };
 
   const moveOf = (target: JiraTarget): JiraMove | undefined =>
@@ -468,7 +533,14 @@ export const useJiraStore = create<JiraState>((set, get) => {
       isSecond,
       (number) => api.issue(context, selected, number),
       (issue) => ({ detail: issue }),
-      (issue) => judge(move, issue),
+      (issue) => {
+        judge(move, issue);
+        // Somebody else has changed it once more.
+        const change = changed.get(issue.key);
+        if (change && change.status.name !== issue.status.name) {
+          showStatus(issue.key, issue.status, change.at);
+        }
+      },
     );
   };
 
@@ -555,11 +627,6 @@ export const useJiraStore = create<JiraState>((set, get) => {
     toReadAgain.add("detail");
   };
 
-  const showStatus = (status: JiraStatus) =>
-    set(({ detail }) => ({
-      detail: detail && { ...detail, value: { ...detail.value, status } },
-    }));
-
   /** For what the user turns to. */
   const turnTo = async (readIt: () => Promise<void>): Promise<void> => {
     if (!isOpen || neededStep(get().error)) return;
@@ -623,16 +690,10 @@ export const useJiraStore = create<JiraState>((set, get) => {
         return { drafts: draft ? { ...others, [key]: draft } : others };
       }),
 
-    chooseStatus: (key) =>
-      set(({ moves }) => {
-        const known = Object.entries(moves);
-        const left = known.filter(([, move]) => !isTold(move));
-        return {
-          choosing: key,
-          moves:
-            left.length === known.length ? moves : Object.fromEntries(left),
-        };
-      }),
+    chooseStatus: (key) => {
+      Object.values(get().moves).filter(isTold).forEach(forgetMove);
+      set({ choosing: key });
+    },
 
     statuses: async (key) => {
       const { context } = get();
@@ -698,18 +759,20 @@ export const useJiraStore = create<JiraState>((set, get) => {
       }
 
       outdated.add("assigned").add("team");
+      // What it had before says nothing any more.
+      changed.delete(key);
+      const error = found ? null : payloadOf(failure);
       if (isWatched && !found) {
-        setMove({ ...sending, state: "unknown" });
-        if (!isBeforeUser(target)) sayUnknown(key, id);
+        setMove({ ...sending, state: "unknown", error });
+        if (!isBeforeUser(target)) sayUnknown(key, id, error);
         return;
       }
       endOlder(target);
       if (isWatched && found) {
-        if (isSelected(target)) showStatus(found);
         succeedMove(sending, found);
       } else {
         // Jira is asked nothing until the view is open, and then this first.
-        setMove({ ...sending, state: "sent" });
+        setMove({ ...sending, state: "sent", error });
       }
       await turnTo(() => readBoth(false));
     },
@@ -736,6 +799,7 @@ export function resetJiraStoreForTests(): void {
   failures = {};
   toReadAgain.clear();
   outdated.clear();
+  changed.clear();
   leftOver = 0;
   useJiraStore.setState(INITIAL);
 }

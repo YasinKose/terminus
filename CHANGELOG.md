@@ -49,16 +49,20 @@
   shows that terminal, what Claude does in it, and whether it waits for you; the
   terminal has a button that leads back to the issue.
 - Change the status of an issue: choose the new one, then confirm it with
-  **Change**. Terminus says that it has changed only when Jira shows it. When Jira
-  refuses, you see its reason; when it is not known whether it has worked, Terminus
-  says so and does not send it again by itself.
-- Only **Start** and a status that you confirm do something. Everything else only
-  reads, and nothing is read from Jira while its view is closed.
+  **Change**. Terminus says that it has changed only when the issue itself has the
+  new status in Jira. When Jira refuses, you see its reason if it gives one; when it
+  is not known whether it has worked, Terminus says so and does not send it again by
+  itself.
+- Only a status that you confirm changes something in Jira. Claude starts only with
+  **Start**, and nothing is read from Jira while its view is closed.
 - Limits:
   - A list shows up to 200 issues, and an issue its 20 newest comments.
   - The menu of the status has only those that the 100 issues of the project that
     changed last have. Jira may refuse some of them for an issue. Everything else is
     changed in Jira, where **Open in Jira** leads.
+  - The lists of Jira can be behind for a while. For two minutes after you have
+    changed a status they show yours, so what somebody else gives the issue in that
+    time can be seen in them only later.
   - Claude cannot be started from an issue on Windows yet. You can copy the text
     there.
 

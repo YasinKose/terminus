@@ -5,11 +5,21 @@ import { errorMessage } from "@/lib/errors";
 import type { ErrorPayload } from "@/lib/tauri/commands";
 import { openWebUrl } from "@/lib/tauri/links";
 
-/** Why a status was not changed. When Jira has refused it, in its own words. */
-export function reasonNotMoved(error: ErrorPayload, t: TFunction): string {
+/** In the language of the user's account there. */
+export const sentenceOfJira = (error: ErrorPayload | null): string | null =>
+  typeof error?.details === "string" ? error.details : null;
+
+/**
+ * Why a status was not changed. When Jira has refused it, in its own words, or
+ * null when it gave none.
+ */
+export function reasonNotMoved(
+  error: ErrorPayload,
+  t: TFunction,
+): string | null {
   switch (error.code) {
     case "JIRA_REFUSED":
-      return error.message;
+      return sentenceOfJira(error);
     case "JIRA_NETWORK":
       return t("jira.problem.network");
     case "JIRA_TIMEOUT":
@@ -21,7 +31,7 @@ export function reasonNotMoved(error: ErrorPayload, t: TFunction): string {
     case "JIRA_MISSING":
       return t("jira.status.problem.install");
     case "JIRA_STATUS":
-      return t("jira.status.problem.gone");
+      return t("jira.status.problem.name");
     case "JIRA_BUSY":
       return t("jira.status.problem.busy");
     default:
@@ -39,14 +49,28 @@ export function sayMoved(key: string, status: string): void {
 
 export function sayNotMoved(key: string, error: ErrorPayload): void {
   toast.error(i18n.t("jira.status.notMoved", { key }), {
-    description: reasonNotMoved(error, i18n.t),
+    description: reasonNotMoved(error, i18n.t) ?? undefined,
   });
 }
 
-export function sayUnknown(key: string, url: string): void {
+export function sayUnknown(
+  key: string,
+  url: string,
+  error: ErrorPayload | null,
+): void {
+  const reason = sentenceOfJira(error);
   toast.warning(i18n.t("jira.status.unknownFor", { key }), {
+    id: url,
+    description: reason
+      ? i18n.t("jira.status.said", { reason })
+      : undefined,
     // Only they can find it out.
     duration: Infinity,
     action: { label: i18n.t("jira.detail.open"), onClick: () => openWebUrl(url) },
   });
+}
+
+/** It is known by now, or the user was told in another place. */
+export function takeBackUnknown(url: string): void {
+  toast.dismiss(url);
 }

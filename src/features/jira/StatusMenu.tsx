@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -36,7 +37,7 @@ import {
   useJiraStore,
   type JiraMove,
 } from "./jiraStore";
-import { reasonNotMoved } from "./moveNews";
+import { reasonNotMoved, sentenceOfJira } from "./moveNews";
 
 const ACTION = "h-[29px] rounded-[7px] px-[13px] text-[12.5px]!";
 /** It keeps the keyboard, which a disabled button would lose. */
@@ -48,6 +49,12 @@ export function useCannotChange(): string | null {
   const isLost = useJiraStore((s) => neededStep(s.error) !== null);
   return isLost ? t("jira.status.disconnected") : null;
 }
+
+/** The issue itself, or first whose Jira it is. */
+const useIsReading = () =>
+  useJiraStore(
+    (s) => s.pending.detail !== undefined || s.pending.check !== undefined,
+  );
 
 /**
  * The status of an issue, as a button that changes it: first to choose one, and
@@ -73,6 +80,9 @@ export function StatusMenu({
   const move = useJiraStore((s) => s.moves[url]);
   const cannotChange = useCannotChange();
   const isSending = move?.state === "sending";
+  const isReading = useIsReading();
+  /** Nobody has looked at it yet, so nothing is said about it before that. */
+  const isAwaited = move?.state === "sent" && isReading;
 
   const [wanted, setWanted] = useState<JiraStatus | null>(null);
   // Closed in whichever way, or done by somebody else meanwhile.
@@ -87,7 +97,13 @@ export function StatusMenu({
   const first = useRef<HTMLButtonElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const opener = useRef<Element | null>(null);
-  const step = move && !isSending ? move.state : asked ? "question" : "menu";
+  const step = isAwaited
+    ? "menu"
+    : move && !isSending
+      ? "outcome"
+      : asked
+        ? "question"
+        : "menu";
   const found = move?.found ?? null;
   const takeKeyboard = () =>
     (first.current ?? content.current)?.focus({ preventScroll: true });
@@ -115,7 +131,6 @@ export function StatusMenu({
   };
   /** Forgets what was said there, and stays open. */
   const toStatuses = () => {
-    if (move?.error?.code === "JIRA_STATUS") readAgain();
     setWanted(null);
     onOpenChange(true);
   };
@@ -178,7 +193,9 @@ export function StatusMenu({
       >
         {step === "menu" ? (
           <div key="menu">
-            {statuses ? (
+            {isAwaited ? (
+              <Reading>{t("jira.detail.reading")}</Reading>
+            ) : statuses ? (
               all.map((one) => {
                 const isPresent = one.name === status.name;
                 return (
@@ -210,13 +227,7 @@ export function StatusMenu({
                 </Item>
               </>
             ) : (
-              // Mostly they are known already, and it would only flash.
-              <p
-                role="status"
-                className="flex h-[29px] items-center px-[9px] text-muted-foreground transition-opacity delay-150 duration-150 starting:opacity-0"
-              >
-                {t("jira.status.reading")}
-              </p>
+              <Reading>{t("jira.status.reading")}</Reading>
             )}
             <div className="-mx-1 my-1 h-px bg-border" />
             <Item onClick={openInJira}>
@@ -227,7 +238,7 @@ export function StatusMenu({
               {t("jira.detail.open")}
             </Item>
           </div>
-        ) : move && !isSending ? (
+        ) : step === "outcome" && move ? (
           <Outcome
             key="outcome"
             first={first}
@@ -251,6 +262,16 @@ export function StatusMenu({
     </Popover>
   );
 }
+
+/** Mostly that is done at once, and it would only flash. */
+const Reading = ({ children }: { children: ReactNode }) => (
+  <p
+    role="status"
+    className="flex h-[29px] items-center px-[9px] text-muted-foreground transition-opacity delay-150 duration-150 starting:opacity-0"
+  >
+    {children}
+  </p>
+);
 
 function withPresent(all: JiraStatus[], present: JiraStatus): JiraStatus[] {
   return all.some(({ name }) => name === present.name) ? all : [present, ...all];
@@ -342,8 +363,10 @@ function Question({
     s.moving !== null && !isSending ? s.moves[s.moving]?.key : undefined,
   );
   const isOff = isSending || other !== undefined;
+  const said = useId();
   return (
     <Step
+      id={said}
       lead={isNamed ? issueKey : null}
       mark={wanted ? <StatusSign status={wanted} /> : null}
       title={t("jira.status.question", { status: name })}
@@ -354,6 +377,7 @@ function Question({
         type="button"
         size="sm"
         className={cn(ACTION, OFF)}
+        aria-describedby={said}
         aria-disabled={isOff || undefined}
         onClick={({ detail }) => {
           // The second click of the one that has chosen the status.
@@ -372,6 +396,7 @@ function Question({
         size="sm"
         variant="outline"
         className={cn(ACTION, OFF)}
+        aria-describedby={said}
         aria-disabled={isSending || undefined}
         onClick={() => {
           if (!isSending) onBack();
@@ -397,11 +422,9 @@ function Outcome({
 }) {
   const { t } = useTranslation();
   const refresh = useJiraStore((s) => s.refresh);
-  const isReading = useJiraStore(
-    (s) => s.pending.detail !== undefined || s.pending.check !== undefined,
-  );
+  const isReading = useIsReading();
   /** Why it could not be read again. */
-  const problem = useJiraStore((s) => s.detailError ?? s.error);
+  const problem = useJiraStore((s) => s.checkError ?? s.detailError);
   const isRefused = state === "refused";
   const isAnswered = isRefused || found !== null;
   const title = !isRefused
@@ -411,13 +434,16 @@ function Outcome({
           ? "jira.status.refused"
           : "jira.status.notSent",
       );
-  const text = found
+  const sentence = sentenceOfJira(error);
+  const known = found
     ? t("jira.status.found", { status: found })
-    : isRefused
-      ? error && reasonNotMoved(error, t)
-      : problem && !isReading
-        ? reasonNotMoved(problem, t)
-        : null;
+    : problem && !isReading
+      ? reasonNotMoved(problem, t)
+      : null;
+  const said = sentence && t("jira.status.said", { reason: sentence });
+  const text = isRefused
+    ? error && reasonNotMoved(error, t)
+    : [known, said].filter(Boolean).join("\n");
   return (
     <Step
       role="alert"
@@ -477,6 +503,7 @@ const StatusSign = ({ status: { name, category } }: { status: JiraStatus }) => (
 );
 
 function Step({
+  id,
   role,
   lead = null,
   mark,
@@ -485,6 +512,8 @@ function Step({
   note = null,
   children,
 }: {
+  /** Of all that it says before its buttons. */
+  id?: string;
   role?: "alert";
   lead?: ReactNode;
   mark: ReactNode;
@@ -495,7 +524,7 @@ function Step({
 }) {
   return (
     <div className="px-[9px] py-2">
-      <div role={role}>
+      <div id={id} role={role}>
         {lead ? (
           <p
             translate="no"

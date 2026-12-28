@@ -1322,6 +1322,7 @@
       "again": "Durumlara dön",
       "unknown": "Jira'nın değiştirip değiştirmediği anlaşılamadı.",
       "found": "Jira'da durum şu an: {{status}}.",
+      "said": "Jira'nın yanıtı: {{reason}}",
       "readAgain": "Yeniden oku",
       "moved": "{{key}} artık {{status}}",
       "notMoved": "{{key}} değiştirilmedi",
@@ -1330,7 +1331,7 @@
         "account": "acli artık başka bir Jira hesabına bağlı.",
         "login": "Jira oturumunuz kapanmış.",
         "install": "acli aracı bulunamadı.",
-        "gone": "Bu durum bu projede artık bulunamadı.",
+        "name": "Terminus bu adı taşıyan bir durumu gönderemiyor. Durumu Jira'da değiştirin.",
         "busy": "Başka bir değişiklik hâlâ sürüyor. Bitince yeniden deneyin."
       }
     },

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { EditorPlace, KnownFile } from "@/lib/tauri/editor";
+import { keepLooking } from "@/lib/utils/keepLooking";
 import {
   areFilesClosing,
   editorApi,
@@ -12,8 +13,6 @@ import {
 import { useTreeStore } from "./treeStore";
 
 export const LOOK_MS = 2000;
-/** What takes long is done less often, as in the Git panel. */
-const REST_PER_LOOK = 20;
 /** For a file that is gone: many programs delete it and write it anew. */
 const LOOK_AGAIN_MS = 500;
 
@@ -106,52 +105,30 @@ export function useOutsideChanges(
 
   useEffect(() => {
     if (!isShown) return;
-    let timer = 0;
     let isOver = false;
-    let isLooking = false;
-    /** The window got the focus while a round was running. */
-    let isWanted = false;
-    let isFirst = true;
     let gone = new Set<string>();
-
-    const lookAround = async () => {
-      if (document.visibilityState === "hidden") return;
+    const lookAtAll = async () => {
+      const goneBefore = gone;
       gone = await lookAtFiles(projectId, gone, () => isOver);
+      const isNew = [...gone].some((id) => !goneBefore.has(id));
+      return isNew ? LOOK_AGAIN_MS : undefined;
+    };
+    let isFirst = true;
+    const lookAtTree = async () => {
       // A tree that has just come is reading everything by itself.
       const joins = isFirst;
       isFirst = false;
-      if (isOver || !placeRef.current) return;
+      if (!placeRef.current) return;
       await useTreeStore.getState().renew(placeRef.current, { joins });
     };
-    const begin = async () => {
-      if (isLooking) {
-        isWanted = true;
-        return;
-      }
-      window.clearTimeout(timer);
-      isLooking = true;
-      isWanted = false;
-      const began = performance.now();
-      const goneBefore = gone;
-      try {
-        await lookAround();
-      } finally {
-        isLooking = false;
-        const took = performance.now() - began;
-        const isNew = [...gone].some((id) => !goneBefore.has(id));
-        const rest = isNew
-          ? LOOK_AGAIN_MS
-          : Math.max(LOOK_MS, took * REST_PER_LOOK);
-        if (!isOver) timer = window.setTimeout(begin, isWanted ? 0 : rest);
-      }
-    };
 
-    timer = window.setTimeout(begin);
-    window.addEventListener("focus", begin);
+    // Each for itself: a slow Git must not hold up the files.
+    const ends = [lookAtAll, lookAtTree].map((look) =>
+      keepLooking(look, LOOK_MS),
+    );
     return () => {
       isOver = true;
-      window.clearTimeout(timer);
-      window.removeEventListener("focus", begin);
+      for (const end of ends) end();
     };
   }, [projectId, isShown]);
 }

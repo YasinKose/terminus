@@ -508,28 +508,48 @@ describe("a file that is gone", () => {
 });
 
 describe("the tree", () => {
-  it("is read again in the same round, after the files", async () => {
+  type Status = Awaited<ReturnType<GitApi["status"]>>;
+  const clean = { files: [] } as unknown as Status;
+
+  it("is read as often as the files, and rests longer after a slow Git", async () => {
     const a = await open("a.ts");
     await show();
     expect(status).not.toHaveBeenCalled();
     useTreeStore.getState().show(shop);
-    const git = deferred<Awaited<ReturnType<GitApi["status"]>>>();
+    const git = deferred<Status>();
     status.mockReturnValueOnce(git.promise);
     put("/shop/a.ts", "newer");
     await after(LOOK_MS);
     expect(list).toHaveBeenCalledExactlyOnceWith(shop, "");
     expect(status).toHaveBeenCalledExactlyOnceWith("/shop");
-    // A slow Git does not hold up the files.
     expect(textOf(a)).toBe("newer");
 
-    await after(LOOK_MS);
-    expect(look).toHaveBeenCalledTimes(2);
-    git.resolve({ files: [] } as unknown as Awaited<typeof git.promise>);
-    await after(20 * LOOK_MS - 1);
-    expect(look).toHaveBeenCalledTimes(2);
+    // Git takes four seconds, and then the tree has a rest. The files have not.
+    for (const text of ["second", "third"]) {
+      put("/shop/a.ts", text);
+      await after(LOOK_MS);
+      expect(textOf(a)).toBe(text);
+    }
+    git.resolve(clean);
+    await after(0);
+    look.mockClear();
+    await after(20 * 2 * LOOK_MS - 1);
+    expect(status).toHaveBeenCalledOnce();
+    expect(look.mock.calls.length).toBeGreaterThanOrEqual(39);
     await after(1);
-    expect(look).toHaveBeenCalledTimes(3);
     expect(status).toHaveBeenCalledTimes(2);
+    await after(LOOK_MS);
+    expect(status).toHaveBeenCalledTimes(3);
+  });
+
+  it("is read as before while the files are slow", async () => {
+    await open("a.ts");
+    look.mockReturnValue(new Promise(() => {}));
+    useTreeStore.getState().show(shop);
+    await show();
+    await after(3 * LOOK_MS);
+    expect(look).toHaveBeenCalledOnce();
+    expect(status).toHaveBeenCalledTimes(4);
   });
 
   it("is read also without an open file", async () => {

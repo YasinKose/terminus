@@ -16,15 +16,11 @@ import { detectDesktopPlatform } from "@/platform/detection";
 import { neededStep, useJiraStore } from "./jiraStore";
 
 /**
- * From the documentation of Atlassian, after the one without which Homebrew 7
- * does not install it.
+ * With the whole name, Homebrew also adds the list of Atlassian. From version 7 on
+ * it must be told that this tool in it is trusted, and asks for that itself.
  */
-const INSTALL_COMMANDS = [
-  "brew trust --formula atlassian/acli/acli",
-  "brew tap atlassian/homebrew-acli",
-  "brew install acli",
-];
-const LOGIN_COMMANDS = ["acli jira auth login --web"];
+const INSTALL_COMMAND = "brew install atlassian/acli/acli";
+const LOGIN_COMMAND = "acli jira auth login --web";
 const INSTALL_PAGE =
   "https://developer.atlassian.com/cloud/acli/guides/how-to-get-started/";
 
@@ -129,13 +125,9 @@ function Install() {
       <>
         <p>
           {t("jira.setup.install.about")}{" "}
-          {t(
-            hasWorkspace
-              ? "jira.setup.install.runs"
-              : "jira.setup.install.noWorkspace",
-          )}
+          {t(hasWorkspace ? "jira.setup.install.runs" : "jira.setup.noWorkspace")}
         </p>
-        <Shown commands={INSTALL_COMMANDS} />
+        <Shown command={INSTALL_COMMAND} />
         <Action>
           <InstallButtons />
         </Action>
@@ -157,15 +149,11 @@ function InstallButtons({ className }: { className?: string }) {
   return (
     <>
       <RunButton
-        commands={INSTALL_COMMANDS}
+        command={INSTALL_COMMAND}
         label={t("jira.setup.install.run")}
         className={className}
       />
-      <CopyButton
-        commands={INSTALL_COMMANDS}
-        label={t("jira.setup.install.copy")}
-        className={className}
-      />
+      <CopyButton command={INSTALL_COMMAND} className={className} />
       <InstallPageButton variant="outline" className={className} />
     </>
   );
@@ -225,7 +213,7 @@ function Login() {
   return (
     <>
       <p>{t(hasWorkspace ? "jira.setup.runs" : "jira.setup.noWorkspace")}</p>
-      <Shown commands={LOGIN_COMMANDS} />
+      <Shown command={LOGIN_COMMAND} />
       <Action>
         <LoginButton />
       </Action>
@@ -233,30 +221,28 @@ function Login() {
   );
 }
 
-function Shown({ commands }: { commands: string[] }) {
+function Shown({ command }: { command: string }) {
   return (
     <code
       translate="no"
-      className="block rounded-lg border border-border bg-surface-sunken px-3 py-2 font-mono text-xs leading-5 break-words whitespace-pre-line text-foreground select-text"
+      className="block rounded-lg border border-border bg-surface-sunken px-3 py-2 font-mono text-xs leading-5 break-words text-foreground select-text"
     >
-      {commands.join("\n")}
+      {command}
     </code>
   );
 }
 
 function CopyButton({
-  commands,
-  label,
+  command,
   className,
 }: {
-  /** They stand beside the button for the user to see. */
-  commands: string[];
-  label: string;
+  /** It stands beside the button for the user to see. */
+  command: string;
   className?: string;
 }) {
   const { t } = useTranslation();
   const [isCopied, setCopied] = useState(false);
-  const copy = async () => setCopied(await copyText(commands.join("\n")));
+  const copy = async () => setCopied(await copyText(command));
   return (
     <Button
       type="button"
@@ -266,19 +252,19 @@ function CopyButton({
       onClick={() => void copy()}
     >
       <span aria-live="polite">
-        {isCopied ? t("jira.setup.copied") : label}
+        {t(isCopied ? "jira.setup.copied" : "jira.setup.copy")}
       </span>
     </Button>
   );
 }
 
-/** Runs what stands beside it, each command only if the one before has worked. */
+/** Runs what stands beside it. */
 function RunButton({
-  commands,
+  command,
   label,
   className,
 }: {
-  commands: string[];
+  command: string;
   label: string;
   className?: string;
 }) {
@@ -292,7 +278,7 @@ function RunButton({
     // The new terminal gets the keyboard while Enter can still be held down.
     dropHeldKey({ key: "Enter", code: "" });
     setStarting(true);
-    await runInNewTerminal(workspaceId, commands.join(" && "));
+    await runInNewTerminal(workspaceId, command);
     setStarting(false);
   };
   return (
@@ -312,16 +298,12 @@ function LoginButton({ className }: { className?: string }) {
   const { t } = useTranslation();
   return useHasWorkspace() ? (
     <RunButton
-      commands={LOGIN_COMMANDS}
+      command={LOGIN_COMMAND}
       label={t("jira.setup.login.run")}
       className={className}
     />
   ) : (
-    <CopyButton
-      commands={LOGIN_COMMANDS}
-      label={t("jira.setup.copy")}
-      className={className}
-    />
+    <CopyButton command={LOGIN_COMMAND} className={className} />
   );
 }
 
@@ -342,9 +324,9 @@ export function Reconnect({
     <>
       <code
         translate="no"
-        className="min-w-0 font-mono text-[12px] break-words whitespace-pre-line text-muted-foreground select-text"
+        className="min-w-0 font-mono text-[12px] break-words text-muted-foreground select-text"
       >
-        {(isInstall ? INSTALL_COMMANDS : LOGIN_COMMANDS).join("\n")}
+        {isInstall ? INSTALL_COMMAND : LOGIN_COMMAND}
       </code>
       {isInstall ? (
         <InstallButtons className={className} />

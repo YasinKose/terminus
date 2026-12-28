@@ -1417,11 +1417,9 @@
       "install": {
         "title": "Install the tool",
         "page": "Atlassian's page says how the tool is installed on this computer. If Terminus still does not find it afterwards, quit Terminus and open it again.",
-        "about": "Homebrew installs the tool. The first command tells Homebrew that you trust this tool of Atlassian. Without Homebrew, Atlassian's page says how to install it.",
-        "runs": "“Install” opens a new terminal and runs these three commands there, one after the other; it stops when one fails. When it is done, open Jira again.",
-        "noWorkspace": "No workspace is open. Copy the commands and run them in a terminal yourself, then come back here.",
+        "about": "Homebrew installs the tool. If it asks in the terminal whether you trust this tool of Atlassian, press y to install it. Without Homebrew, Atlassian's page says how to install it.",
+        "runs": "“Install” opens a new terminal and runs this command there. When it is done, open Jira again.",
         "run": "Install",
-        "copy": "Copy commands",
         "openPage": "Open the installation page"
       },
       "login": {

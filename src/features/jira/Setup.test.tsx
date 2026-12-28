@@ -13,11 +13,7 @@ import { Reconnect, Setup } from "./Setup";
 vi.mock("@/lib/tauri/clipboard", () => ({ copyText: vi.fn(async () => true) }));
 vi.mock("@/lib/tauri/links", () => ({ openWebUrl: vi.fn() }));
 
-const INSTALL = [
-  "brew trust --formula atlassian/acli/acli",
-  "brew tap atlassian/homebrew-acli",
-  "brew install acli",
-].join("\n");
+const INSTALL = "brew install atlassian/acli/acli";
 const LOGIN = "acli jira auth login --web";
 
 const runInNewTerminal = vi.fn(async () => undefined);
@@ -67,19 +63,15 @@ describe("Setup", () => {
       },
     ],
   ])("the installation %s", (_where, showIt) => {
-    it("runs the lines that are shown, each after the one before", async () => {
+    it("runs the one line that is shown", async () => {
       const { container } = showIt();
-      const lines = container.querySelector("code")!.textContent.split("\n");
-      expect(lines).toEqual(INSTALL.split("\n"));
-      expect(container.querySelectorAll("code")).toHaveLength(1);
+      const shown = [...container.querySelectorAll("code")];
+      expect(shown.map(({ textContent }) => textContent)).toEqual([INSTALL]);
       expect(runInNewTerminal).not.toHaveBeenCalled();
 
       await act(async () => fireEvent.click(button("Install")));
 
-      expect(runInNewTerminal).toHaveBeenCalledExactlyOnceWith(
-        "w1",
-        lines.join(" && "),
-      );
+      expect(runInNewTerminal).toHaveBeenCalledExactlyOnceWith("w1", INSTALL);
     });
 
     it.each(["w1", null])(
@@ -91,7 +83,7 @@ describe("Setup", () => {
           activeWorkspaceId ? 1 : 0,
         );
 
-        await act(async () => fireEvent.click(button("Copy commands")));
+        await act(async () => fireEvent.click(button("Copy command")));
 
         expect(copyText).toHaveBeenCalledExactlyOnceWith(INSTALL);
         expect(button("Copied")).toBeVisible();

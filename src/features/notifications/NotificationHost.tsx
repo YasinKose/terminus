@@ -23,6 +23,7 @@ export function NotificationHost() {
   // These are what getWatchedPane depends on.
   useSettingsStore((s) => s.settingsOpen);
   useEditorStore((s) => s.isOpen && s.covers);
+  useUiStore((s) => s.jira !== null);
   useOverlays((s) => s.open);
   useOverlays((s) => s.isNavigating);
   useWorkspaceStore((s) => s.activeWorkspaceId);

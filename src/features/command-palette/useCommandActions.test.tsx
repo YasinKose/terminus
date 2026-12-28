@@ -20,13 +20,17 @@ import {
   resetSessionMemoryForTests,
   useSessionMemory,
 } from "@/features/sessions/sessionMemory";
-import { resetDefaultTerminalRuntimeRegistryForTests } from "@/features/terminal/runtime";
+import {
+  getDefaultTerminalRuntimeRegistry,
+  resetDefaultTerminalRuntimeRegistryForTests,
+} from "@/features/terminal/runtime";
 import {
   resetTerminalStoreForTests,
   useTerminalStore,
 } from "@/features/terminal/terminalStore";
-import { useUiStore } from "@/features/ui/uiStore";
+import { terminalCover, useUiStore } from "@/features/ui/uiStore";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
+import type { WorkspaceRecord } from "@/lib/tauri/contracts";
 import type { EditorApi } from "@/lib/tauri/editor";
 import {
   resetCloseRequestStoreForTests,
@@ -69,7 +73,12 @@ beforeEach(() => {
   resetSessionMemoryForTests();
   resetCloseRequestStoreForTests();
   resetEditorForTests();
-  useUiStore.setState({ terminalSearch: null, previewed: null });
+  useUiStore.setState({
+    terminalSearch: null,
+    previewed: null,
+    jira: null,
+    focusedPanes: {},
+  });
 });
 afterEach(() => {
   useWorkspaceStore.setState({ workspaces: [], activeWorkspaceId: null });
@@ -676,4 +685,148 @@ it("finds nothing in one that is stopped", () => {
   useSessionMemory.setState({ entries: { t1: { stopped: true } } });
   commands().findInTerminal();
   expect(useUiStore.getState().terminalSearch).toBeNull();
+});
+
+describe("hidden panes cannot receive commands", () => {
+  const focus = vi.fn();
+  const goToCommand = vi.fn(() => true);
+  const ui = () => useUiStore.getState();
+  let saved: WorkspaceRecord[] = [];
+
+  /** Two panes beside each other, and Jira over them. */
+  function behindJira() {
+    const actions = commands();
+    useWorkspaceStore.setState(({ workspaces }) => ({
+      workspaces: workspaces.map((workspace) => ({
+        ...workspace,
+        rootJson: JSON.stringify({
+          type: "split",
+          id: "s",
+          axis: "row",
+          sizes: [50, 50],
+          children: [createTerminalLeaf("t1"), createTerminalLeaf("t2")],
+        }),
+      })),
+    }));
+    ui().openJira();
+    expect(terminalCover()).toBe("jira");
+    return actions;
+  }
+
+  beforeEach(() => {
+    saved = [];
+    focus.mockClear();
+    goToCommand.mockClear();
+    for (const id of ["t1", "t2"]) {
+      stubTerminal(id, focus);
+      const runtime = getDefaultTerminalRuntimeRegistry().get(id);
+      if (runtime) runtime.goToCommand = goToCommand;
+    }
+    vi.spyOn(
+      useWorkspaceStore.getState(),
+      "saveWorkspace",
+    ).mockImplementation(async (record) => {
+      saved.push(record);
+      return { ...record, initialized: true };
+    });
+  });
+  afterEach(() => {
+    vi.mocked(useWorkspaceStore.getState().saveWorkspace).mockRestore();
+    resetDefaultTerminalRuntimeRegistryForTests();
+  });
+
+  it("closes Jira, and only then a terminal", () => {
+    const { closePane } = behindJira();
+    closePane();
+    expect(ui().jira).toBeNull();
+    expect(request()).toBeNull();
+    closePane();
+    expect(request()).toMatchObject({ kind: "terminal", sessionId: "t1" });
+  });
+
+  it("closes Jira before a tab of the editor behind it", () => {
+    useEditorStore.setState({ isOpen: true, covers: true });
+    const { closePane } = behindJira();
+    closePane();
+    expect(ui().jira).toBeNull();
+    expect(terminalCover()).toBe("editor");
+    expect(useEditorStore.getState().isOpen).toBe(true);
+  });
+
+  it("does nothing to them", async () => {
+    const actions = behindJira();
+    actions.stopTerminal();
+    actions.stopWorkspace();
+    actions.findInTerminal();
+    actions.goToCommand("previous");
+    actions.toggleFocus();
+    await actions.hidePane();
+    await actions.continueTerminal();
+    for (const side of ["left", "right", "top", "bottom"] as const) {
+      await actions.focusNeighborPane(side);
+    }
+    expect(request()).toBeNull();
+    expect(ui().terminalSearch).toBeNull();
+    expect(ui().focusedPanes).toEqual({});
+    expect(goToCommand).not.toHaveBeenCalled();
+    expect(focus).not.toHaveBeenCalled();
+    expect(saved).toEqual([]);
+    expect(terminalCover()).toBe("jira");
+  });
+
+  it("leaves one maximized that is", () => {
+    const actions = behindJira();
+    ui().setFocusedPane("w1", "t1");
+    actions.toggleFocus();
+    expect(ui().focusedPanes.w1).toBe("t1");
+  });
+
+  it("does not go into the editor behind it", async () => {
+    useEditorStore.setState({ isOpen: true, covers: false });
+    const { focusNeighborPane } = behindJira();
+    for (const side of ["left", "right"] as const) await focusNeighborPane(side);
+    expect(terminalCover()).toBe("jira");
+    expect(useEditorStore.getState().isOpen).toBe(true);
+    expect(focus).not.toHaveBeenCalled();
+  });
+
+  it("takes a terminal that is looked at in place of Jira", () => {
+    const actions = behindJira();
+    ui().setPreviewed("t1");
+    actions.stopTerminal();
+    expect(request()).toMatchObject({ sessionId: "t1", stops: true });
+  });
+
+  it.each(["newTerminal", "splitHorizontal", "splitVertical"] as const)(
+    "comes away for %s before the new terminal is there",
+    async (command) => {
+      const actions = behindJira();
+      let cover: unknown = "never saved";
+      vi.mocked(
+        useWorkspaceStore.getState().saveWorkspace,
+      ).mockImplementation(async (record) => {
+        cover = terminalCover();
+        return { ...record, initialized: true };
+      });
+      await actions[command]();
+      expect(cover).toBeNull();
+      expect(ui().jira).toBeNull();
+    },
+  );
+
+  it.each(["nextWorkspace", "prevWorkspace"] as const)(
+    "shows the only workspace there is for %s",
+    async (command) => {
+      const select = vi
+        .spyOn(useProjectStore.getState(), "selectWorkspace")
+        .mockResolvedValue(undefined);
+      useProjectStore.setState({ activeProjectId: "p1" });
+      await behindJira()[command]();
+      expect(select).toHaveBeenCalledExactlyOnceWith("p1", "w1");
+      expect(ui().jira).toBeNull();
+      expect(focus).toHaveBeenCalledOnce();
+      useProjectStore.setState({ activeProjectId: null });
+      select.mockRestore();
+    },
+  );
 });

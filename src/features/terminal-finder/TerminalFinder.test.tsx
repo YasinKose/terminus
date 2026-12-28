@@ -176,6 +176,16 @@ it("says so when the user is there already", async () => {
   expect(info).toHaveBeenCalledWith("You are already in this terminal: a terminal");
 });
 
+it("does not say so when that terminal is behind Jira", async () => {
+  const info = vi.spyOn(toast, "info").mockClear();
+  useUiStore.setState({ jira: {} });
+  findTerminals.mockResolvedValue(found([["a", null]]));
+  ask("this one");
+  await waitFor(() => expect(openTerminal).toHaveBeenCalledWith("a"));
+  expect(info).not.toHaveBeenCalled();
+  useUiStore.setState({ jira: null });
+});
+
 it("lets the user look at several before one is chosen", async () => {
   findTerminals.mockResolvedValue(
     found([["c", "the server"], ["b", "the client"], ["gone", "x"]], "Two fit."),

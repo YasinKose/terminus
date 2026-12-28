@@ -7,6 +7,7 @@ import {
 } from "@/features/editor/editorActions";
 import { hidesTerminals, useEditorStore } from "@/features/editor/editorStore";
 import { focusEditor, isEditorMeant } from "@/features/editor/focusCode";
+import { goBehindJira } from "@/features/jira/goBehindJira";
 import { useAttentionStore } from "@/features/notifications/attention";
 import { findTerminal } from "@/features/notifications/findTerminal";
 import { shownTerminal } from "@/features/notifications/goToTerminal";
@@ -30,7 +31,7 @@ import {
 import { focusTerminal } from "@/features/terminal/focusTerminal";
 import { getDefaultTerminalRuntimeRegistryIfInitialized } from "@/features/terminal/runtime";
 import { isStopped } from "@/features/terminal/stopped";
-import { useUiStore } from "@/features/ui/uiStore";
+import { terminalCover, useUiStore } from "@/features/ui/uiStore";
 import { activatePane, currentPane } from "@/features/workspaces/layout";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import type { WorkspaceRecord } from "@/lib/tauri/contracts";
@@ -95,8 +96,10 @@ export function useCommandActions(options: {
       createdAt: Date.now(),
       updatedAt: Date.now(),
     };
-    const saved = await saveWorkspace(record);
-    await selectWorkspace(activeProjectId, saved.id);
+    await goBehindJira(async () => {
+      const saved = await saveWorkspace(record);
+      await selectWorkspace(activeProjectId, saved.id);
+    });
   }, [activeProjectId, listForProject, saveWorkspace, selectWorkspace, t]);
 
   const addToActive = useCallback(
@@ -115,6 +118,11 @@ export function useCommandActions(options: {
   );
 
   const closePane = useCallback(() => {
+    // A pane that nobody sees is not what the user means.
+    if (terminalCover() === "jira") {
+      useUiStore.getState().closeJira();
+      return;
+    }
     // The terminal beside the editor, or behind it, is not what the user means.
     const isPreview = useUiStore.getState().previewed !== null;
     if ((!isPreview && hidesTerminals()) || isEditorMeant()) {
@@ -136,7 +144,8 @@ export function useCommandActions(options: {
   }, [t]);
 
   const stopWorkspace = useCallback(() => {
-    if (activeWorkspaceId) {
+    // Behind Jira, the user cannot see which one it is.
+    if (activeWorkspaceId && terminalCover() !== "jira") {
       requestCloseWorkspace(activeWorkspaceId, { stops: true });
     }
   }, [activeWorkspaceId]);
@@ -196,6 +205,7 @@ export function useCommandActions(options: {
 
   const focusNeighborPane = useCallback(
     async (side: Edge) => {
+      if (terminalCover() === "jira") return;
       const isPreview = useUiStore.getState().previewed !== null;
       const { isOpen } = useEditorStore.getState();
       const covers = !isPreview && hidesTerminals();
@@ -223,7 +233,7 @@ export function useCommandActions(options: {
   );
 
   const toggleFocusPane = useCallback(async () => {
-    if (!activeWorkspaceId) return;
+    if (!activeWorkspaceId || terminalCover() === "jira") return;
     const ui = useUiStore.getState();
     if (ui.focusedPanes[activeWorkspaceId]) {
       ui.setFocusedPane(activeWorkspaceId, null);
@@ -243,7 +253,8 @@ export function useCommandActions(options: {
     if (list.length === 0) return;
     const idx = list.findIndex((w) => w.id === activeWorkspaceId);
     const next = list[(idx + 1) % list.length];
-    if (next) await selectWorkspace(activeProjectId, next.id);
+    if (!next) return;
+    await goBehindJira(() => selectWorkspace(activeProjectId, next.id));
   }, [activeProjectId, activeWorkspaceId, listForProject, selectWorkspace]);
 
   const prevWorkspace = useCallback(async () => {
@@ -252,7 +263,8 @@ export function useCommandActions(options: {
     if (list.length === 0) return;
     const idx = list.findIndex((w) => w.id === activeWorkspaceId);
     const prev = list[(idx - 1 + list.length) % list.length];
-    if (prev) await selectWorkspace(activeProjectId, prev.id);
+    if (!prev) return;
+    await goBehindJira(() => selectWorkspace(activeProjectId, prev.id));
   }, [activeProjectId, activeWorkspaceId, listForProject, selectWorkspace]);
 
   return useMemo(
@@ -297,10 +309,11 @@ export function useCommandActions(options: {
       focusNeighborPane,
       nextWorkspace,
       prevWorkspace,
-      selectProject: (projectId: string) => selectProject(projectId),
+      selectProject: (projectId: string) =>
+        goBehindJira(() => selectProject(projectId)),
       selectWorkspace: (workspaceId: string) =>
         activeProjectId
-          ? selectWorkspace(activeProjectId, workspaceId)
+          ? goBehindJira(() => selectWorkspace(activeProjectId, workspaceId))
           : Promise.resolve(),
       projects: projects.map((p) => ({
         id: p.id,

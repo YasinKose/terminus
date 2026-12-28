@@ -55,7 +55,7 @@ beforeEach(() => {
     notifyFinished: true,
   });
   resetEditorForTests();
-  useUiStore.setState({ focusedPanes: {} });
+  useUiStore.setState({ focusedPanes: {}, jira: null });
   const base = { position: 0, createdAt: 0, updatedAt: 0, initialized: true };
   useProjectStore.setState({
     activeProjectId: "p1",
@@ -142,6 +142,11 @@ describe("when to notify", () => {
     [
       "a pane behind the editor",
       () => useEditorStore.setState({ isOpen: true, covers: true }),
+      "a",
+    ],
+    [
+      "a pane behind Jira",
+      () => useUiStore.setState({ jira: {} }),
       "a",
     ],
     [
@@ -543,6 +548,19 @@ describe("seeing a pane", () => {
     expect(waiting()).toEqual({});
   });
 
+  it("does not happen behind Jira, and begins anew when that closes", () => {
+    render(<NotificationHost />);
+    act(() => useUiStore.setState({ jira: {} }));
+    act(() => signalAttention("a", "finished"));
+    act(() => vi.advanceTimersByTime(SEEN_AFTER_MS * 2));
+    expect(waiting()).toEqual({ a: "finished" });
+    act(() => useUiStore.setState({ jira: null }));
+    act(() => vi.advanceTimersByTime(SEEN_AFTER_MS - 1));
+    expect(waiting()).toEqual({ a: "finished" });
+    act(() => vi.advanceTimersByTime(1));
+    expect(waiting()).toEqual({});
+  });
+
   it("does not happen while the user goes through the terminals", () => {
     act(() => useOverlays.setState({ isNavigating: true }));
     render(<NotificationHost />);
@@ -631,9 +649,11 @@ describe("openTerminal", () => {
       saveWorkspace: vi.fn(async (record: unknown) => record as never),
     });
     useEditorStore.setState({ isOpen: true, covers });
+    useUiStore.setState({ jira: {} });
     await openTerminal("b");
     expect(selectWorkspace).toHaveBeenCalledOnce();
     expect(useEditorStore.getState().isOpen).toBe(!covers);
+    expect(useUiStore.getState().jira).toBeNull();
   });
 
   it("ignores a terminal that was closed meanwhile", async () => {

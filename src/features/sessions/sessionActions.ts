@@ -25,12 +25,11 @@ import {
   setPaneHidden,
   splitPane,
 } from "@/features/panes/tree";
-import { revealTerminals } from "@/features/editor/editorStore";
 import { useProjectStore } from "@/features/projects/projectStore";
 import { quietly } from "@/features/terminal/mayTakeKeyboard";
 import { resolveSplitCwd } from "@/features/terminal/splitCwd";
 import { offersStop, startAgain } from "@/features/terminal/stopped";
-import { useUiStore } from "@/features/ui/uiStore";
+import { revealTerminals, useUiStore } from "@/features/ui/uiStore";
 import {
   activePaneOf,
   changeLayout,

@@ -1247,6 +1247,10 @@
       "login": "Bağlantı koptu: Jira oturumunuz kapanmış. Burada görünenler daha önce okundu.",
       "install": "Bağlantı koptu: acli aracı bulunamadı. Burada görünenler daha önce okundu."
     },
+    "failed": {
+      "title": "Jira görünümünde bir hata oluştu, terminalleriniz çalışmaya devam ediyor.",
+      "again": "Yeniden dene"
+    },
     "elsewhere": "{{key}} başka bir Jira sitesinde: {{site}}. Bağlı olduğunuz site: {{current}}.",
     "keys": {
       "move": "gez",

@@ -3,7 +3,7 @@ import {
   resetEditorForTests,
   useEditorStore,
 } from "@/features/editor/editorStore";
-import { useUiStore } from "./uiStore";
+import { revealTerminals, terminalCover, useUiStore } from "./uiStore";
 
 describe("uiStore focusedPanes", () => {
   beforeEach(() => {
@@ -85,5 +85,102 @@ describe("side panels and the editor", () => {
       gitPanelOpen: false,
     });
     expect(openedLast()).toBe("editor");
+  });
+});
+
+describe("Jira over the terminals", () => {
+  const ui = () => useUiStore.getState();
+  const editor = () => useEditorStore.getState();
+
+  beforeEach(() => {
+    resetEditorForTests();
+    useUiStore.setState({
+      jira: null,
+      previewed: null,
+      sidePanel: null,
+      gitPanelOpen: false,
+    });
+  });
+
+  it("says what is over them", () => {
+    expect(terminalCover()).toBeNull();
+    useEditorStore.setState({ isOpen: true, covers: false });
+    expect(terminalCover()).toBeNull();
+    useEditorStore.setState({ covers: true });
+    expect(terminalCover()).toBe("editor");
+    ui().openJira();
+    expect(terminalCover()).toBe("jira");
+    ui().setPreviewed("t1");
+    expect(terminalCover()).toBeNull();
+    ui().setPreviewed(null);
+    expect(terminalCover()).toBe("jira");
+    ui().closeJira();
+    expect(terminalCover()).toBe("editor");
+  });
+
+  it("opens the same issue again when it is asked for again", () => {
+    const target = { site: "example.atlassian.net", key: "ABC-1" };
+    ui().openJira(target);
+    const first = ui().jira;
+    expect(first).toEqual({ target });
+    ui().openJira(target);
+    expect(ui().jira).toEqual({ target });
+    expect(ui().jira).not.toBe(first);
+    ui().toggleJira();
+    expect(ui().jira).toBeNull();
+    ui().toggleJira();
+    expect(ui().jira).toEqual({});
+  });
+
+  it.each([null, "t1"])(
+    "goes for the terminals, with an editor over them (looked at: %s)",
+    (previewed) => {
+      useEditorStore.setState({ isOpen: true, covers: true });
+      ui().openJira();
+      ui().setPreviewed(previewed);
+      revealTerminals();
+      expect(ui().jira).toBeNull();
+      expect(editor().isOpen).toBe(false);
+    },
+  );
+
+  it("leaves an editor beside them open", () => {
+    useEditorStore.setState({ isOpen: true, covers: false });
+    ui().openJira();
+    revealTerminals();
+    expect(ui().jira).toBeNull();
+    expect(editor().isOpen).toBe(true);
+  });
+
+  it.each([
+    ["toggled", () => ui().toggleSidePanel("tasks")],
+    ["toggled by its own command", () => ui().toggleTasksPanel()],
+    ["opened", () => ui().setSidePanel("tasks")],
+  ])("goes for a panel that is %s, open before or not", (_, open) => {
+    for (const before of [null, "git", "tasks"] as const) {
+      ui().setSidePanel(before);
+      ui().openJira();
+      open();
+      expect(ui()).toMatchObject({ jira: null, sidePanel: "tasks" });
+    }
+  });
+
+  it("goes for the git panel, too", () => {
+    for (const open of [
+      () => ui().toggleGitPanel(),
+      () => ui().setGitPanelOpen(true),
+    ]) {
+      ui().openJira();
+      open();
+      expect(ui()).toMatchObject({ jira: null, gitPanelOpen: true });
+    }
+  });
+
+  it("stays when a panel closes for lack of room", () => {
+    ui().setSidePanel("git");
+    ui().openJira();
+    ui().setSidePanel(null);
+    expect(ui().sidePanel).toBeNull();
+    expect(terminalCover()).toBe("jira");
   });
 });

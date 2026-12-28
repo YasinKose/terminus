@@ -4,6 +4,7 @@ import {
   takeKeyboardBack,
   watchEditor,
 } from "@/features/editor/focusCode";
+import { terminalCover } from "@/features/ui/uiStore";
 
 /** Changes that run now and bring terminals in sight that nobody has chosen. */
 let quiet = 0;
@@ -54,9 +55,11 @@ export async function whileOpening(open: () => Promise<void>): Promise<void> {
 
 /**
  * Whether a terminal that comes in sight may take the keyboard. Not from an
- * editor to which the user has gone since, nor when nobody has chosen it.
+ * editor to which the user has gone since, nor when nobody has chosen it. Never
+ * behind Jira.
  */
 export function mayTakeKeyboard(): boolean {
+  if (terminalCover() === "jira") return false;
   if (hasLeft?.()) return false;
   return !isQuiet() || !isEditorMeant();
 }

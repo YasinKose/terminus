@@ -1,5 +1,5 @@
 import { useOverlays } from "@/components/ui/overlay-mark";
-import { useUiStore } from "@/features/ui/uiStore";
+import { terminalCover, useUiStore } from "@/features/ui/uiStore";
 import { currentPane } from "@/features/workspaces/layout";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import i18n from "@/i18n";
@@ -8,14 +8,17 @@ import { openTerminal } from "./openTerminal";
 
 let choices = 0;
 
-/** The one in front of the user, also when it was just picked. */
+/**
+ * The one in front of the user, also when it was just picked. Behind Jira there
+ * is none: a command would do something to it that nobody sees.
+ */
 export function shownTerminal(): string | null {
   const { activeWorkspaceId } = useWorkspaceStore.getState();
-  return (
-    // It is on screen, and has the keyboard, before its place is saved.
-    useUiStore.getState().previewed ??
-    (activeWorkspaceId ? currentPane(activeWorkspaceId) : null)
-  );
+  // It is on screen, and has the keyboard, before its place is saved.
+  const { previewed } = useUiStore.getState();
+  if (previewed !== null) return previewed;
+  if (terminalCover() === "jira") return null;
+  return activeWorkspaceId ? currentPane(activeWorkspaceId) : null;
 }
 
 /** Opens the terminal that the user picked, and shows it at once. */

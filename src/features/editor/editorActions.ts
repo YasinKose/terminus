@@ -3,6 +3,7 @@ import { passKeyboardTo } from "@/components/ui/overlay-mark";
 import { shownTerminal } from "@/features/notifications/goToTerminal";
 import { useProjectStore } from "@/features/projects/projectStore";
 import { focusTerminal } from "@/features/terminal/focusTerminal";
+import { leaveJira, useUiStore } from "@/features/ui/uiStore";
 import i18n from "@/i18n";
 import { reportError } from "@/lib/errors";
 import { whoHasKeyboard } from "@/lib/utils/keyboardPlace";
@@ -38,11 +39,17 @@ export function closeEditor(): void {
 
 export function toggleEditor(): void {
   const { isOpen, setOpen } = useEditorStore.getState();
-  if (isOpen) {
+  if (useUiStore.getState().jira) {
+    // Behind Jira it is out of sight, so the user wants to see it. Drawn at
+    // once: only what is in sight can get the keyboard.
+    flushSync(() => {
+      leaveJira();
+      setOpen(true);
+    });
+  } else if (isOpen) {
     closeEditor();
     return;
-  }
-  setOpen(true);
+  } else setOpen(true);
   focusEditor();
 }
 
@@ -63,6 +70,7 @@ export async function showTab(
   // Drawn at once: only what is there can get the keyboard.
   flushSync(() => {
     const { selectTab, setOpen } = useEditorStore.getState();
+    leaveJira();
     selectTab(id);
     setOpen(true);
   });

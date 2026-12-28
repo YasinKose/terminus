@@ -358,3 +358,12 @@ describe("with an editor", () => {
     expect(code()).toHaveFocus();
   });
 });
+
+it("leaves the terminal alone while Jira is over it", () => {
+  useUiStore.setState({ jira: {} });
+  const { rerender } = render(<Shell dialogs={1} />);
+  rerender(<Shell dialogs={0} />);
+  act(() => vi.runAllTimers());
+  expect(focus).not.toHaveBeenCalled();
+  useUiStore.setState({ jira: null });
+});

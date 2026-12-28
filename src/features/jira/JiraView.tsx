@@ -111,6 +111,8 @@ export function JiraView({
     const { target: at, key } = event;
     const { open, isNavigating } = useOverlays.getState();
     if (!view || !(at instanceof Element)) return;
+    // While a terminal is looked at in its place.
+    if (view.closest("[inert]")) return;
     if (event.defaultPrevented || isComposing(event)) return;
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     // Behind a dialog or a menu, or while the user goes through the terminals.

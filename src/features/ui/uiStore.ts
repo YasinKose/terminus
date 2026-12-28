@@ -1,5 +1,11 @@
 import { create } from "zustand";
-import { useEditorStore } from "@/features/editor/editorStore";
+import {
+  hidesTerminals,
+  revealTerminals as revealFromEditor,
+  useEditorStore,
+} from "@/features/editor/editorStore";
+import type { JiraTarget } from "@/lib/tauri/jira";
+import { forgetBeforeJira, noteBeforeJira } from "./beforeJira";
 
 export type SidePanelId = "git" | "snippets" | "tasks" | "tmux" | null;
 
@@ -10,7 +16,22 @@ export type PasteRequest = {
   text: string;
 };
 
-export interface UiStoreState {
+/** What is over the terminals. They keep their size and go on behind it. */
+export type TerminalCover = "jira" | "editor" | null;
+
+/** A new object each time, so that the same issue can be asked for again. */
+export type JiraRequest = { target?: JiraTarget };
+
+export interface JiraNavigation {
+  /** The Jira view is open, also while a terminal is looked at in its place. */
+  jira: JiraRequest | null;
+  openJira: (target?: JiraTarget) => void;
+  /** What was behind it comes back, with the keyboard where it was. */
+  closeJira: () => void;
+  toggleJira: () => void;
+}
+
+export interface UiStoreState extends JiraNavigation {
   sidebarCollapsed: boolean;
   sidebarWidth: number;
   setSidebarCollapsed: (collapsed: boolean) => void;
@@ -88,9 +109,15 @@ export const useUiStore = create<UiStoreState>((set, get) => ({
     // First: when there is no room for both, the editor asks who came last.
     if (panel) useEditorStore.setState({ openedLast: "panel" });
     set({ sidePanel: panel, gitPanelOpen: panel === "git" });
+    // Behind it, nobody would see the panel. One can also close for lack of
+    // room, which says nothing about Jira.
+    if (panel) get().closeJira();
   },
-  toggleSidePanel: (panel) =>
-    get().setSidePanel(get().sidePanel === panel ? null : panel),
+  toggleSidePanel: (panel) => {
+    const { sidePanel, jira, setSidePanel } = get();
+    // Behind Jira it is out of sight, so the user wants to see it.
+    setSidePanel(sidePanel === panel && !jira ? null : panel);
+  },
   gitPanelOpen: false,
   setGitPanelOpen: (open) => {
     if (open) get().setSidePanel("git");
@@ -128,6 +155,15 @@ export const useUiStore = create<UiStoreState>((set, get) => ({
   setPasteQuestion: (question) => set({ pasteQuestion: question }),
   previewed: null,
   setPreviewed: (sessionId) => set({ previewed: sessionId }),
+  jira: null,
+  openJira: (target) => {
+    if (!get().jira) noteBeforeJira();
+    set({ jira: target ? { target } : {} });
+  },
+  closeJira: () => {
+    if (get().jira) set({ jira: null });
+  },
+  toggleJira: () => (get().jira ? get().closeJira() : get().openJira()),
   focusedPanes: {},
   setFocusedPane: (workspaceId, paneId) =>
     set((s) => ({
@@ -181,3 +217,36 @@ export const useUiStore = create<UiStoreState>((set, get) => ({
   quitting: false,
   setQuitting: (quitting) => set({ quitting }),
 }));
+
+const coverOf = (
+  { previewed, jira }: Pick<UiStoreState, "previewed" | "jira">,
+  editorCovers: boolean,
+): TerminalCover => {
+  // A terminal that is looked at is in front of everything.
+  if (previewed !== null) return null;
+  if (jira) return "jira";
+  return editorCovers ? "editor" : null;
+};
+
+export const terminalCover = (): TerminalCover =>
+  coverOf(useUiStore.getState(), hidesTerminals());
+
+export function useTerminalCover(): TerminalCover {
+  const editorCovers = useEditorStore((s) => s.isOpen && s.covers);
+  return useUiStore((s) => coverOf(s, editorCovers));
+}
+
+/** For something else that gets the keyboard, not for what was there before. */
+export function leaveJira(): void {
+  forgetBeforeJira();
+  useUiStore.getState().closeJira();
+}
+
+/**
+ * Takes away what is over the terminals, for good: also what a terminal that is
+ * looked at hides for now. The caller gives them the keyboard.
+ */
+export function revealTerminals(): void {
+  leaveJira();
+  revealFromEditor();
+}

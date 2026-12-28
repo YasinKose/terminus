@@ -127,9 +127,12 @@ export function TerminalFinder() {
 
   const choose = ({ sessionId, title }: KnownTerminal) => {
     // It still stands there a moment after it was closed.
-    if (!useUiStore.getState().finderOpen) return;
+    const { finderOpen, jira } = useUiStore.getState();
+    if (!finderOpen) return;
     const { activeWorkspaceId } = useWorkspaceStore.getState();
-    if (activeWorkspaceId && currentPane(activeWorkspaceId) === sessionId) {
+    const here = activeWorkspaceId && currentPane(activeWorkspaceId);
+    // Behind Jira, it only comes in sight now.
+    if (here === sessionId && !jira) {
       toast.info(t("terminalFinder.alreadyHere", { name: title }));
     }
     dropHeldKey({ key: "Enter", code: "" });

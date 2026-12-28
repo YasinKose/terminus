@@ -1,4 +1,3 @@
-import { revealTerminals } from "@/features/editor/editorStore";
 import { useProjectStore } from "@/features/projects/projectStore";
 import { useSettingsStore } from "@/features/settings/settingsStore";
 import { focusTerminal } from "@/features/terminal/focusTerminal";
@@ -6,7 +5,7 @@ import {
   mayTakeKeyboard,
   whileOpening,
 } from "@/features/terminal/mayTakeKeyboard";
-import { useUiStore } from "@/features/ui/uiStore";
+import { revealTerminals, useUiStore } from "@/features/ui/uiStore";
 import { parseRoot } from "@/features/panes/parseRoot";
 import { setPaneHidden } from "@/features/panes/tree";
 import {

@@ -92,7 +92,7 @@ export function getWatchedPane(): string | null {
 export function getPaneInFront(): string | null {
   if (!useAttentionStore.getState().windowActive) return null;
   if (useSettingsStore.getState().settingsOpen) return null;
-  if (hidesTerminals()) return null;
+  if (useUiStore.getState().jira || hidesTerminals()) return null;
   const { activeWorkspaceId, workspaces } = useWorkspaceStore.getState();
   const workspace = workspaces.find(({ id }) => id === activeWorkspaceId);
   if (!workspace?.activePaneId) return null;

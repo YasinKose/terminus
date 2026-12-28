@@ -1,5 +1,6 @@
 import i18n from "@/i18n";
 import { offerClaudeImport } from "@/features/claude/claudeImport";
+import { goBehindJira } from "@/features/jira/goBehindJira";
 import type { DialogApi } from "@/lib/tauri/dialog";
 import { DEFAULT_PROJECT_COLOR, useProjectStore } from "./projectStore";
 
@@ -12,11 +13,13 @@ export async function openProjectFolder(dialogApi: DialogApi): Promise<void> {
   const known = new Set(
     useProjectStore.getState().projects.map(({ id }) => id),
   );
-  const project = await useProjectStore.getState().addProject({
-    path,
-    displayName: path.split(/[/\\]/).filter(Boolean).pop() ?? path,
-    color: DEFAULT_PROJECT_COLOR,
-  });
+  const project = await goBehindJira(() =>
+    useProjectStore.getState().addProject({
+      path,
+      displayName: path.split(/[/\\]/).filter(Boolean).pop() ?? path,
+      color: DEFAULT_PROJECT_COLOR,
+    }),
+  );
   if (known.has(project.id)) return;
   offerClaudeImport(project.id).catch((error) => {
     // The project is open; the button below the list asks again.

@@ -70,7 +70,8 @@ const Issue = memo(function Issue({
   return (
     <li
       className={cn(
-        "flex h-9 border-b border-border/25 transition-colors duration-150",
+        // Its names for who hears them scroll along, and not the whole page.
+        "relative flex h-9 border-b border-border/25 transition-colors duration-150",
         isSelected
           ? "bg-primary/13 shadow-[inset_2px_0_var(--primary)]"
           : "hover:bg-accent/40",

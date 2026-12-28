@@ -17,7 +17,7 @@ import {
   showSession,
 } from "@/features/sessions/sessionActions";
 import { WorkspaceSection } from "@/features/sessions/WorkspaceSection";
-import { useUiStore } from "@/features/ui/uiStore";
+import { terminalCover, useUiStore } from "@/features/ui/uiStore";
 import { reportError } from "@/lib/errors";
 import type { ProjectRecord, WorkspaceView } from "@/lib/tauri/contracts";
 import { ProjectRail } from "./ProjectRail";
@@ -110,7 +110,10 @@ export function ProjectSidebar({
         onSelectWaiting={toggleWaiting}
         onSelectProject={(id) => {
           setView("project");
-          if (id !== activeProjectId) onSelectProject(id);
+          // Behind Jira, the user cannot see that they are in it already.
+          if (id !== activeProjectId || terminalCover() === "jira") {
+            onSelectProject(id);
+          }
         }}
         onOpenProject={onOpenProject}
         onRenameProject={({ id, displayName }) =>

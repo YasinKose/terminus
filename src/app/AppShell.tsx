@@ -13,8 +13,10 @@ import { useCommandActions } from "@/features/command-palette/useCommandActions"
 import { ProjectSidebar } from "@/features/projects/ProjectSidebar";
 import { TerminalSwitcher } from "@/features/navigation/TerminalSwitcher";
 import { findTerminal } from "@/features/notifications/findTerminal";
-import { revealTerminals, useEditorStore } from "@/features/editor/editorStore";
+import { useEditorStore } from "@/features/editor/editorStore";
 import { focusEditor } from "@/features/editor/focusCode";
+import { goBehindJira } from "@/features/jira/goBehindJira";
+import { JiraArea } from "@/features/jira/JiraArea";
 import { openProjectFolder } from "@/features/projects/openProjectFolder";
 import { useProjectStore } from "@/features/projects/projectStore";
 import { AgentQuestions } from "@/features/agents/AgentQuestions";
@@ -23,7 +25,11 @@ import { ShortcutHost } from "@/features/settings/ShortcutHost";
 import { useSettingsStore } from "@/features/settings/settingsStore";
 import { TerminalFinder } from "@/features/terminal-finder/TerminalFinder";
 import { TerminalsSearchDialog } from "@/features/terminal-search/TerminalsSearchDialog";
-import { useUiStore } from "@/features/ui/uiStore";
+import {
+  revealTerminals,
+  useTerminalCover,
+  useUiStore,
+} from "@/features/ui/uiStore";
 import { parseRoot } from "@/features/panes/parseRoot";
 import { WorkspaceArea } from "@/features/workspaces/WorkspaceArea";
 import {
@@ -134,11 +140,12 @@ export function AppShell({
       ?.activePaneId ?? null;
   // Not during a preview: the terminal that is looked at is behind the editor.
   const terminalsHidden = editorCovers && previewedId === null;
+  const isBehindJira = useTerminalCover() === "jira";
 
-  // Its terminals would stay behind the editor. When it only took the place of
-  // one that was closed, the user is still in their file.
+  // Its terminals would stay behind the editor or Jira. When it only took the
+  // place of one that was closed, the user is still in their file or issue.
   useEffect(() => {
-    if (!isQuiet()) revealTerminals();
+    if (!isQuiet()) void goBehindJira(async () => revealTerminals());
   }, [activeWorkspaceId]);
 
   useKeyboardHome();
@@ -156,10 +163,11 @@ export function AppShell({
   );
 
   const handleSelectWorkspace = useCallback(
-    async (projectId: string, workspaceId: string) => {
-      revealTerminals();
-      await selectWorkspace(projectId, workspaceId);
-    },
+    (projectId: string, workspaceId: string) =>
+      goBehindJira(async () => {
+        revealTerminals();
+        await selectWorkspace(projectId, workspaceId);
+      }),
     [selectWorkspace],
   );
 
@@ -258,8 +266,12 @@ export function AppShell({
                 runAction(t("errors.openProject"), handleOpenProject);
               }}
               onSelectProject={(id) => {
-                revealTerminals();
-                runAction(t("errors.selectProject"), () => selectProject(id));
+                runAction(t("errors.selectProject"), () =>
+                  goBehindJira(async () => {
+                    revealTerminals();
+                    await selectProject(id);
+                  }),
+                );
               }}
               onCloseProject={handleCloseProject}
               onRenameProject={(projectId, name) => {
@@ -291,108 +303,115 @@ export function AppShell({
             />
           )}
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-            {shownProjectId ? (
-              <>
-                <main
-                  id="workspace-main"
-                  tabIndex={-1}
-                  className="@container/workbench relative flex min-h-0 flex-1 outline-none"
-                >
-                  {/* An editor over the terminals leaves the panel free. */}
-                  <div className="relative flex min-h-0 min-w-0 flex-1">
-                    <div className="relative min-w-0 flex-1">
-                      <div
-                        className={cn(
-                          "absolute inset-0",
-                          terminalsHidden && "invisible pointer-events-none",
-                        )}
-                        aria-hidden={terminalsHidden || undefined}
-                        inert={terminalsHidden || undefined}
-                      >
-                        <WorkspaceArea
-                          projectId={shownProjectId}
-                          workspaces={projectWorkspaces}
-                          activeWorkspaceId={shownWorkspaceId}
-                          previewed={previewed}
-                        />
+            <main
+              id="workspace-main"
+              tabIndex={-1}
+              className="@container/workbench relative flex min-h-0 flex-1 outline-none"
+            >
+              {/* Without a position: the panels take theirs from the one above. */}
+              <div
+                className={cn(
+                  "flex min-h-0 min-w-0 flex-1",
+                  isBehindJira && "invisible pointer-events-none",
+                )}
+                aria-hidden={isBehindJira || undefined}
+                inert={isBehindJira || undefined}
+              >
+                {shownProjectId ? (
+                  <>
+                    {/* An editor over the terminals leaves the panel free. */}
+                    <div className="relative flex min-h-0 min-w-0 flex-1">
+                      <div className="relative min-w-0 flex-1">
+                        <div
+                          className={cn(
+                            "absolute inset-0",
+                            terminalsHidden && "invisible pointer-events-none",
+                          )}
+                          aria-hidden={terminalsHidden || undefined}
+                          inert={terminalsHidden || undefined}
+                        >
+                          <WorkspaceArea
+                            projectId={shownProjectId}
+                            workspaces={projectWorkspaces}
+                            activeWorkspaceId={shownWorkspaceId}
+                            previewed={previewed}
+                          />
+                        </div>
                       </div>
+                      {editorOpen && activeProjectId ? (
+                        <Suspense fallback={null}>
+                          <EditorArea
+                            projectId={activeProjectId}
+                            sessionId={selectedSessionId}
+                          />
+                        </Suspense>
+                      ) : null}
                     </div>
-                    {editorOpen && activeProjectId ? (
-                      <Suspense fallback={null}>
-                        <EditorArea
-                          projectId={activeProjectId}
-                          sessionId={selectedSessionId}
-                        />
+                    {sidePanel && activeProjectId ? (
+                      <Suspense fallback={<SidePanelFallback />}>
+                        {sidePanel === "git" ? (
+                          <GitPanel
+                            projectId={activeProjectId}
+                            sessionId={selectedSessionId}
+                            open
+                            onClose={() => setSidePanel(null)}
+                            onOpenSource={(root, file) => {
+                              void openFile(
+                                { projectId: activeProjectId, root },
+                                file.path,
+                              );
+                              focusEditor();
+                            }}
+                          />
+                        ) : null}
+                        {sidePanel === "snippets" ? (
+                          <SnippetsPanel
+                            projectId={activeProjectId}
+                            open
+                            onClose={() => setSidePanel(null)}
+                          />
+                        ) : null}
+                        {sidePanel === "tasks" ? (
+                          <TasksPanel
+                            projectId={activeProjectId}
+                            open
+                            onClose={() => setSidePanel(null)}
+                          />
+                        ) : null}
+                        {sidePanel === "tmux" ? (
+                          <TmuxPanel
+                            projectId={activeProjectId}
+                            open
+                            onClose={() => setSidePanel(null)}
+                          />
+                        ) : null}
                       </Suspense>
                     ) : null}
+                  </>
+                ) : (
+                  <div className="flex min-w-0 flex-1 flex-col items-center justify-center p-8 text-center">
+                    <div className="flex max-w-sm flex-col items-center">
+                      <h1 className="text-lg font-semibold tracking-[-0.015em]">
+                        {t("app.shell.chooseProject")}
+                      </h1>
+                      <p className="mt-1.5 text-sm leading-6 text-muted-foreground text-pretty">
+                        {t("app.shell.chooseProjectDescription")}
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      className="mt-5"
+                      onClick={() => {
+                        runAction(t("errors.openProject"), handleOpenProject);
+                      }}
+                    >
+                      {t("app.empty.openProject")}
+                    </Button>
                   </div>
-                  {sidePanel && activeProjectId ? (
-                    <Suspense fallback={<SidePanelFallback />}>
-                      {sidePanel === "git" ? (
-                        <GitPanel
-                          projectId={activeProjectId}
-                          sessionId={selectedSessionId}
-                          open
-                          onClose={() => setSidePanel(null)}
-                          onOpenSource={(root, file) => {
-                            void openFile(
-                              { projectId: activeProjectId, root },
-                              file.path,
-                            );
-                            focusEditor();
-                          }}
-                        />
-                      ) : null}
-                      {sidePanel === "snippets" ? (
-                        <SnippetsPanel
-                          projectId={activeProjectId}
-                          open
-                          onClose={() => setSidePanel(null)}
-                        />
-                      ) : null}
-                      {sidePanel === "tasks" ? (
-                        <TasksPanel
-                          projectId={activeProjectId}
-                          open
-                          onClose={() => setSidePanel(null)}
-                        />
-                      ) : null}
-                      {sidePanel === "tmux" ? (
-                        <TmuxPanel
-                          projectId={activeProjectId}
-                          open
-                          onClose={() => setSidePanel(null)}
-                        />
-                      ) : null}
-                    </Suspense>
-                  ) : null}
-                </main>
-              </>
-            ) : (
-              <main
-                id="workspace-main"
-                tabIndex={-1}
-                className="flex h-full flex-col items-center justify-center p-8 text-center outline-none"
-              >
-                <div className="flex max-w-sm flex-col items-center">
-                  <h1 className="text-lg font-semibold tracking-[-0.015em]">
-                    {t("app.shell.chooseProject")}
-                  </h1>
-                  <p className="mt-1.5 text-sm leading-6 text-muted-foreground text-pretty">
-                    {t("app.shell.chooseProjectDescription")}
-                  </p>
-                </div>
-                <Button
-                  type="button"
-                  className="mt-5"
-                  onClick={() => {
-                    runAction(t("errors.openProject"), handleOpenProject);
-                  }}
-                >
-                  {t("app.empty.openProject")}
-                </Button>
-              </main>
-            )}
+                )}
+              </div>
+              <JiraArea />
+            </main>
           </div>
         </div>
         <SettingsSheet />

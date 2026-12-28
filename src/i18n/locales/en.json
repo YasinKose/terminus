@@ -1249,6 +1249,10 @@
       "login": "Connection lost: you are no longer logged in to Jira. What is shown here was read before.",
       "install": "Connection lost: the tool acli was not found. What is shown here was read before."
     },
+    "failed": {
+      "title": "The Jira view ran into an error; your terminals keep running.",
+      "again": "Try again"
+    },
     "elsewhere": "{{key}} is on another Jira site: {{site}}. You are connected to {{current}}.",
     "keys": {
       "move": "move",

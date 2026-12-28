@@ -2,8 +2,9 @@ import { useEffect } from "react";
 import { useOverlays } from "@/components/ui/overlay-mark";
 import { useEditorStore } from "@/features/editor/editorStore";
 import { focusAgain, hadKeyboard } from "@/features/editor/focusCode";
+import { focusJira } from "@/features/jira/places";
 import { shownTerminal } from "@/features/notifications/goToTerminal";
-import { useUiStore } from "@/features/ui/uiStore";
+import { terminalCover, useUiStore } from "@/features/ui/uiStore";
 import { focusTerminal } from "./focusTerminal";
 
 /** Whether the editor was open, and which terminal was on its way. */
@@ -32,7 +33,7 @@ function giveToEditor(before: Before): boolean {
 
 /**
  * When the last dialog or menu has closed, what the user types is for their
- * code or terminal again, unless something else has the keyboard. Radix gives
+ * code, terminal, or Jira again, unless something else has it. Radix gives
  * it back only to a button that opened a dialog, and most open by a key or a
  * menu.
  */
@@ -45,10 +46,17 @@ export function useKeyboardHome(): void {
       if (now.open > 0 || before.open === 0) return;
       // Radix is done with it then.
       window.setTimeout(() => {
+        const { open, from } = useOverlays.getState();
         const isTaken =
-          useOverlays.getState().open > 0 ||
+          open > 0 ||
           (document.activeElement ?? document.body) !== document.body;
-        if (isTaken || giveToEditor(first)) return;
+        if (isTaken) return;
+        // Nothing behind it can have the keyboard.
+        if (terminalCover() === "jira") {
+          focusJira(from?.[0]);
+          return;
+        }
+        if (giveToEditor(first)) return;
         const paneId = shownTerminal();
         if (paneId) focusTerminal(paneId);
       });

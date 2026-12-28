@@ -16,19 +16,36 @@ import {
   setProjectStoreWorkspaceBridge,
   useProjectStore,
 } from "@/features/projects/projectStore";
-import { useUiStore } from "@/features/ui/uiStore";
+import { terminalCover, useUiStore } from "@/features/ui/uiStore";
 import { gitApi, useGitStore } from "@/features/git/gitStore";
-import { resetDefaultTerminalRuntimeRegistryForTests } from "@/features/terminal/runtime";
+import {
+  getDefaultTerminalRuntimeRegistry,
+  resetDefaultTerminalRuntimeRegistryForTests,
+} from "@/features/terminal/runtime";
 import {
   resetClaudeResumeForTests,
   setClaudeApi,
 } from "@/features/claude/resume";
 import { createTerminalLeaf } from "@/features/panes/model";
 import { stateOf } from "@/features/editor/documents";
+import { showTab } from "@/features/editor/editorActions";
+import { resetJiraStoreForTests, setJiraApi, useJiraStore } from "@/features/jira/jiraStore";
 import {
   resetEditorForTests,
   useEditorStore,
 } from "@/features/editor/editorStore";
+import {
+  getWatchedPane,
+  resetAttentionForTests,
+} from "@/features/notifications/attention";
+import {
+  goToTerminal,
+  shownTerminal,
+} from "@/features/notifications/goToTerminal";
+import {
+  addTerminal,
+  requestCloseWorkspace,
+} from "@/features/sessions/sessionActions";
 import { useTerminalStore } from "@/features/terminal/terminalStore";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import type { ClaudeApi } from "@/lib/tauri/claude";
@@ -46,12 +63,15 @@ import {
 import type { RecoveryApi } from "@/lib/tauri/recovery";
 import type { EditorApi } from "@/lib/tauri/editor";
 import type { GitApi } from "@/lib/tauri/git";
+import type { PtyApi } from "@/lib/tauri/pty";
 import { tauriSettingsApi } from "@/lib/tauri/settings";
 import * as detection from "@/platform/detection";
 import {
   resetCloseRequestStoreForTests,
   useCloseRequestStore,
 } from "@/stores/closeRequestStore";
+import { executeClose, stopWorkspace } from "@/stores/executeClose";
+import { fakeJiraApi, SITE } from "@/test/jiraApi";
 import { stubTerminal } from "@/test/terminalRuntime";
 import { openUnsaved, stubEditorApi } from "@/test/unsavedFiles";
 import { stubWorkspaceWidth } from "@/test/workspaceWidth";
@@ -211,6 +231,8 @@ function resetStores(api: WorkspaceApi) {
     gitPanelOpen: false,
     panelHoldsWork: false,
     previewed: null,
+    jira: null,
+    focusedPanes: {},
   });
   resetEditorForTests();
   useSettingsStore.setState({
@@ -1347,6 +1369,596 @@ describe("App shell", () => {
         expect(lines()).toBe(4);
       });
     });
+
+    describe("behind Jira", () => {
+      let api: ReturnType<typeof fakeJiraApi>;
+
+      beforeEach(() => {
+        vi.spyOn(detection, "detectDesktopPlatform").mockReturnValue("macos");
+        resetAttentionForTests();
+        resetCloseRequestStoreForTests();
+        resetJiraStoreForTests();
+        api = fakeJiraApi();
+        setJiraApi(api);
+        for (const id of ["t1", "t2"]) {
+          stubTerminal(id, () => undefined);
+          const runtime = getDefaultTerminalRuntimeRegistry().get(id)!;
+          // As a browser does it: nothing behind something gets the keyboard.
+          runtime.focus = () => {
+            const pane = screen.queryByTestId(`terminal-${id}`);
+            if (!pane || pane.closest("[inert]")) return;
+            pane.tabIndex = -1;
+            pane.focus();
+          };
+        }
+      });
+      afterEach(() => {
+        resetDefaultTerminalRuntimeRegistryForTests();
+        useTerminalStore.setState({ sessions: {} });
+        resetJiraStoreForTests();
+      });
+
+      const ui = () => useUiStore.getState();
+      const closing = () => useCloseRequestStore.getState().request;
+      const keys = (text: string) => userEvent.keyboard(text);
+      const jira = () =>
+        document.querySelector<HTMLElement>("[data-jira]");
+      const issue = (key: string) =>
+        jira()?.querySelector<HTMLElement>(`[data-issue="${key}"]`) ?? null;
+      const search = () =>
+        screen.getByRole<HTMLInputElement>("textbox", { name: "Search issues" });
+      const focusTerminal = () =>
+        act(() => {
+          terminals().tabIndex = -1;
+          terminals().focus();
+        });
+      const isCovered = (element: Element) =>
+        element.closest("[inert]") !== null &&
+        element.closest("[aria-hidden=true]") !== null &&
+        element.closest(".invisible.pointer-events-none") !== null;
+      const isInSight = (element: Element) =>
+        element.closest("[inert], [aria-hidden=true], .invisible") === null;
+      const settle = () =>
+        act(() => new Promise((done) => setTimeout(done, 10)));
+
+      async function openJira(key?: string) {
+        act(() => ui().openJira(key ? { site: SITE, key } : undefined));
+        await waitFor(() => expect(issue("ABC-1")).not.toBeNull());
+      }
+
+      it.each([
+        ["with room for all", 1400],
+        ["with the editor over the terminals", 464],
+      ])("Jira preserves the mounted workbench %s", async (_, width) => {
+        await showShell(width);
+        stubEditorApi({ list });
+        let tabId = "";
+        await act(async () => {
+          [tabId = ""] = await openUnsaved("p1", "a.ts");
+        });
+        await waitFor(() => expect(code()).not.toBeNull());
+        const pane = terminals();
+        const area = workspaceArea();
+        const main = document.getElementById("workspace-main");
+        const [shownEditor, shownCode, shownPanel] = [
+          editor()!,
+          code()!,
+          gitPanel(),
+        ];
+        const draft = stateOf(tabId);
+        const isWide = width === 1400;
+        expect(isInSight(pane)).toBe(isWide);
+
+        await openJira();
+
+        expect(terminalCover()).toBe("jira");
+        for (const part of [pane, shownEditor, shownCode, shownPanel]) {
+          if (part) expect(isCovered(part)).toBe(true);
+        }
+        expect(isInSight(jira()!)).toBe(true);
+        expect(getWatchedPane()).toBeNull();
+        expect(shownTerminal()).toBeNull();
+        // The list of projects and terminals stays.
+        expect(
+          isInSight(screen.getByRole("complementary", { name: "Terminals" })),
+        ).toBe(true);
+
+        act(() => ui().closeJira());
+
+        expect(jira()).toBeNull();
+        expect(terminals()).toBe(pane);
+        expect(workspaceArea()).toBe(area);
+        expect(document.getElementById("workspace-main")).toBe(main);
+        expect(editor()).toBe(shownEditor);
+        expect(code()).toBe(shownCode);
+        expect(gitPanel()).toBe(shownPanel);
+        expect(stateOf(tabId)).toBe(draft);
+        expect(tabs()).toEqual(["a.ts, p1, not saved"]);
+        expect(isInSight(pane)).toBe(isWide);
+        expect(isInSight(shownEditor)).toBe(true);
+        expect(terminalCover()).toBe(isWide ? null : "editor");
+        expect(closing()).toBeNull();
+        // Jira is asked nothing any more.
+        const asked = api.check.mock.calls.length;
+        act(() => void window.dispatchEvent(new Event("focus")));
+        expect(api.check).toHaveBeenCalledTimes(asked);
+      });
+
+      it("a smaller window arranges what is behind it as always", async () => {
+        await showShell(1400);
+        await userEvent.click(
+          screen.getByRole("button", { name: "Create branch" }),
+        );
+        await userEvent.type(
+          screen.getByRole("textbox", { name: "New branch name" }),
+          "fix",
+        );
+        await openFile();
+        const [pane, panel, shown] = [terminals(), gitPanel(), code()];
+        await openJira();
+
+        resizeTo(944);
+
+        expect(terminalCover()).toBe("jira");
+        expect(isInSight(jira()!)).toBe(true);
+        act(() => ui().closeJira());
+        expect(terminalCover()).toBe("editor");
+        expect(terminals()).toBe(pane);
+        expect(isCovered(pane)).toBe(true);
+        expect(gitPanel()).toBe(panel);
+        expect(isInSight(panel!)).toBe(true);
+        expect(
+          screen.getByRole("textbox", { name: "New branch name" }),
+        ).toHaveValue("fix");
+        expect(code()).toBe(shown);
+      });
+
+      it("zen mode and a maximized terminal stay as they are", async () => {
+        await showShell(1400);
+        act(() => {
+          ui().setFocusedPane("w1", "t1");
+          useSettingsStore.setState({ zenMode: true });
+        });
+        const list = () =>
+          screen.queryByRole("complementary", { name: "Terminals" });
+        expect(list()).toBeNull();
+        await openJira();
+        expect(list()).toBeNull();
+        const view = jira();
+        act(() => useSettingsStore.setState({ zenMode: false }));
+        expect(list()).not.toBeNull();
+        expect(jira()).toBe(view);
+        act(() => ui().closeJira());
+        expect(ui().focusedPanes.w1).toBe("t1");
+      });
+
+      describe("preview returns or commits", () => {
+        async function look(width: number) {
+          await showShell(width);
+          useTerminalStore.getState().ensureSession("t1", "p1");
+          useTerminalStore.getState().ensureSession("t2", "p1");
+          await openFile();
+          await openJira("ABC-2");
+          await userEvent.type(search(), "abc");
+          const view = jira()!;
+          act(() => ui().setPreviewed("t2"));
+          expect(terminalCover()).toBeNull();
+          expect(isInSight(await screen.findByTestId("terminal-t2"))).toBe(true);
+          expect(isCovered(view)).toBe(true);
+          return view;
+        }
+
+        it("comes back as it was", async () => {
+          const view = await look(464);
+          // Behind it, no key is for Jira.
+          act(() => (document.activeElement as HTMLElement).blur());
+          await keys("{Escape}");
+          expect(ui().jira).not.toBeNull();
+
+          act(() => ui().setPreviewed(null));
+
+          expect(jira()).toBe(view);
+          expect(isInSight(view)).toBe(true);
+          expect(terminalCover()).toBe("jira");
+          expect(useJiraStore.getState().selected).toBe("ABC-2");
+          expect(search()).toHaveValue("abc");
+          expect(useWorkspaceStore.getState().activeWorkspaceId).toBe("w1");
+          expect(isCovered(terminals())).toBe(true);
+          expect(isCovered(code()!)).toBe(true);
+        });
+
+        it.each([1400, 464])("goes to the terminal at %i px", async (width) => {
+          await look(width);
+          act(() => goToTerminal("t2"));
+          await waitFor(() => {
+            expect(useWorkspaceStore.getState().activeWorkspaceId).toBe("w2");
+            expect(ui().previewed).toBeNull();
+          });
+          expect(ui().jira).toBeNull();
+          expect(jira()).toBeNull();
+          expect(isInSight(screen.getByTestId("terminal-t2"))).toBe(true);
+          expect(screen.getByTestId("terminal-t2")).toHaveFocus();
+          expect(shownTerminal()).toBe("t2");
+          expect(editor() === null).toBe(width === 464);
+        });
+
+        it("stays when the terminal is gone by then", async () => {
+          await look(1400);
+          act(() => goToTerminal("closed"));
+          await waitFor(() => expect(ui().previewed).toBeNull());
+          expect(terminalCover()).toBe("jira");
+        });
+
+        it("Control and Tab lead to the terminal from which one came", async () => {
+          await showShell(1400);
+          useTerminalStore.getState().ensureSession("t1", "p1");
+          focusTerminal();
+          await openJira();
+          await keys("{Control>}{Tab}{Escape}{/Control}");
+          await settle();
+          expect(terminalCover()).toBe("jira");
+          expect(jira()).toContainElement(
+            document.activeElement as HTMLElement,
+          );
+          await keys("{Control>}{Tab}{/Control}");
+          await waitFor(() => expect(ui().jira).toBeNull());
+          await waitFor(() => expect(terminals()).toHaveFocus());
+        });
+      });
+
+      describe("what is chosen comes in sight", () => {
+        const palette = () =>
+          screen.findByRole("textbox", { name: "Search commands" });
+        const choose = async (name: string) => {
+          fireEvent.keyDown(window, { key: "k", metaKey: true });
+          await userEvent.type(await palette(), `${name}{Enter}`);
+          await waitFor(() =>
+            expect(screen.queryByRole("dialog")).toBeNull(),
+          );
+        };
+
+        it.each([
+          ["the row of its terminal", () => screen.getByTestId("session-row-t1")],
+          ["its workspace", () => screen.getByRole("button", { name: /^One/ })],
+          ["its project", () => screen.getByTestId("project-row-p1")],
+        ])("also with %s, though it was selected", async (_, button) => {
+          await showShell(464);
+          await openFile();
+          await openJira();
+          await userEvent.click(button());
+          await waitFor(() => expect(terminalCover()).toBeNull());
+          expect(jira()).toBeNull();
+          expect(editor()).toBeNull();
+          await waitFor(() => expect(terminals()).toHaveFocus());
+        });
+
+        it("with another workspace, with its keyboard", async () => {
+          await showShell(1400);
+          await openJira();
+          await userEvent.click(screen.getByRole("button", { name: /^Two/ }));
+          await waitFor(() =>
+            expect(screen.getByTestId("terminal-t2")).toHaveFocus(),
+          );
+          expect(ui().jira).toBeNull();
+        });
+
+        it.each(["Workspace: One", "Workspace: Two"])(
+          "from the palette: %s",
+          async (name) => {
+            await showShell(1400);
+            await openJira();
+            await choose(name);
+            await waitFor(() => expect(ui().jira).toBeNull());
+            const id = name.endsWith("One") ? "t1" : "t2";
+            await waitFor(() =>
+              expect(screen.getByTestId(`terminal-${id}`)).toHaveFocus(),
+            );
+          },
+        );
+
+        it("when something else selects a workspace", async () => {
+          await showShell(1400);
+          await openJira();
+          await act(() =>
+            useProjectStore.getState().selectWorkspace("p1", "w2"),
+          );
+          expect(ui().jira).toBeNull();
+          await waitFor(() =>
+            expect(screen.getByTestId("terminal-t2")).toHaveFocus(),
+          );
+        });
+
+        it("a new terminal, from Jira or from the title bar", async () => {
+          await showShell(1400);
+          await openJira();
+          await act(() => addTerminal("w1"));
+          expect(ui().jira).toBeNull();
+          expect(
+            isInSight(await screen.findByTestId("terminal-term-leaf-1")),
+          ).toBe(true);
+        });
+
+        it.each([
+          ["over the terminals", 464],
+          ["beside them", 1400],
+        ])("the editor %s, though it was open", async (_, width) => {
+          await showShell(width);
+          await openFile();
+          const shown = editor();
+          await openJira();
+          await userEvent.click(screen.getByTestId("titlebar-editor"));
+          expect(ui().jira).toBeNull();
+          expect(editor()).toBe(shown);
+          expect(isInSight(shown!)).toBe(true);
+          await waitFor(() => expect(code()).toHaveFocus());
+        });
+
+        it("an editor that was closed", async () => {
+          await showShell(1400);
+          await openJira();
+          await userEvent.click(screen.getByTestId("titlebar-editor"));
+          expect(ui().jira).toBeNull();
+          await waitFor(() => expect(isInSight(editor()!)).toBe(true));
+          await waitFor(() =>
+            expect(editor()).toContainElement(
+              document.activeElement as HTMLElement,
+            ),
+          );
+        });
+
+        it("a file that is asked for by name", async () => {
+          await showShell(464);
+          stubEditorApi({ list });
+          let tabId = "";
+          await act(async () => {
+            [tabId = ""] = await openUnsaved("p1", "a.ts");
+          });
+          await openJira();
+          await act(() => showTab(tabId));
+          expect(ui().jira).toBeNull();
+          expect(isInSight(editor()!)).toBe(true);
+          await waitFor(() => expect(code()).toHaveFocus());
+        });
+
+        it("a panel, though it was open, and the keyboard stays with the terminal", async () => {
+          await showShell(1400);
+          focusTerminal();
+          await openJira();
+          const panel = gitPanel() ?? document.querySelector("aside");
+          await userEvent.click(
+            screen.getByRole("button", { name: "Hide git panel" }),
+          );
+          expect(ui()).toMatchObject({ jira: null, sidePanel: "git" });
+          expect(isInSight(gitPanel()!)).toBe(true);
+          expect(panel).not.toBeNull();
+          expect(terminals()).toHaveFocus();
+        });
+      });
+
+      describe("no terminal ends or gets a command by it", () => {
+        const pty = () => ({ closePty: vi.fn(async () => undefined) });
+
+        it("the shortcut that closes a pane closes Jira first", async () => {
+          await showShell(1400);
+          focusTerminal();
+          await openJira();
+          await keys("{Meta>}w{/Meta}");
+          expect(ui().jira).toBeNull();
+          expect(closing()).toBeNull();
+          expect(terminals()).toHaveFocus();
+          await keys("{Meta>}w{/Meta}");
+          expect(closing()).toMatchObject({ kind: "terminal", sessionId: "t1" });
+        });
+
+        it("Jira stays when a workspace is closed or stopped in the list", async () => {
+          await showShell(1400);
+          useTerminalStore.getState().ensureSession("t1", "p1");
+          await openJira();
+          const view = jira();
+          const ptyApi = pty() as Partial<PtyApi> as PtyApi;
+
+          act(() => requestCloseWorkspace("w1", { stops: true }));
+          expect(closing()).toMatchObject({ workspaceId: "w1", stops: true });
+          act(() => useCloseRequestStore.getState().clear());
+          await act(() => stopWorkspace("w1", ["t1"], { ptyApi }));
+          expect(jira()).toBe(view);
+          expect(terminalCover()).toBe("jira");
+
+          await act(() =>
+            executeClose(
+              {
+                kind: "workspace",
+                workspaceId: "w1",
+                projectId: "p1",
+                name: "One",
+                terminalIds: ["t1"],
+              },
+              { ptyApi },
+            ),
+          );
+          expect(useWorkspaceStore.getState().activeWorkspaceId).toBe("w2");
+          expect(jira()).toBe(view);
+          expect(terminalCover()).toBe("jira");
+          const pane = await screen.findByTestId("terminal-t2");
+          expect(isCovered(pane)).toBe(true);
+          // The terminal in its place has not taken the keyboard.
+          expect(jira()).toContainElement(
+            document.activeElement as HTMLElement,
+          );
+          act(() => ui().closeJira());
+          expect(pane).toHaveFocus();
+        });
+      });
+
+      describe("and the keyboard", () => {
+        const palette = () =>
+          screen.findByRole("textbox", { name: "Search commands" });
+
+        it("goes to Jira, and with Escape back to the terminal", async () => {
+          await showShell(1400);
+          focusTerminal();
+          const seen = vi.fn();
+          terminals().addEventListener("keydown", seen);
+          act(() => ui().openJira());
+          // At once, also while the view is loaded.
+          expect(terminals()).not.toHaveFocus();
+          await waitFor(() => expect(issue("ABC-1")).not.toBeNull());
+          expect(jira()).toContainElement(
+            document.activeElement as HTMLElement,
+          );
+          await keys("{Escape>}");
+          expect(ui().jira).toBeNull();
+          expect(terminals()).toHaveFocus();
+          // Held down, it would stop what the agent does.
+          fireEvent.keyDown(terminals(), { key: "Escape", repeat: true });
+          expect(seen).not.toHaveBeenCalled();
+          await keys("{/Escape}");
+        });
+
+        it("does not get a key that is still held down from what closed Jira", async () => {
+          await showShell(1400);
+          focusTerminal();
+          await openJira();
+          screen.getByTestId("titlebar-git-panel").focus();
+          await keys("{Enter>}");
+          expect(ui().jira).toBeNull();
+          expect(terminals()).toHaveFocus();
+          // It would answer what the agent asks.
+          const press = (init: KeyboardEventInit) =>
+            fireEvent.keyDown(terminals(), {
+              key: "Enter",
+              code: "Enter",
+              ...init,
+            });
+          expect(press({ repeat: true })).toBe(false);
+          await keys("{/Enter}");
+          expect(press({})).toBe(true);
+          expect(press({ repeat: true })).toBe(true);
+        });
+
+        it("goes back to the code, or to a field of the panel", async () => {
+          await showShell(1400);
+          await openFile();
+          await waitFor(() => expect(code()).toHaveFocus());
+          await openJira();
+          act(() => ui().closeJira());
+          expect(code()).toHaveFocus();
+
+          await userEvent.click(
+            screen.getByRole("button", { name: "Create branch" }),
+          );
+          const field = screen.getByRole("textbox", { name: "New branch name" });
+          act(() => field.focus());
+          await openJira();
+          act(() => ui().toggleJira());
+          expect(field).toHaveFocus();
+        });
+
+        it("goes to the terminal when it was in the title bar or the list", async () => {
+          await showShell(1400);
+          act(() => screen.getByTestId("titlebar-toggle-sidebar").focus());
+          await openJira();
+          act(() => ui().closeJira());
+          expect(terminals()).toHaveFocus();
+        });
+
+        it("goes to the code when that covers the terminal by now", async () => {
+          await showShell(1400);
+          await openFile();
+          focusTerminal();
+          await openJira();
+          resizeTo(464);
+          act(() => ui().closeJira());
+          expect(terminalCover()).toBe("editor");
+          await waitFor(() => expect(code()).toHaveFocus());
+        });
+
+        it("comes back to Jira after a dialog, also to its field", async () => {
+          await showShell(1400);
+          focusTerminal();
+          await openJira();
+          await userEvent.click(issue("ABC-2")!);
+          fireEvent.keyDown(window, { key: "k", metaKey: true });
+          await palette();
+          await keys("{Escape}");
+          await waitFor(() => expect(issue("ABC-2")).toHaveFocus());
+          expect(terminalCover()).toBe("jira");
+
+          await userEvent.click(search());
+          // As WebKit does it: a click takes them, and the button gets none.
+          act(() => search().blur());
+          fireEvent.click(screen.getByRole("button", { name: /settings/i }));
+          await screen.findByRole("dialog");
+          await keys("{Escape}");
+          await waitFor(() => expect(search()).toHaveFocus());
+        });
+
+        it("goes to Jira when the palette opened it, and back when that closes it", async () => {
+          await showShell(1400);
+          await openFile();
+          await waitFor(() => expect(code()).toHaveFocus());
+          // The first time it has to be loaded, then it is there at once.
+          for (const _again of [1, 2]) {
+            fireEvent.keyDown(window, { key: "k", metaKey: true });
+            await palette();
+            act(() => ui().openJira());
+            await keys("{Escape}");
+            await settle();
+            await waitFor(() => expect(issue("ABC-1")).not.toBeNull());
+            expect(jira()).toContainElement(
+              document.activeElement as HTMLElement,
+            );
+
+            fireEvent.keyDown(window, { key: "k", metaKey: true });
+            await palette();
+            act(() => ui().closeJira());
+            await keys("{Escape}");
+            await waitFor(() => expect(code()).toHaveFocus());
+          }
+        });
+      });
+    });
+  });
+
+  it("Jira works without a project", async () => {
+    const api = createMockApi();
+    resetStores(api);
+    resetJiraStoreForTests();
+    setJiraApi(fakeJiraApi());
+    useProjectStore.getState().hydrate([]);
+    render(
+      <AppShell
+        dialogApi={{ openDirectory: async () => "/demo" }}
+        workspaceApi={api}
+      />,
+    );
+    const start = () => screen.queryByRole("heading", { level: 1 });
+    expect(start()).toBeVisible();
+    const main = document.querySelectorAll("#workspace-main");
+    expect(main).toHaveLength(1);
+
+    act(() => useUiStore.getState().openJira());
+    expect(await screen.findByText("Title of ABC-1")).toBeVisible();
+    expect(terminalCover()).toBe("jira");
+    expect(start()).toBeNull();
+    expect(document.querySelector("#workspace-main")).toBe(main[0]);
+    expect(shownTerminal()).toBeNull();
+
+    act(() => useUiStore.getState().closeJira());
+    expect(start()).toBeVisible();
+
+    act(() => useUiStore.getState().openJira());
+    await userEvent.click(
+      screen.getAllByRole("button", { name: /open project/i })[0]!,
+    );
+    await waitFor(() => expect(useUiStore.getState().jira).toBeNull());
+    expect(useProjectStore.getState().activeProjectId).toBe("p-1");
+
+    // Again the same one: the user wants to see it.
+    act(() => useUiStore.getState().openJira());
+    await userEvent.click(screen.getByRole("button", { name: /open project/i }));
+    await waitFor(() => expect(useUiStore.getState().jira).toBeNull());
+    resetJiraStoreForTests();
   });
 
   it("persists workspace selection from the chrome create button", async () => {

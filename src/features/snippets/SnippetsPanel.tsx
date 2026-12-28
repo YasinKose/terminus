@@ -25,12 +25,12 @@ import {
   WorkbenchPanel,
   WorkbenchSectionHeader,
 } from "@/components/workbench/WorkbenchPanel";
-import { revealTerminals } from "@/features/editor/editorStore";
 import { useSnippetStore } from "@/features/snippets/snippetStore";
 import { findTerminal } from "@/features/notifications/findTerminal";
 import { shownTerminal } from "@/features/notifications/goToTerminal";
 import { focusTerminal } from "@/features/terminal/focusTerminal";
 import { useTerminalStore } from "@/features/terminal/terminalStore";
+import { revealTerminals } from "@/features/ui/uiStore";
 import { usePanelHoldsWork } from "@/features/ui/usePanelHoldsWork";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import { dropHeldKey } from "@/lib/utils/dropHeldKey";

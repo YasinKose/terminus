@@ -14,7 +14,14 @@ if (!rootElement) {
   throw new Error("Root element #root not found");
 }
 
-createRoot(rootElement).render(
+createRoot(rootElement, {
+  // Only the Jira view can fail without the rest. React would write down the
+  // message as well, and that can hold what somebody wrote in an issue.
+  onCaughtError: (error, { componentStack }) => {
+    const name = error instanceof Error ? error.name : typeof error;
+    console.error(`Jira could not be drawn: ${name}`, componentStack);
+  },
+}).render(
   <StrictMode>
     <IconStyle>
       <TooltipProvider delayDuration={300}>

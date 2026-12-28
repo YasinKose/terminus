@@ -37,3 +37,17 @@ export function focusIssue(view: Element, issue: HTMLElement | null): void {
   issue.focus({ preventScroll: true });
   issue.scrollIntoView?.({ block: "nearest", inline: "nearest" });
 }
+
+/** The place of the view, also while it is still loaded or could not be drawn. */
+const findJira = () =>
+  document.querySelector<HTMLElement>("[data-jira]") ??
+  document.querySelector<HTMLElement>("[data-jira-area]");
+
+/** After a dialog or menu: where the user was in the view, if that is there. */
+export function focusJira(was: Element | undefined): void {
+  const view = findJira();
+  if (!view) return;
+  if (was instanceof HTMLElement && was !== view && view.contains(was)) {
+    was.focus({ preventScroll: true });
+  } else focusIssue(view, issueElement(view));
+}

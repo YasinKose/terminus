@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useAttentionStore } from "@/features/notifications/attention";
@@ -151,6 +151,36 @@ describe("CloseWorkspaceDialog", () => {
     useTerminalStore.getState().markClosing("t1");
     show([createTerminalLeaf("t1")]);
     expect(stopButton()).toBeNull();
+  });
+
+  it("keeps its buttons in their places while the terminals end", async () => {
+    useTerminalStore.getState().ensureSession("t1", "p1");
+    show([createTerminalLeaf("t1")]);
+    const names = () =>
+      screen.getAllByRole("button").map((button) => button.textContent);
+    const before = names();
+    act(() => useTerminalStore.getState().markClosing("t1"));
+    expect(names()).toEqual(before);
+    expect(stopButton()).toBeDisabled();
+    act(() => useSessionMemory.getState().remember("t1", { stopped: true }));
+    expect(names()).toEqual(before);
+    await userEvent.click(stopButton()!);
+    expect(onStop).not.toHaveBeenCalled();
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  it("warns only about what would be stopped, and only of Claude at work", () => {
+    useSessionMemory.setState({ entries: { t1: { stopped: true } } });
+    ["t1", "t2", "t3"].forEach((id) => runClaude(id, true));
+    useTerminalStore.getState().removeSession("t1");
+    useTerminalStore.getState().setForegroundProcessTitle("t3", "Codex");
+    show([
+      createTerminalLeaf("t1"),
+      createTerminalLeaf("t2", { tmuxSession: "work" }),
+      createTerminalLeaf("t3"),
+    ]);
+    expect(stopButton()).toBeEnabled();
+    expect(dialog()).not.toHaveTextContent(/right now|not known/);
   });
 
   it("does not count one that is gone by now", () => {

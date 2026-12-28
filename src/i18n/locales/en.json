@@ -185,7 +185,7 @@
       },
       "workspace": {
         "label": "Ask before closing a workspace",
-        "description": "Confirm before terminating all terminals in a workspace."
+        "description": "When off, X closes a workspace and its terminals for good without asking. Stopping always asks."
       }
     },
     "shortcuts": {
@@ -883,7 +883,7 @@
     "openFile": "Could not open the file",
     "passToAgent": "Could not write to the agent",
     "stopTerminal": "Could not stop the terminal",
-    "stopWorkspace": "Not every terminal could be stopped"
+    "stopWorkspace": "Some terminals could not be stopped"
   },
   "updates": {
     "titlebar": "Update {{version}}",

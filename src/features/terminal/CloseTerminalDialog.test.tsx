@@ -64,6 +64,17 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("CloseTerminalDialog", () => {
+  it("keeps its buttons in their places while the terminal ends", () => {
+    useTerminalStore.getState().ensureSession("t1", "p1");
+    show();
+    const names = () =>
+      screen.getAllByRole("button").map((button) => button.textContent);
+    const before = names();
+    act(() => useTerminalStore.getState().markClosing("t1"));
+    expect(names()).toEqual(before);
+    expect(screen.getByTestId("stop-terminal-confirm")).toBeDisabled();
+  });
+
   it("offers to stop it or to close it for good", async () => {
     show();
     expect(screen.getByRole("alertdialog")).toHaveTextContent(
@@ -130,8 +141,8 @@ describe("CloseTerminalDialog", () => {
 
   it("no longer offers to stop one whose programs are ending", () => {
     runClaude();
+    useTerminalStore.getState().markClosing("t1");
     show();
-    act(() => useTerminalStore.getState().markClosing("t1"));
     expect(screen.queryByTestId("stop-terminal-confirm")).toBeNull();
   });
 });

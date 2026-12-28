@@ -431,12 +431,20 @@ describe("stopping all terminals of a workspace", () => {
   });
 
   it("stops the others when one cannot be ended", async () => {
+    let end = () => {};
     closePty.mockImplementation(async (id) => {
       if (id === "t1") throw new Error("stuck");
+      if (id === "t2") await new Promise<void>((resolve) => (end = resolve));
     });
-    await expect(stopWorkspace("w1", ["t1", "t2", "t4"], deps)).rejects.toThrow(
-      "stuck",
-    );
+    const failed = vi.fn();
+    const stopping = stopWorkspace("w1", ["t1", "t2", "t4"], deps).catch(failed);
+    await vi.waitFor(() => expect(session()?.status).toBe("error"));
+    await vi.waitFor(() => expect(ended()).toEqual(["t1", "t2", "t4"]));
+    // It says so when all others are done.
+    expect(failed).not.toHaveBeenCalled();
+    end();
+    await stopping;
+    expect(failed).toHaveBeenCalledExactlyOnceWith(new Error("stuck"));
     expect(marks()).toEqual(["t2", "t4"]);
     expect(session()?.status).toBe("error");
   });

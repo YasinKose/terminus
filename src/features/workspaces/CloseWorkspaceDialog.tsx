@@ -17,15 +17,25 @@ import { Choice, Warning } from "@/features/terminal/StopOrClose";
 import { isStopped, offersStop } from "@/features/terminal/stopped";
 import { useTerminalStore } from "@/features/terminal/terminalStore";
 import type { CloseRequest } from "@/stores/closeRequestStore";
+import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useWorkspaceStore } from "./workspaceStore";
 
+type Request = Extract<CloseRequest, { kind: "workspace" }>;
+
 export type CloseWorkspaceDialogProps = {
-  request: Extract<CloseRequest, { kind: "workspace" }>;
+  request: Request;
   onConfirm: () => void;
   onStop: () => void;
   onCancel: () => void;
 };
+
+/** The terminals of the question that are still in the workspace. */
+function leavesOf({ terminalIds }: Request, rootJson: string | null = null) {
+  return collectTerminals(parseRoot(rootJson)).filter(({ id }) =>
+    terminalIds.includes(id),
+  );
+}
 
 /** Asks whether all terminals are only stopped for now, or all is removed. */
 export function CloseWorkspaceDialog({
@@ -35,7 +45,7 @@ export function CloseWorkspaceDialog({
   onCancel,
 }: CloseWorkspaceDialogProps) {
   const { t } = useTranslation();
-  const { workspaceId, name, terminalIds } = request;
+  const { workspaceId, name } = request;
   const rootJson = useWorkspaceStore(
     (s) => s.workspaces.find(({ id }) => id === workspaceId)?.rootJson,
   );
@@ -44,9 +54,7 @@ export function CloseWorkspaceDialog({
   const memories = useSessionMemory((s) => s.entries);
   const programs = useAttentionStore((s) => s.programs);
 
-  const leaves = collectTerminals(parseRoot(rootJson)).filter(({ id }) =>
-    terminalIds.includes(id),
-  );
+  const leaves = leavesOf(request, rootJson);
   const toStop = leaves.filter(offersStop);
   const withClaude = toStop.filter(({ id }) => runsClaude(sessions[id]));
   const working = withClaude.filter(
@@ -54,7 +62,13 @@ export function CloseWorkspaceDialog({
   ).length;
   const unknown = withClaude.filter(({ id }) => !memories[id]?.claude).length;
   const inTmux = leaves.filter(({ tmuxSession }) => tmuxSession).length;
-  const asksToStop = toStop.length > 0;
+  // Only when the question is made: the button that removes all must not come to
+  // the place of the other one in the moment of the click.
+  const asksToStop = useMemo(() => {
+    const { getWorkspace } = useWorkspaceStore.getState();
+    const root = getWorkspace(request.workspaceId)?.rootJson;
+    return leavesOf(request, root).some(offersStop);
+  }, [request]);
   const isAllStopped =
     leaves.length > 0 && leaves.every(({ id }) => isStopped(id));
 
@@ -147,6 +161,7 @@ export function CloseWorkspaceDialog({
           </AlertDialogAction>
           {asksToStop ? (
             <AlertDialogAction
+              disabled={toStop.length === 0}
               onClick={onStop}
               data-testid="stop-workspace-confirm"
             >

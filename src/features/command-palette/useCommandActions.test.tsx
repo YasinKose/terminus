@@ -647,6 +647,15 @@ it("asks before it stops all terminals of the workspace", () => {
   });
 });
 
+it("asks nothing about a workspace that is being closed", () => {
+  const { stopWorkspace } = commands();
+  useUiStore.setState({ closingWorkspaces: ["w1"] });
+  stopWorkspace();
+  useUiStore.setState({ closingWorkspaces: [] });
+  expect(request()).toBeNull();
+  expect(info).not.toHaveBeenCalled();
+});
+
 it("says so when nothing in the workspace can be stopped", () => {
   commands({ tmuxSession: "work" }).stopWorkspace();
   useSessionMemory.setState({ entries: { t1: { stopped: true } } });

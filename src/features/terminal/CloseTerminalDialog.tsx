@@ -14,9 +14,10 @@ import { findTerminal } from "@/features/notifications/findTerminal";
 import { useSessionMemory } from "@/features/sessions/sessionMemory";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import type { CloseRequest } from "@/stores/closeRequestStore";
+import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Choice, Warning } from "./StopOrClose";
-import { useIsStopped } from "./stopped";
+import { offersStop, useIsStopped } from "./stopped";
 import { useTerminalStore } from "./terminalStore";
 
 export type CloseTerminalDialogProps = {
@@ -46,8 +47,14 @@ export function CloseTerminalDialog({
     (s) => s.sessions[sessionId]?.status === "closing",
   );
   const isStopped = useIsStopped(sessionId);
-  const offersStop =
+  const canStopNow =
     leaf !== undefined && !leaf.tmuxSession && !isStopped && !isEnding;
+  // As in the question about a workspace: no button takes the place of another.
+  const asksToStop = useMemo(() => {
+    const now = useWorkspaceStore.getState().workspaces;
+    const found = findTerminal(now, request.sessionId);
+    return found !== null && offersStop(found.leaf);
+  }, [request]);
 
   return (
     <AlertDialog
@@ -60,13 +67,13 @@ export function CloseTerminalDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>
             {t(
-              offersStop
+              asksToStop
                 ? "closeDialogs.terminal.stopOrClose"
                 : "closeDialogs.terminal.title",
             )}
           </AlertDialogTitle>
           <AlertDialogDescription asChild>
-            {offersStop ? (
+            {asksToStop ? (
               <div className="w-full min-w-0 space-y-2.5">
                 <p className="truncate font-medium text-foreground" translate="no">
                   {title}
@@ -112,13 +119,14 @@ export function CloseTerminalDialog({
             data-testid="close-terminal-confirm"
           >
             {t(
-              offersStop
+              asksToStop
                 ? "closeDialogs.terminal.closeForGood"
                 : "closeDialogs.terminal.action",
             )}
           </AlertDialogAction>
-          {offersStop ? (
+          {asksToStop ? (
             <AlertDialogAction
+              disabled={!canStopNow}
               onClick={onStop}
               data-testid="stop-terminal-confirm"
             >

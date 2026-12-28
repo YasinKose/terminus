@@ -185,7 +185,7 @@
       },
       "workspace": {
         "label": "Çalışma alanını kapatmadan önce sor",
-        "description": "Bir çalışma alanındaki tüm terminalleri sonlandırmadan önce onay iste."
+        "description": "Kapalıyken X, çalışma alanını terminalleriyle birlikte sormadan tamamen kapatır. Durdurma her zaman sorulur."
       }
     },
     "shortcuts": {
@@ -883,7 +883,7 @@
     "openFile": "Dosya açılamadı",
     "passToAgent": "Ajana yazılamadı",
     "stopTerminal": "Terminal durdurulamadı",
-    "stopWorkspace": "Terminallerin hepsi durdurulamadı"
+    "stopWorkspace": "Bazı terminaller durdurulamadı"
   },
   "updates": {
     "titlebar": "{{version}} sürümüne güncelle",

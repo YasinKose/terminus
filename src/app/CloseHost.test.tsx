@@ -116,6 +116,22 @@ describe("CloseHost confirmation preferences", () => {
     expect(executeCloseMock).toHaveBeenCalledTimes(1);
   });
 
+  it("lets the key that closes for good do nothing else", async () => {
+    useCloseRequestStore.getState().requestClose({
+      kind: "workspace",
+      workspaceId: "workspace-1",
+      projectId: "project-1",
+      name: "Main",
+      terminalIds: ["terminal-1"],
+    });
+    render(<CloseHost />);
+    await userEvent.click(screen.getByTestId("close-workspace-confirm"));
+    expect(executeCloseMock).toHaveBeenCalledOnce();
+    const held = { key: "Enter", code: "Enter", repeat: true };
+    expect(fireEvent.keyDown(document.body, held)).toBe(false);
+    fireEvent.keyUp(document.body, held);
+  });
+
   it("asks about a workspace that changed, whatever the setting", () => {
     useSettingsStore.setState({ confirmWorkspaceClose: false });
     useCloseRequestStore.getState().requestClose({

@@ -695,7 +695,7 @@ describe("the middle button of the mouse", () => {
   /** What the program in the terminal gets of it. */
   const program = vi.fn();
 
-  function press(system: string, button = 1) {
+  function press(system: string, button = 1, isBeside = false) {
     const agent = vi.spyOn(navigator, "userAgent", "get").mockReturnValue(system);
     stubTerminal("t1", focus);
     render(
@@ -714,8 +714,9 @@ describe("the middle button of the mouse", () => {
     const xterm = document.createElement("div");
     xterm.className = "xterm";
     xterm.addEventListener("mousedown", program);
-    screen.getByTestId("terminal-t1").append(xterm);
-    const isLeftAlone = fireEvent.mouseDown(xterm, { button });
+    const place = screen.getByTestId("terminal-t1");
+    place.append(xterm);
+    const isLeftAlone = fireEvent.mouseDown(isBeside ? place : xterm, { button });
     agent.mockRestore();
     return isLeftAlone;
   }
@@ -735,8 +736,14 @@ describe("the middle button of the mouse", () => {
       expect(onActivatePane).toHaveBeenCalledWith("t1");
       expect(focus).toHaveBeenCalled();
       expect(program).not.toHaveBeenCalled();
+      expect(whoHasKeyboard()).toBe(screen.getByTestId("pane-leaf-t1"));
     },
   );
+
+  it("pastes nothing beside the terminal, as in its title", () => {
+    expect(press("Macintosh", 1, true)).toBe(true);
+    expect(pasteClipboard).not.toHaveBeenCalled();
+  });
 
   it("is left to Linux, which pastes the selection itself", () => {
     expect(press("X11; Linux x86_64")).toBe(true);

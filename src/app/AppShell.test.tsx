@@ -293,6 +293,29 @@ describe("App shell", () => {
     });
   });
 
+  it("asks about a workspace when its X is pressed", async () => {
+    const api = createMockApi({
+      projects: [project("p1", "/a", "w1")],
+      workspaces: [workspace("w1", "p1", "Alpha", 0)],
+    });
+    resetStores(api);
+    await useProjectStore.getState().bootstrap();
+    await useProjectStore.getState().selectProject("p1");
+    render(
+      <AppShell
+        dialogApi={{ openDirectory: async () => null }}
+        workspaceApi={api}
+      />,
+    );
+    await userEvent.click(screen.getByTestId("close-workspace-w1"));
+    expect(useCloseRequestStore.getState().request).toMatchObject({
+      kind: "workspace",
+      workspaceId: "w1",
+      name: "Alpha",
+    });
+    act(() => useCloseRequestStore.getState().cancel());
+  });
+
   it("switches projects and restores last workspace", async () => {
     const p1 = project("p1", "/a", "w1");
     const p2 = project("p2", "/b", "w2");

@@ -14,9 +14,11 @@ import type { JiraIssue, JiraRow } from "@/lib/tauri/jira";
 import { openWebUrl } from "@/lib/tauri/links";
 import { cn } from "@/lib/utils/cn";
 import { dropMenuKey } from "@/lib/utils/dropHeldKey";
+import { ClaudeBox } from "./ClaudeBox";
+import { canGive } from "./GiveButton";
 import { IssueMark } from "./IssueMarks";
 import { IssueText } from "./IssueText";
-import { neededStep, useJiraStore } from "./jiraStore";
+import { neededStep, rowOf, useJiraStore } from "./jiraStore";
 import { JiraButton } from "./JiraButton";
 import { Failure } from "./Notices";
 import { PersonMark } from "./PersonMark";
@@ -55,6 +57,8 @@ export function IssuePane({
   const isReading = useJiraStore(
     (s) => s.pending.detail !== undefined || s.pending.check !== undefined,
   );
+  // The other tab can know more of it.
+  const isGivable = useJiraStore((s) => canGive(rowOf(s, issueKey), issue));
   const known = issue ?? row;
   const text = useRef<HTMLDivElement>(null);
 
@@ -158,6 +162,10 @@ export function IssuePane({
           </>
         )}
       </div>
+      {issue && isGivable ? (
+        // The part above has the key alone.
+        <ClaudeBox key={`box ${issueKey}`} issue={issue} />
+      ) : null}
     </aside>
   );
 }

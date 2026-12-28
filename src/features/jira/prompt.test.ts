@@ -1,0 +1,249 @@
+import { describe, expect, it } from "vitest";
+import type { JiraComment, JiraIssue } from "@/lib/tauri/jira";
+import { jiraIssue } from "@/test/jiraApi";
+import { MAX_BYTES, NEW_DRAFT, prepare, type JiraDraft } from "./prompt";
+
+const draft = (more: Partial<JiraDraft> = {}): JiraDraft => ({
+  ...NEW_DRAFT,
+  ...more,
+});
+const comment = (body: string, author = "Ada Example"): JiraComment => ({
+  author,
+  created: "2026-12-01T10:00:00.000+0000",
+  body,
+});
+const bytesOf = (text: string) => new TextEncoder().encode(text).length;
+const textOf = (more: Partial<JiraIssue>, own: Partial<JiraDraft> = {}) =>
+  prepare(jiraIssue("ABC-1", more), draft(own), "en").text;
+
+describe("the text for Claude", () => {
+  const issue = jiraIssue("ABC-1", {
+    title: "Çıkış yavaş",
+    description: "It takes long.\n\n- Always",
+    attachments: ["log.txt", "screen.png"],
+    comments: [
+      comment("First\nand more"),
+      comment("Second", "Bora Example"),
+    ],
+  });
+
+  it("has the wish, the note and all of the issue, with blank lines between", () => {
+    const prepared = prepare(
+      issue,
+      draft({ note: "  Only the web page.\n" }),
+      "tr",
+    );
+    expect(prepared.text).toBe(
+      [
+        "Bu işi yap. Bitince testleri çalıştır ve ne değiştirdiğini özetle.",
+        "Only the web page.",
+        "ABC-1: Çıkış yavaş",
+        "It takes long.\n\n- Always",
+        "Ekler (yalnızca adları):\n- log.txt\n- screen.png",
+        "Yorumlar:",
+        "Ada Example: First\nand more",
+        "Bora Example: Second",
+      ].join("\n\n"),
+    );
+    expect(prepared).toMatchObject({
+      bytes: bytesOf(prepared.text),
+      omitted: 0,
+      valid: true,
+    });
+  });
+
+  it("leaves out what the issue does not have", () => {
+    const bare = { title: "Title", description: " \n", comments: [comment(" ")] };
+    expect(textOf(bare)).toBe(
+      "Do this work. When you are done, run the tests and summarize what you changed.\n\nABC-1: Title",
+    );
+  });
+
+  it.each([
+    ["implement", "tr", /^Bu işi yap\. /],
+    ["plan", "tr", /^Henüz kod yazma\. Önce nasıl yapacağını yaz ve onayımı bekle\.\n/],
+    ["investigate", "tr", /^Kod değiştirme\. Sebebi bul ve ilgili dosyaları göstererek açıkla\.\n/],
+    ["plan", "en", /^Do not write any code yet\. /],
+    ["investigate", "en", /^Do not change any code\. /],
+  ] as const)("asks to %s in %s", (mode, language, begin) => {
+    expect(prepare(issue, draft({ mode }), language).text).toMatch(begin);
+  });
+
+  it("says in words where something is that only Jira can show", () => {
+    const text = textOf({ description: "Before\n\n- [[jira:unsupported]]" });
+    expect(text).not.toContain("jira:unsupported");
+    expect(text).toMatch(/- \(.*only Jira.*\)$/);
+  });
+});
+
+describe("words of others", () => {
+  it("only imported references are separated", () => {
+    const text = textOf(
+      {
+        title: "@title.md",
+        description: 'Look at @README.md and @"my notes.md"\n@@twice, me@example.com, @ alone',
+        attachments: ["@secret.txt"],
+        comments: [comment("@agent-x go", "@Ada")],
+      },
+      { note: "@my-note and @src/a.ts" },
+    );
+    expect(text).toContain("@ README.md");
+    expect(text).toContain("@my-note and @src/a.ts");
+    const imported = text.slice(text.indexOf("ABC-1:"));
+    expect(imported).not.toMatch(/@\S/);
+    for (const kept of [
+      "@ title.md",
+      '@ "my notes.md"',
+      "@ @ twice",
+      "me@ example.com",
+      "@ alone",
+      "@ secret.txt",
+      "@ Ada: @ agent-x go",
+    ]) {
+      expect(imported).toContain(kept);
+    }
+  });
+
+  it("makes no reference where two of them meet", () => {
+    const text = textOf({ comments: [comment("body", "Ada@")] });
+    expect(text).toContain("Ada@ : body");
+  });
+
+  it("keeps a name or title in its one line", () => {
+    const text = textOf({
+      title: "One\n/two",
+      attachments: ["a\r\n!b"],
+      comments: [comment("body", "Ada\n#c")],
+    });
+    expect(text).toContain("ABC-1: One /two\n");
+    expect(text).toContain("- a !b\n");
+    expect(text).toContain("Ada #c: body");
+  });
+
+  it("brings nothing that the user could not see before it is sent", () => {
+    const hidden = "\u{e0041}\u{e0042}";
+    const text = textOf({
+      description: `a${hidden}b\u202ec\u200bd\u0000e\u001b[31mf @\ufeffREADME.md`,
+    });
+    expect(text).toContain("abcde[31mf @ README.md");
+    // These two join letters and emoji.
+    const joined = "می\u200cخواهم 👩\u200d💻";
+    expect(textOf({ description: joined })).toContain(joined);
+  });
+});
+
+describe("the size", () => {
+  /** An issue whose text has so many bytes, in letters of two bytes each. */
+  const withBytes = (bytes: number, comments: JiraComment[] = []) => {
+    const make = (description: string) =>
+      jiraIssue("ABC-1", { description, comments });
+    const rest = prepare(make("x"), NEW_DRAFT, "tr").bytes - 1;
+    const letters = bytes - rest;
+    return make("ş".repeat(letters >> 1) + "x".repeat(letters & 1));
+  };
+
+  it.each([
+    [MAX_BYTES - 1, true],
+    [MAX_BYTES, true],
+    [MAX_BYTES + 1, false],
+  ])("%i bytes: %s", (bytes, valid) => {
+    const made = prepare(withBytes(bytes), NEW_DRAFT, "tr");
+    expect(made).toMatchObject({ bytes, valid, omitted: 0 });
+    expect(bytesOf(made.text)).toBe(bytes);
+    const edited = "ş".repeat(bytes >> 1) + "x".repeat(bytes & 1);
+    expect(prepare(jiraIssue("ABC-1"), draft({ edited }), "tr")).toEqual({
+      text: edited,
+      bytes,
+      valid,
+      omitted: 0,
+    });
+  });
+
+  it("UTF8 limit removes oldest comments", () => {
+    const comments = ["1", "2", "3", "4"].map((n) =>
+      comment(`${n}:${"ğ".repeat(14_000)}`),
+    );
+    const result = prepare(jiraIssue("ABC-1", { comments }), NEW_DRAFT, "tr");
+    expect(result.bytes).toBeLessThanOrEqual(65536);
+    expect(result.bytes).toBe(bytesOf(result.text));
+    expect(result.omitted).toBe(2);
+    expect(result.valid).toBe(true);
+    expect(result.text).not.toMatch(/Example: [12]:/);
+    // Whole, and still in their order.
+    const [, , third, fourth] = comments;
+    const end = `\n\nAda Example: ${third.body}\n\nAda Example: ${fourth.body}`;
+    expect(result.text.endsWith(end)).toBe(true);
+  });
+
+  it("leaves out no more comments than it has to", () => {
+    const three = ["old", "newer", "last"].map((body) => comment(body));
+    const full = prepare(withBytes(MAX_BYTES, three), NEW_DRAFT, "tr");
+    expect(full).toMatchObject({ bytes: MAX_BYTES, omitted: 0 });
+    const over = prepare(withBytes(MAX_BYTES + 1, three), NEW_DRAFT, "tr");
+    expect(over).toMatchObject({ omitted: 1, valid: true });
+    expect(over.text).toContain("Ada Example: newer");
+  });
+
+  it("cuts nothing else", () => {
+    const issue = jiraIssue("ABC-1", {
+      description: "ı".repeat(40_000),
+      comments: [comment("old"), comment("new")],
+    });
+    const result = prepare(issue, NEW_DRAFT, "tr");
+    expect(result).toMatchObject({ omitted: 2, valid: false });
+    expect(result.text).toContain(issue.description);
+    expect(result.text).not.toContain("Yorumlar");
+  });
+});
+
+describe("a text that was edited by hand", () => {
+  const edited = (text: string) =>
+    prepare(jiraIssue("ABC-1"), draft({ edited: text, note: "a note" }), "tr");
+
+  it("is all that counts, with its own references", () => {
+    expect(edited("Look at @README.md").text).toBe("Look at @README.md");
+  });
+
+  it.each([
+    "/plan",
+    "-p x",
+    "!ls",
+    "#note",
+    "@README.md",
+    "&x",
+    " \n\t/plan",
+    "\u200b\u0007/plan",
+  ])(
+    "is not taken for something else by Claude Code: %j",
+    (text) => {
+      expect(edited(text).text).toBe(`ABC-1\n${text}`);
+    },
+  );
+
+  it("keeps the same line feeds that the shell hands over", () => {
+    expect(edited("a\r\nb\rc\n\n\r\n").text).toBe("a\nb\nc");
+    expect(edited("\n a ").text).toBe("\n a ");
+  });
+
+  it.each([["", false], [" \n\t", false], ["a\0b", false], ["a", true]])(
+    "%j can be sent: %s",
+    (text, valid) => {
+      expect(edited(text).valid).toBe(valid);
+    },
+  );
+
+  it("is not cut, however long it is", () => {
+    const long = "ü".repeat(MAX_BYTES);
+    const oversizedEdit = edited(long);
+    expect(oversizedEdit.valid).toBe(false);
+    expect(oversizedEdit.text).toBe(long);
+  });
+});
+
+it("is quick with a text that is only line feeds", () => {
+  const description = `a${"\n".repeat(200_000)}b`;
+  const begin = performance.now();
+  prepare(jiraIssue("ABC-1", { description }), NEW_DRAFT, "tr");
+  prepare(jiraIssue("ABC-1"), draft({ edited: description }), "tr");
+  expect(performance.now() - begin).toBeLessThan(1000);
+});

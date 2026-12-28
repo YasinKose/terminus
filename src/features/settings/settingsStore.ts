@@ -20,6 +20,11 @@ import {
   OPTION_AS_META,
   type OptionAsMeta,
 } from "@/features/terminal/optionKey";
+import {
+  folderKey,
+  parseJiraFolders,
+  type JiraFolders,
+} from "@/features/jira/folders";
 import { EDITORS, type EditorId } from "@/lib/tauri/files";
 import { detectDesktopPlatform } from "@/platform/detection";
 import {
@@ -45,6 +50,7 @@ const NOTIFY_FINISHED_KEY = "notifications.finished";
 const CLAUDE_SKIP_PERMISSIONS_KEY = "claude.skipPermissions";
 const OPTION_AS_META_KEY = "terminal.optionAsMeta";
 const EDITOR_KEY = "files.editor";
+const JIRA_FOLDERS_KEY = "jira.folders";
 /** Rust follows this one itself, from the start of Terminus. */
 const KEEP_AWAKE_KEY = "system.keepAwake";
 
@@ -77,6 +83,8 @@ export interface SettingsStoreState {
   optionAsMeta: OptionAsMeta;
   /** What opens files of the output; null until the user chose one. */
   editor: EditorId | null;
+  /** Where Claude works on the issues of a Jira project. It can be gone. */
+  jiraFolders: JiraFolders;
   /** The computer does not go to sleep by itself while Terminus is open. */
   keepAwake: boolean;
   language: SupportedLanguage;
@@ -96,6 +104,12 @@ export interface SettingsStoreState {
   setClaudeSkipPermissions: (skip: boolean) => Promise<void>;
   setOptionAsMeta: (which: OptionAsMeta) => Promise<void>;
   setEditor: (editor: EditorId) => Promise<void>;
+  /** `project` is that of Jira, `projectId` the one of Terminus. */
+  setJiraFolder: (
+    site: string,
+    project: string,
+    projectId: string,
+  ) => Promise<void>;
   setKeepAwake: (keep: boolean) => Promise<void>;
   setLanguage: (language: SupportedLanguage) => Promise<void>;
   setShortcut: (
@@ -122,6 +136,7 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
   claudeSkipPermissions: false,
   optionAsMeta: "off",
   editor: null,
+  jiraFolders: {},
   keepAwake: true,
   language: detectSystemLanguage(),
 
@@ -170,6 +185,7 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
         OPTION_AS_META.find((which) => which === settings[OPTION_AS_META_KEY]) ??
         "off",
       editor: EDITORS.find((editor) => editor === settings[EDITOR_KEY]) ?? null,
+      jiraFolders: parseJiraFolders(settings[JIRA_FOLDERS_KEY]),
       keepAwake: settings[KEEP_AWAKE_KEY] !== false,
       language,
     });
@@ -214,6 +230,14 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
   setEditor: async (editor) => {
     await api.saveSetting(EDITOR_KEY, editor);
     set({ editor });
+  },
+  setJiraFolder: async (site, project, projectId) => {
+    const jiraFolders = {
+      ...get().jiraFolders,
+      [folderKey(site, project)]: projectId,
+    };
+    await api.saveSetting(JIRA_FOLDERS_KEY, jiraFolders);
+    set({ jiraFolders });
   },
   setKeepAwake: async (keep) => {
     await api.saveSetting(KEEP_AWAKE_KEY, keep);

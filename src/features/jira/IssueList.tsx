@@ -1,7 +1,8 @@
-import { memo, type CSSProperties } from "react";
+import { memo, useId, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import type { JiraRow } from "@/lib/tauri/jira";
 import { cn } from "@/lib/utils/cn";
+import { canGive, GiveButton } from "./GiveButton";
 import type { IssueGroup } from "./groupIssues";
 import { IssueMark } from "./IssueMarks";
 import { useJiraStore } from "./jiraStore";
@@ -56,6 +57,9 @@ export function IssueList({ groups }: { groups: IssueGroup[] }) {
   );
 }
 
+/** As wide in every row, so that what is there begins below each other. */
+const END = "w-[clamp(132px,22cqw,262px)] shrink-0";
+
 /** Looks itself whether it is chosen, so that the others are not drawn again. */
 const Issue = memo(function Issue({
   row,
@@ -66,12 +70,14 @@ const Issue = memo(function Issue({
   isStop: boolean;
 }) {
   const { key, title, priority, issueType } = row;
+  const id = useId();
   const isSelected = useJiraStore((s) => s.selected === key);
+  const isGivable = canGive(row);
   return (
     <li
       className={cn(
         // Its names for who hears them scroll along, and not the whole page.
-        "relative flex h-9 border-b border-border/25 transition-colors duration-150",
+        "group/issue relative flex h-9 border-b border-border/25 transition-colors duration-150",
         isSelected
           ? "bg-primary/13 shadow-[inset_2px_0_var(--primary)]"
           : "hover:bg-accent/40",
@@ -79,6 +85,7 @@ const Issue = memo(function Issue({
     >
       <button
         type="button"
+        id={id}
         data-issue={key}
         tabIndex={isStop ? 0 : -1}
         aria-current={isSelected || undefined}
@@ -100,8 +107,20 @@ const Issue = memo(function Issue({
         <span title={title} className="min-w-0 flex-1 truncate">
           {title}
         </span>{" "}
+        {isGivable ? (
+          // Free for the button that lies over it.
+          <span className={cn(END, "@max-[560px]/issues:w-[26px]")} />
+        ) : null}
         {row.mine ? null : <Assignee name={row.assignee} />}
       </button>
+      {isGivable && !isSelected ? (
+        <GiveButton
+          issueKey={key}
+          describedBy={id}
+          isStop={isStop}
+          className="absolute top-1 left-[calc(100%-1rem-clamp(132px,22cqw,262px))] @max-[560px]/issues:right-3 @max-[560px]/issues:left-auto @max-[560px]/issues:px-[6px]"
+        />
+      ) : null}
     </li>
   );
 });
@@ -112,8 +131,10 @@ function Assignee({ name }: { name: string | null }) {
   return (
     <span
       title={name ?? undefined}
-      // As wide in every row, so that they begin below each other.
-      className="flex w-[clamp(132px,22cqw,262px)] shrink-0 items-center gap-2 text-[12.5px] text-muted-foreground @max-[560px]/issues:w-auto"
+      className={cn(
+        END,
+        "flex items-center gap-2 text-[12.5px] text-muted-foreground @max-[560px]/issues:w-auto",
+      )}
     >
       {name ? <PersonMark name={name} isNamedBeside /> : null}
       <span className="truncate @max-[560px]/issues:sr-only">

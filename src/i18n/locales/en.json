@@ -1266,7 +1266,8 @@
       "back": "back to the list",
       "openFirst": "open the first",
       "toIssues": "go to the issues",
-      "leaveSearch": "leave the search"
+      "leaveSearch": "leave the search",
+      "leaveText": "back to the short form"
     },
     "detail": {
       "status": "Status",
@@ -1288,6 +1289,47 @@
       "reading": "Reading the issue…",
       "unread": "This issue has not been read yet.",
       "unsupported": "Something here, such as a picture or a table, cannot be shown here."
+    },
+    "give": {
+      "give": "Give to Claude",
+      "modes": {
+        "label": "What Claude is asked for",
+        "implement": {
+          "name": "Implement",
+          "request": "Do this work. When you are done, run the tests and summarize what you changed."
+        },
+        "plan": {
+          "name": "Plan first",
+          "request": "Do not write any code yet. First write how you will do it, and wait for my approval."
+        },
+        "investigate": {
+          "name": "Investigate",
+          "request": "Do not change any code. Find the cause and explain it, showing the files that matter."
+        }
+      },
+      "attachments": "Attachments (names only):",
+      "comments": "Comments:",
+      "unsupported": "(Here is something that only Jira can show, such as a picture or a table.)",
+      "note": "Note to Claude",
+      "notePlaceholder": "Add a note, or leave it empty",
+      "text": "Text for Claude",
+      "showText": "Text to be sent",
+      "hideText": "Back to the short form",
+      "warning": "Your team writes the text in Jira. Read it before you send it.",
+      "omitted_one": "{{count}} comment, the oldest, was left out: the text can have at most {{limit}} KB.",
+      "omitted_other": "The {{count}} oldest comments were left out: the text can have at most {{limit}} KB.",
+      "edited": "You have changed the text, and only that is sent now.",
+      "reset": "Back to the prepared text",
+      "tooLong": "The text has {{size}} KB and can have at most {{limit}} KB. Shorten it.",
+      "empty": "The text is empty.",
+      "badCharacter": "The text has a character that cannot be sent.",
+      "folder": "Folder",
+      "chooseFolder": "Choose a folder",
+      "noFolder": "No open project",
+      "start": "Start",
+      "failed": "Claude could not be started",
+      "copy": "Copy text",
+      "copied": "Text copied"
     },
     "setup": {
       "title": "Connect to Jira",

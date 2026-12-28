@@ -20,7 +20,7 @@ export type Block =
   | { kind: "unsupported" };
 
 /** Alone in its line. Rust escapes the brackets of someone who writes that. */
-const UNSUPPORTED = "[[jira:unsupported]]";
+export const UNSUPPORTED = "[[jira:unsupported]]";
 const HEADING = /^(#{1,6}) +(.*)$/s;
 const FENCE = /^(`{3,})[^`]*$/;
 const ITEM = /^(?:[-*+]|(\d{1,9})\.)(?: +|$)/;

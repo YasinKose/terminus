@@ -7,9 +7,11 @@ import {
   type JiraContext,
   type JiraIssue,
   type JiraPage,
+  type JiraRow,
   type JiraTab,
   type JiraTarget,
 } from "@/lib/tauri/jira";
+import type { JiraDraft } from "./prompt";
 
 /** What is older is read again when the view opens or its window comes back. */
 const MAX_AGE_MS = 120_000;
@@ -36,6 +38,10 @@ export type JiraState = {
    * it can still hold the last one.
    */
   detail: Cached<JiraIssue> | null;
+  /** What the user has written or chosen for Claude, by the key of the issue. */
+  drafts: Record<string, JiraDraft>;
+  /** The issue that is to be given to Claude, until its box has the keyboard. */
+  giving: string | null;
   /** The numbers of the requests whose answers still count. */
   pending: Partial<Record<Lane, number>>;
   /** Why something could not be read. What was read before is still here. */
@@ -57,6 +63,9 @@ export type JiraState = {
    */
   refresh(force: boolean): Promise<void>;
   select(key: string | null): Promise<void>;
+  /** Selects it, and goes on in the box that gives it to Claude. */
+  give(key: string): Promise<void>;
+  setDraft(key: string, draft: JiraDraft | null): void;
   changeTab(tab: JiraTab): Promise<void>;
   setQuery(query: string): void;
   setBoard(board: boolean): void;
@@ -70,10 +79,22 @@ export function neededStep(
   return error?.code === "JIRA_AUTH" ? "login" : null;
 }
 
+/** What the lists know of an issue, from the one that was read last. */
+export function rowOf(
+  { pages }: Pick<JiraState, "pages">,
+  key: string,
+): JiraRow | null {
+  const rows = Object.values(pages)
+    .sort((a, b) => b.at - a.at)
+    .flatMap(({ value }) => value.rows);
+  return rows.find((row) => row.key === key) ?? null;
+}
+
 /** All that belongs to one account, and goes when another one is connected. */
 const NOTHING_READ = {
   pages: {},
   detail: null,
+  drafts: {},
 } satisfies Partial<JiraState>;
 
 const INITIAL = {
@@ -83,6 +104,7 @@ const INITIAL = {
   board: false,
   query: "",
   selected: null,
+  giving: null,
   pending: {},
   error: null,
   detailError: null,
@@ -352,7 +374,7 @@ export const useJiraStore = create<JiraState>((set, get) => {
       isOpen = false;
       isCertain = false;
       wish = NO_WISH;
-      set({ pending: {}, elsewhere: null });
+      set({ pending: {}, elsewhere: null, giving: null });
       cancel(lastNumber);
       leftOver = 0;
     },
@@ -367,9 +389,22 @@ export const useJiraStore = create<JiraState>((set, get) => {
     select: async (key) => {
       // Not any more what the view was opened for.
       wish = { ...wish, target: null };
+      set({ giving: null });
       choose(key);
       if (key) await turnTo(readDetail);
     },
+
+    give: async (key) => {
+      const isRead = get().select(key);
+      set({ giving: key });
+      await isRead;
+    },
+
+    setDraft: (key, draft) =>
+      set(({ drafts }) => {
+        const { [key]: _old, ...others } = drafts;
+        return { drafts: draft ? { ...others, [key]: draft } : others };
+      }),
 
     changeTab: async (tab) => {
       if (tab === get().tab) return;

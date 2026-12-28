@@ -1,0 +1,118 @@
+import i18n, { type SupportedLanguage } from "@/i18n";
+import type { JiraIssue } from "@/lib/tauri/jira";
+import { UNSUPPORTED } from "./markdown";
+
+/** Of UTF-8. Rust sends no more than that. */
+export const MAX_BYTES = 64 * 1024;
+
+export const MODES = ["implement", "plan", "investigate"] as const;
+
+export type JiraDraft = {
+  mode: (typeof MODES)[number];
+  /** What the user says to Claude before the words of Jira. */
+  note: string;
+  /** The whole text once the user has changed it. Then nothing else counts. */
+  edited: string | null;
+  /** A project of Terminus that was chosen for this issue. */
+  projectId: string | null;
+};
+
+export const NEW_DRAFT: JiraDraft = {
+  mode: "implement",
+  note: "",
+  edited: null,
+  projectId: null,
+};
+
+export type Prepared = {
+  /** Exactly what Claude gets. */
+  text: string;
+  bytes: number;
+  /** So many of the oldest comments had no room. */
+  omitted: number;
+  valid: boolean;
+};
+
+/**
+ * An option, a command, the shell, the memory, a file, or work on the web for
+ * Claude Code, also after what nobody sees.
+ */
+const SPECIAL = /^[\s\p{Default_Ignorable_Code_Point}\p{Cc}]*[-/!#@&]/u;
+
+/** With the key before a text that Claude Code would not take for one. */
+export const guarded = (key: string, text: string): string =>
+  SPECIAL.test(text) ? `${key}\n${text}` : text;
+
+/**
+ * What nobody sees in a text, and so could not notice before it is sent. Two of
+ * them join letters and emoji.
+ */
+const INVISIBLE =
+  /[^\P{Default_Ignorable_Code_Point}\u200c\u200d]|[^\P{Cc}\n\t]/gu;
+
+const withLineFeeds = (text: string) => text.replace(/\r\n?/g, "\n");
+
+/** Words of others: they must not name a file that Claude Code would read. */
+const imported = (text: string): string =>
+  withLineFeeds(text)
+    .replace(INVISIBLE, "")
+    .replace(/@(?=\S)/g, "@ ")
+    .trim();
+
+const inOneLine = (text: string) => text.replace(/\s+/g, " ").trim();
+
+const encoder = new TextEncoder();
+const bytesOf = (text: string) => encoder.encode(text).length;
+
+function finished(key: string, written: string, omitted: number): Prepared {
+  const lines = withLineFeeds(written);
+  // The shell drops the last line feeds when it hands the text over.
+  let end = lines.length;
+  while (lines[end - 1] === "\n") end -= 1;
+  const text = guarded(key, lines.slice(0, end));
+  const bytes = bytesOf(text);
+  const canBeRead = text.trim() !== "" && !text.includes("\0");
+  return { text, bytes, omitted, valid: canBeRead && bytes <= MAX_BYTES };
+}
+
+const BETWEEN = "\n\n";
+
+/** The text for Claude, from an issue and what the user wants of it. */
+export function prepare(
+  issue: JiraIssue,
+  { mode, note, edited }: JiraDraft,
+  language: SupportedLanguage,
+): Prepared {
+  const { key, title, attachments } = issue;
+  if (edited !== null) return finished(key, edited, 0);
+
+  const t = i18n.getFixedT(language);
+  const withNotes = (text: string) =>
+    imported(text.replaceAll(UNSUPPORTED, t("jira.give.unsupported")));
+  const names = attachments.map((name) => `- ${inOneLine(name)}`);
+  const parts = [
+    t(`jira.give.modes.${mode}.request`),
+    withLineFeeds(note).trim(),
+    imported(`${key}: ${inOneLine(title)}`),
+    withNotes(issue.description),
+    names.length > 0
+      ? `${t("jira.give.attachments")}\n${imported(names.join("\n"))}`
+      : "",
+  ].filter(Boolean);
+  const comments = issue.comments
+    .filter(({ body }) => body.trim())
+    .map(({ author, body }) => withNotes(`${inOneLine(author)}: ${body}`));
+
+  const all = [...parts, t("jira.give.comments"), ...comments];
+  let bytes = bytesOf(all.join(BETWEEN));
+  let omitted = 0;
+  while (bytes > MAX_BYTES && omitted < comments.length) {
+    bytes -= bytesOf(comments[omitted] + BETWEEN);
+    omitted += 1;
+  }
+  const isLeft = omitted < comments.length;
+  const sent = isLeft
+    ? [...parts, t("jira.give.comments"), ...comments.slice(omitted)]
+    : parts;
+  return finished(key, sent.join(BETWEEN), omitted);
+}

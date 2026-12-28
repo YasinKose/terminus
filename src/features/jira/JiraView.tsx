@@ -5,7 +5,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type FocusEvent,
   type RefObject,
 } from "react";
 import { flushSync } from "react-dom";
@@ -111,7 +110,8 @@ export function JiraView({
     if (!view || !(at instanceof Element) || !isForView(view, event)) return;
     const isNobody = at.contains(view);
     const isSearch = at === searchRef.current;
-    if (isInField(at) && !isSearch) return;
+    // Escape does nothing in a text, so it goes on from there as well.
+    if (isInField(at) && !isSearch && key !== "Escape") return;
     const isInIssue = at.closest("[data-jira-detail]") !== null;
 
     const act = (): boolean => {
@@ -162,8 +162,11 @@ export function JiraView({
     return () => window.removeEventListener("keydown", listen);
   }, []);
 
-  const onFocus = ({ target: at }: FocusEvent<HTMLElement>) => {
+  const noticePlace = (at: Element) => {
+    const box = at.closest<HTMLElement>("[data-jira-box]")?.dataset.jiraBox;
     if (at === searchRef.current) setPlace("search");
+    else if (box === "text") setPlace("text");
+    else if (box && isInField(at)) setPlace("note");
     else if (at.closest("[data-jira-detail]")) setPlace("beside");
     else setPlace(isIssue(at) || at === viewRef.current ? "issues" : "button");
   };
@@ -179,7 +182,12 @@ export function JiraView({
         // For what matters less. On a light page it could not be read paler.
         "[--jira-dim:var(--muted-foreground)] dark:[--jira-dim:color-mix(in_oklab,var(--muted-foreground)_80%,transparent)]",
       )}
-      onFocus={onFocus}
+      onFocus={({ target }) => noticePlace(target)}
+      // A button that keeps the keyboard can have changed what the keys do.
+      onClick={({ currentTarget }) => {
+        const at = document.activeElement;
+        if (at && currentTarget.contains(at)) noticePlace(at);
+      }}
     >
       {hasRead ? (
         <>
@@ -216,7 +224,8 @@ export function JiraView({
             </div>
           </div>
           <Footer
-            place={covers ? "over" : place}
+            place={place}
+            covers={covers}
             hasIssues={groups.length > 0}
           />
         </>

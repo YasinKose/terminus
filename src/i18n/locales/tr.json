@@ -1264,7 +1264,8 @@
       "back": "listeye dön",
       "openFirst": "ilkini aç",
       "toIssues": "işlere geç",
-      "leaveSearch": "aramadan çık"
+      "leaveSearch": "aramadan çık",
+      "leaveText": "kısa hale dön"
     },
     "detail": {
       "status": "Durum",
@@ -1286,6 +1287,46 @@
       "reading": "İş okunuyor…",
       "unread": "Bu iş henüz okunmadı.",
       "unsupported": "Buradaki bir içerik, örneğin bir resim ya da tablo, gösterilemiyor."
+    },
+    "give": {
+      "give": "Claude'a ver",
+      "modes": {
+        "label": "Claude'dan istenen",
+        "implement": {
+          "name": "Uygula",
+          "request": "Bu işi yap. Bitince testleri çalıştır ve ne değiştirdiğini özetle."
+        },
+        "plan": {
+          "name": "Önce planla",
+          "request": "Henüz kod yazma. Önce nasıl yapacağını yaz ve onayımı bekle."
+        },
+        "investigate": {
+          "name": "Araştır",
+          "request": "Kod değiştirme. Sebebi bul ve ilgili dosyaları göstererek açıkla."
+        }
+      },
+      "attachments": "Ekler (yalnızca adları):",
+      "comments": "Yorumlar:",
+      "unsupported": "(Burada yalnızca Jira'nın gösterebildiği bir içerik var, örneğin bir resim ya da tablo.)",
+      "note": "Claude'a not",
+      "notePlaceholder": "Not ekleyin, isterseniz boş bırakın",
+      "text": "Claude'a gidecek metin",
+      "showText": "Gidecek metin",
+      "hideText": "Kısa hale dön",
+      "warning": "Jira metnini ekip yazar. Göndermeden önce okuyun.",
+      "omitted": "En eski {{count}} yorum çıkarıldı: metin en çok {{limit}} KB olabilir.",
+      "edited": "Metni siz değiştirdiniz, artık yalnızca o gider.",
+      "reset": "Hazır metne dön",
+      "tooLong": "Metin {{size}} KB, en çok {{limit}} KB olabilir. Kısaltın.",
+      "empty": "Metin boş.",
+      "badCharacter": "Metinde gönderilemeyen bir karakter var.",
+      "folder": "Klasör",
+      "chooseFolder": "Klasör seçin",
+      "noFolder": "Açık proje yok",
+      "start": "Başlat",
+      "failed": "Claude başlatılamadı",
+      "copy": "Metni kopyala",
+      "copied": "Metin kopyalandı"
     },
     "setup": {
       "title": "Jira'ya bağlanın",

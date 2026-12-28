@@ -45,18 +45,27 @@ export function focusIssue(view: Element, issue: HTMLElement | null): void {
   issue.scrollIntoView?.({ block: "nearest", inline: "nearest" });
 }
 
+/** Whether a key alone is for the view, as `isShortcutForView` with modifiers. */
+export const isForView = (view: Element, event: KeyboardEvent): boolean =>
+  !event.metaKey &&
+  !event.ctrlKey &&
+  !event.altKey &&
+  isShortcutForView(view, event);
+
 /**
  * Whether a key is for the view. When nothing in it has the keyboard, that is
  * something around it, which gets the key then.
  */
-export function isForView(view: Element, event: KeyboardEvent): boolean {
+export function isShortcutForView(
+  view: Element,
+  event: KeyboardEvent,
+): boolean {
   const { target } = event;
   const { open, isNavigating } = useOverlays.getState();
   if (!(target instanceof Element)) return false;
   // While a terminal is looked at in its place.
   if (view.closest("[inert]")) return false;
   if (event.defaultPrevented || isComposing(event)) return false;
-  if (event.metaKey || event.ctrlKey || event.altKey) return false;
   // Behind a dialog or a menu, or while the user goes through the terminals.
   if (open > 0 || isNavigating) return false;
   return target.contains(view) || view.contains(target);

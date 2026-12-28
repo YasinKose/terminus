@@ -8,14 +8,17 @@ import {
   jiraError,
   jiraIssue,
   jiraPage,
+  jiraRow,
   OTHER_SITE,
   SITE,
 } from "@/test/jiraApi";
 import {
   resetJiraStoreForTests,
+  rowOf,
   setJiraApi,
   useJiraStore,
 } from "./jiraStore";
+import { NEW_DRAFT } from "./prompt";
 
 let api: ReturnType<typeof fakeJiraApi>;
 const jira = () => useJiraStore.getState();
@@ -589,6 +592,72 @@ describe("another account", () => {
     expect(api.check).toHaveBeenCalledTimes(2);
     expect(api.list).toHaveBeenCalledTimes(3);
     expect(jira().error?.code).toBe("JIRA_CONTEXT");
+  });
+});
+
+describe("what the user has written for Claude", () => {
+  const draft = { ...NEW_DRAFT, note: "Only the web page" };
+
+  it("stays when the issue is read again, left, and the view closed", async () => {
+    await jira().open();
+    await jira().select("ABC-1");
+    jira().setDraft("ABC-1", draft);
+    await jira().refresh(true);
+    await jira().select("ABC-2");
+    jira().close();
+    await jira().open();
+    expect(jira().drafts).toEqual({ "ABC-1": draft });
+    jira().setDraft("ABC-2", NEW_DRAFT);
+    jira().setDraft("ABC-1", null);
+    expect(jira().drafts).toEqual({ "ABC-2": NEW_DRAFT });
+  });
+
+  it.each([
+    ["account", jiraContext(2)],
+    ["site", jiraContext(1, OTHER_SITE)],
+  ])("is gone with another %s", async (_, context) => {
+    await jira().open();
+    jira().setDraft("ABC-1", draft);
+    api.check.mockResolvedValue(context);
+    await jira().refresh(false);
+    expect(jira().drafts).toEqual({});
+  });
+});
+
+describe("giving an issue to Claude", () => {
+  it("opens it, and says once which one it was", async () => {
+    await jira().open();
+    await jira().give("ABC-1");
+    expect(jira()).toMatchObject({ selected: "ABC-1", giving: "ABC-1" });
+    expect(jira().detail?.value.key).toBe("ABC-1");
+    await jira().select("ABC-2");
+    expect(jira().giving).toBeNull();
+    await jira().give("ABC-1");
+    jira().close();
+    expect(jira().giving).toBeNull();
+  });
+});
+
+describe("what the lists know of an issue", () => {
+  it("is what was read last, in whichever tab", async () => {
+    api.list.mockImplementation(async (_context, tab) => ({
+      ...jiraPage(),
+      rows: [
+        jiraRow("ABC-1", { mine: tab === "assigned" }),
+        ...(tab === "assigned" ? [jiraRow("ABC-2")] : []),
+      ],
+    }));
+    await jira().open();
+    expect(rowOf(jira(), "ABC-1")?.mine).toBe(true);
+    later(1000);
+    await jira().changeTab("sprint");
+    expect(rowOf(jira(), "ABC-1")?.mine).toBe(false);
+    expect(rowOf(jira(), "ABC-2")?.mine).toBe(true);
+    expect(rowOf(jira(), "ABC-9")).toBeNull();
+    await jira().changeTab("assigned");
+    later(1000);
+    await jira().refresh(true);
+    expect(rowOf(jira(), "ABC-1")?.mine).toBe(true);
   });
 });
 

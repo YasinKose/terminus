@@ -73,6 +73,58 @@ describe("settingsStore", () => {
     expect(useSettingsStore.getState().keepAwake).toBe(false);
   });
 
+  describe("the folders for the projects of Jira", () => {
+    const SITE = "https://example.atlassian.net";
+    const folders = () => useSettingsStore.getState().jiraFolders;
+    const saveSetting = vi.fn<SettingsApi["saveSetting"]>(async () => {});
+
+    beforeEach(() => {
+      saveSetting.mockReset().mockResolvedValue(undefined);
+      useSettingsStore.getState().setApi({
+        saveProfile: vi.fn(async (p) => p),
+        deleteProfile: vi.fn(async () => {}),
+        saveSetting,
+      });
+      useSettingsStore.getState().hydrateFromBootstrap({});
+    });
+
+    it("are kept for each site and project, as ids only", async () => {
+      const { setJiraFolder } = useSettingsStore.getState();
+      await setJiraFolder(SITE, "ABC", "shop");
+      await setJiraFolder(`${SITE.toUpperCase()}/`, "XYZ", "api");
+      await setJiraFolder("https://other.atlassian.net", "ABC", "other");
+      const all = {
+        [`${SITE}/ABC`]: "shop",
+        [`${SITE}/XYZ`]: "api",
+        "https://other.atlassian.net/ABC": "other",
+      };
+      expect(folders()).toEqual(all);
+      expect(saveSetting).toHaveBeenLastCalledWith("jira.folders", all);
+
+      await setJiraFolder(SITE, "ABC", "web");
+      expect(folders()[`${SITE}/ABC`]).toBe("web");
+      useSettingsStore.getState().hydrateFromBootstrap({ "jira.folders": all });
+      expect(folders()).toEqual(all);
+    });
+
+    it("are not remembered when they could not be saved", async () => {
+      saveSetting.mockRejectedValue(new Error("refused"));
+      const { setJiraFolder } = useSettingsStore.getState();
+      await expect(setJiraFolder(SITE, "ABC", "shop")).rejects.toThrow();
+      expect(folders()).toEqual({});
+    });
+
+    it.each([[null], ["shop"], [["shop"]], [{ a: 1, b: null, c: "" }]])(
+      "are none when %j was saved",
+      (saved) => {
+        useSettingsStore
+          .getState()
+          .hydrateFromBootstrap({ "jira.folders": saved });
+        expect(folders()).toEqual({});
+      },
+    );
+  });
+
   it("hydrates and persists the application language", async () => {
     const api: SettingsApi = {
       saveProfile: vi.fn(async (p) => p),

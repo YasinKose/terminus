@@ -693,6 +693,145 @@ describe("an issue", () => {
   });
 });
 
+describe("giving an issue to Claude", () => {
+  const box = () => screen.queryByRole("region", { name: "Give to Claude" });
+  const note = () => screen.getByRole("textbox", { name: "Note to Claude" });
+  /** Named alike in every row, so by what describes it. */
+  const giveButton = (key: string) =>
+    screen.queryByRole("button", {
+      name: "Give to Claude",
+      description: new RegExp(`${key}\\b`),
+    });
+  /** An issue that is read when the test says so. */
+  const readLater = () => {
+    let arrive = () => undefined as void;
+    api.issue.mockImplementationOnce(
+      (_context, key) =>
+        new Promise((resolve) => (arrive = () => resolve(jiraIssue(key)))),
+    );
+    return () => act(async () => arrive());
+  };
+
+  it("is offered for the user's own issues that are not finished", async () => {
+    const rows = [
+      jiraRow("ABC-1"),
+      jiraRow("ABC-2", { mine: false }),
+      jiraRow("ABC-3", { status: DONE }),
+    ];
+    api.list.mockResolvedValue(page({ rows }));
+    const { user } = await show();
+    for (const name of ["List", "Board"]) {
+      await user.click(screen.getByRole("button", { name }));
+      for (const { key } of rows) {
+        const isGiven = key === "ABC-1";
+        expect(Boolean(giveButton(key))).toBe(isGiven);
+        await user.click(row(key));
+        expect(Boolean(box())).toBe(isGiven);
+        // Beside the box it would do nothing more.
+        expect(giveButton(key)).toBeNull();
+        await user.keyboard("{Escape}");
+      }
+    }
+    // One that no list has.
+    await act(() => jira().select("ABC-9"));
+    expect(detail()).toHaveTextContent("Description of ABC-9");
+    expect(box()).toBeNull();
+  });
+
+  it("goes by the tab that knows the issue, and by what was read of it", async () => {
+    api.list.mockImplementation(async (_context, tab) =>
+      page({ rows: [jiraRow(tab === "assigned" ? "ABC-1" : "ABC-2")] }),
+    );
+    await show();
+    await act(() => jira().select("ABC-1"));
+    await act(() => jira().changeTab("sprint"));
+    expect(box()).toBeVisible();
+    // Finished since the list was read.
+    api.issue.mockResolvedValue(jiraIssue("ABC-1", { status: DONE }));
+    await act(() => jira().refresh(true));
+    expect(box()).toBeNull();
+  });
+
+  it("opens the box from a row and writes there", async () => {
+    const { user } = await show();
+    const arrive = readLater();
+    await user.click(giveButton("ABC-1")!);
+    expect(jira().selected).toBe("ABC-1");
+    expect(row("ABC-1")).toHaveFocus();
+    await arrive();
+    expect(note()).toHaveFocus();
+
+    // Nothing of what is written does something in the view.
+    await user.keyboard("a/b{Enter}{ArrowUp}{ArrowDown}{Home}{End}c");
+    expect(note()).toHaveValue("a/b\nc");
+    expect(jira().selected).toBe("ABC-1");
+    expect(hints()).toBe("Esc close the issue");
+
+    await user.keyboard("{Escape}");
+    expect(detail()).toBeNull();
+    expect(row("ABC-1")).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(note()).toHaveValue("a/b\nc");
+    expect(row("ABC-1")).toHaveFocus();
+  });
+
+  it("does not take the keyboard from who has gone on meanwhile", async () => {
+    const { user } = await show();
+    const arrive = readLater();
+    await user.click(giveButton("ABC-1")!);
+    await user.keyboard("/ab");
+    await arrive();
+    expect(note()).toBeVisible();
+    expect(search()).toHaveFocus();
+    expect(jira().giving).toBeNull();
+  });
+
+  it("is reached with the keyboard from the row that has it", async () => {
+    const { user } = await show();
+    for (const name of ["List", "Board"]) {
+      await user.click(screen.getByRole("button", { name }));
+      act(() => row("ABC-5").focus());
+      await user.keyboard("{Tab}");
+      expect(giveButton("ABC-5")).toHaveFocus();
+      // Not one after the other through the whole list.
+      await user.keyboard("{Tab}");
+      expect(document.activeElement).not.toHaveAccessibleName("Give to Claude");
+      act(() => giveButton("ABC-5")!.focus());
+      await user.keyboard("{Enter}");
+      expect(note()).toHaveFocus();
+      await user.keyboard("{Escape}");
+    }
+  });
+
+  it("goes back from the text to the note and then to the row", async () => {
+    stubWorkspaceWidth(860);
+    const { user } = await show();
+    await user.click(giveButton("ABC-1")!);
+    expect(note()).toHaveFocus();
+    expect(hints()).toBe("Esc back to the list");
+    await user.click(screen.getByRole("button", { name: "Text to be sent" }));
+    expect(hints()).toBe("Esc back to the short form");
+    await user.keyboard("{Escape}");
+    expect(hints()).toBe("Esc back to the list");
+    expect(note()).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(detail()).toBeNull();
+    expect(row("ABC-1")).toHaveFocus();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("says what Escape does after the button has closed the text", async () => {
+    const { user } = await show();
+    await user.click(giveButton("ABC-1")!);
+    await user.click(screen.getByRole("button", { name: "Text to be sent" }));
+    await user.keyboard("x");
+    await user.click(screen.getByRole("button", { name: "Back to the short form" }));
+    expect(hints()).toBe("/ search Esc close the issue");
+    await user.keyboard("{Escape}");
+    expect(detail()).toBeNull();
+  });
+});
+
 describe("nothing to show", () => {
   it("empty is not failure", async () => {
     api.list.mockResolvedValueOnce(jiraPage());

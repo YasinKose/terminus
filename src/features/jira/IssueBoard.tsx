@@ -1,6 +1,7 @@
-import { memo } from "react";
+import { memo, useId } from "react";
 import type { JiraRow, JiraStatus } from "@/lib/tauri/jira";
 import { cn } from "@/lib/utils/cn";
+import { canGive, GiveButton } from "./GiveButton";
 import type { IssueGroup } from "./groupIssues";
 import { IssueMark } from "./IssueMarks";
 import { useJiraStore } from "./jiraStore";
@@ -58,23 +59,26 @@ export function IssueBoard({ groups }: { groups: IssueGroup[] }) {
 }
 
 const Card = memo(function Card({
-  row: { key, title, priority, issueType, assignee },
+  row,
   isStop,
 }: {
   row: JiraRow;
   /** Tab goes to this one. */
   isStop: boolean;
 }) {
+  const { key, title, priority, issueType, assignee } = row;
+  const id = useId();
   const isSelected = useJiraStore((s) => s.selected === key);
   return (
     <li
       className={cn(
-        "mb-[7px] rounded-[8px] border bg-card transition-colors duration-150",
+        "group/issue @container/card relative mb-[7px] rounded-[8px] border bg-card transition-colors duration-150",
         isSelected ? "border-primary" : "border-border/60 hover:border-border",
       )}
     >
       <button
         type="button"
+        id={id}
         data-issue={key}
         tabIndex={isStop ? 0 : -1}
         aria-current={isSelected || undefined}
@@ -100,6 +104,14 @@ const Card = memo(function Card({
           {assignee ? <PersonMark name={assignee} className="ml-auto" /> : null}
         </span>
       </button>
+      {canGive(row) && !isSelected ? (
+        <GiveButton
+          issueKey={key}
+          describedBy={id}
+          isStop={isStop}
+          className="absolute right-1.5 bottom-1.5 @max-[250px]/card:px-[6px]"
+        />
+      ) : null}
     </li>
   );
 });

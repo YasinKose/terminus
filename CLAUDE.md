@@ -16,7 +16,7 @@ archived `legacy/` trees are intentionally excluded from version control.
 ### Still out of v0.2 (park → v0.3+)
 
 - SSH / VDS / remote execution  
-- AI agents that Terminus starts, coordinates, or decides for; chat; “agent IDE”  
+- AI agents that Terminus starts (except an issue that the user gives to Claude), coordinates, or decides for; chat; “agent IDE”  
 - Custom Terminus background daemon (product)  
 - Developer ID signing, notarization, Homebrew distribution  
 - Plugin marketplace, IDE surfaces beyond the small editor  
@@ -66,7 +66,8 @@ archived `legacy/` trees are intentionally excluded from version control.
 - **Passing on what the user says**: Terminus passes on what the user wrote to
   the agent that they chose, and their answers to its questions, only after they
   press Enter (or click that button). It never answers or decides by itself, and
-  starts no agents. The same field finds the agent and proposes the sentence;
+  starts no agents (except for an issue that the user gives to Claude, below).
+  The same field finds the agent and proposes the sentence;
   the user sees and can change both first. Rust writes only while the session,
   its question, and what was typed there are still as the user saw them, and the
   page presses a key only on a screen of Claude Code that it knows. Permissions
@@ -75,6 +76,17 @@ archived `legacy/` trees are intentionally excluded from version control.
   call, only when the user presses the button. It gets what the agent asks (its
   questions with their options, or what it wants to be allowed to do) and what it
   wrote right before that.
+- **Jira**: the user's issues in a view over the terminals, read and changed only
+  through Atlassian's own `acli`, which keeps the login. Terminus sees no
+  password or key and asks Jira nothing while the view is closed. On disk it
+  keeps only the title of an issue that a terminal works on, and for a moment
+  the text on its way to Claude; the names of terminals and Claude sessions
+  are saved as always and can hold words of the issue. A status changes only
+  after the user confirms.
+- **Giving an issue to Claude**: only when the user presses the button, a new
+  terminal starts Claude Code with the text that they can see and change first.
+  It never starts with skipped permissions and never by itself, and Terminus
+  decides nothing for it afterwards. Not on Windows yet.
 - Opening files that the output names in the user's own editor. Rust looks them
   up and only uses known editor links, or Preview for pictures; the default
   program of a file is never asked, and other files are only shown in their

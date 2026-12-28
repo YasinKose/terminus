@@ -66,6 +66,17 @@ cargo test --manifest-path src-tauri/Cargo.toml
   version that the user has seen, so another one is not replaced. Only Rust
   touches the files, after it has checked the path. The text of files stays out
   of Zustand. CodeMirror is loaded when the editor is first shown, not at start.
+- **Jira**: the user's issues in a view over the terminals, read and changed only
+  through Atlassian's own `acli`, which keeps the login. Terminus sees no
+  password or key and asks Jira nothing while the view is closed. On disk it
+  keeps only the title of an issue that a terminal works on, and for a moment
+  the text on its way to Claude; the names of terminals and Claude sessions
+  are saved as always and can hold words of the issue. A status changes only
+  after the user confirms.
+- **Giving an issue to Claude**: only when the user presses the button, a new
+  terminal starts Claude Code with the text that they can see and change first.
+  It never starts with skipped permissions and never by itself, and Terminus
+  decides nothing for it afterwards. Not on Windows yet.
 - SSH/remote, AI, notarization, distribution channels, plugins, and IDE surfaces
   beyond the small editor require explicit product design before implementation.
 - Do not reintroduce tracked `docs/` or `legacy/` trees.

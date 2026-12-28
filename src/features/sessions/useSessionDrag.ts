@@ -5,11 +5,10 @@ import { dropTargetAt } from "@/features/panes/dropTarget";
 import type { DragSource } from "@/features/panes/PaneDragController";
 import { usePaneDragStore } from "@/features/panes/paneDragStore";
 import { reportError } from "@/lib/errors";
+import { swallowClick, swallowClickOf } from "@/lib/utils/swallowClick";
 import { dropSession } from "./sessionActions";
 
 const START_DISTANCE = 5;
-/** After any of these, a click belongs to another press. */
-const ENDS = ["pointerup", "pointercancel", "blur"] as const;
 
 /** Drags a row of the list; a press without movement stays a click. */
 export function useSessionDrag(
@@ -71,12 +70,7 @@ export function useSessionDrag(
         event.stopPropagation();
         stop();
         // The button is still down, and letting go would open the terminal.
-        const letGo = (end: Event) => {
-          if (end instanceof PointerEvent && end.pointerId !== pointerId) return;
-          for (const type of ENDS) window.removeEventListener(type, letGo);
-          if (end.type === "pointerup") swallowClick();
-        };
-        for (const type of ENDS) window.addEventListener(type, letGo);
+        swallowClickOf(pointerId);
       };
       const stop = () => {
         window.removeEventListener("pointermove", move);
@@ -96,14 +90,4 @@ export function useSessionDrag(
     },
     [paneId, projectId, t, workspaceId],
   );
-}
-
-/** The browser reports a click after the button is let go over the same row. */
-function swallowClick(): void {
-  const swallow = (event: MouseEvent) => {
-    event.preventDefault();
-    event.stopPropagation();
-  };
-  window.addEventListener("click", swallow, { capture: true, once: true });
-  setTimeout(() => window.removeEventListener("click", swallow, true), 0);
 }

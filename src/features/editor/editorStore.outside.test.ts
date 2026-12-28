@@ -898,6 +898,31 @@ describe("a deleted file", () => {
     expect(text()).toBe("one\nmine\nthree\n");
   });
 
+  it("asks which text is meant when somebody was faster, also without own changes", async () => {
+    await open();
+    store().noteOutside(id, null);
+    write.mockResolvedValueOnce({ kind: "changed", file: theirs(2, "theirs") });
+    expect(await store().save(id, { creates: true })).toBe(false);
+    expect(text()).toBe(TEXT);
+    expect(tab()).toMatchObject({
+      outside: { kind: "changed", version: "v2" },
+      difference: { version: "v2" },
+      isDirty: false,
+    });
+    // The user wanted to have this one on the disk.
+    store().closeDifference(id);
+    expect(tab()).toMatchObject({ outside: null, isDirty: true });
+    expect(await nextSave()).toMatchObject({ text: TEXT, version: "v2" });
+  });
+
+  it("is saved when somebody was faster with the same text", async () => {
+    await open();
+    store().noteOutside(id, null);
+    write.mockResolvedValueOnce({ kind: "changed", file: theirs(2, TEXT) });
+    expect(await store().save(id, { creates: true })).toBe(true);
+    expect(tab()).toMatchObject({ outside: null, accepted: "v2" });
+  });
+
   it("is loaded when it comes back, unless the user has own changes", async () => {
     await open();
     store().noteOutside(id, null);

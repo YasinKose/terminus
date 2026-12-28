@@ -280,6 +280,122 @@ describe("the bar", () => {
     );
   });
 
+  describe("when another version comes while a button is held down", () => {
+    const presses: [string, (at: HTMLElement) => void, (at: HTMLElement) => void][] =
+      [
+        [
+          "with the pointer",
+          (at) => fireEvent.pointerDown(at),
+          (at) => {
+            fireEvent.pointerUp(at);
+            fireEvent.click(at);
+          },
+        ],
+        [
+          "with a key",
+          (at) => fireEvent.keyDown(at, { key: " ", code: "Space" }),
+          (at) => {
+            fireEvent.keyUp(at, { key: " ", code: "Space" });
+            fireEvent.click(at);
+          },
+        ],
+      ];
+    const choices = ["Keep mine", "Take the other version"];
+
+    it.each(
+      presses.flatMap(([how, down, up]) =>
+        choices.map((name) => [name, how, down, up] as const),
+      ),
+    )("decides nothing: %s, %s", async (name, _, down, up) => {
+      await show();
+      note(theirs(2));
+      const pressed = button(name);
+      down(pressed);
+      note(theirs(3, "newer\n"));
+      // The same one, or no click would ever arrive while an agent writes often.
+      expect(button(name)).toBe(pressed);
+      up(pressed);
+      expect(text()).toBe(MINE);
+      expect(tab()).toMatchObject({
+        accepted: "v1",
+        outside: { kind: "changed", version: "v3" },
+      });
+      expect(bar()).toBeVisible();
+
+      down(pressed);
+      up(pressed);
+      expect(bar()).toBeNull();
+      expect(tab()).toMatchObject({ accepted: "v3", outside: null });
+    });
+
+    it("decides nothing about one that is too large, either", async () => {
+      await show();
+      const tooLarge = { version: null, readOnly: "tooLarge" } as const;
+      note(theirs(2, "", tooLarge));
+      const take = button("Take the other version");
+      fireEvent.pointerDown(take);
+      note(theirs(3, "", tooLarge));
+      fireEvent.click(take);
+      expect(text()).toBe(MINE);
+      expect(bar()).toBeVisible();
+    });
+
+    it("decides nothing for another tab", async () => {
+      await act(() => store().openFile(shop, "b.ts"));
+      const other = store().tabs[0]!.id;
+      await show();
+      act(() => store().selectTab(other));
+      write("own b");
+      note(theirs(2), other);
+      act(() => store().selectTab(id));
+      note(theirs(2));
+      const keep = button("Keep mine");
+      fireEvent.pointerDown(keep);
+      act(() => store().selectTab(other));
+      fireEvent.click(button("Keep mine"));
+      expect(tabOf(other)!.outside).not.toBeNull();
+      expect(tab().outside).not.toBeNull();
+    });
+
+    it("shows the newest difference, which decides nothing", async () => {
+      await show();
+      note(theirs(2));
+      const pressed = button("Show difference");
+      fireEvent.pointerDown(pressed);
+      note(theirs(3, "newer\n"));
+      fireEvent.click(pressed);
+      expect(getOriginalDoc(view().state).toString()).toBe("newer\n");
+    });
+
+    it("counts in the difference for what that shows", async () => {
+      await show();
+      note(theirs(2));
+      await userEvent.click(button("Show difference"));
+      const take = button("Take the other version");
+      fireEvent.pointerDown(take);
+      note(theirs(3, "newer\n"));
+      fireEvent.click(take);
+      expect(text()).toBe(THEIRS);
+      expect(tab()).toMatchObject({
+        accepted: "v2",
+        outside: { kind: "changed", version: "v3" },
+      });
+      expect(bar()).toBeVisible();
+    });
+
+    it("does not go on by itself with a key that stays down", async () => {
+      await show();
+      note(theirs(2, THEIRS));
+      const keep = button("Keep mine");
+      act(() => keep.focus());
+      const enter = { key: "Enter", code: "Enter" };
+      fireEvent.keyDown(keep, enter);
+      note(theirs(3, "newer\n"));
+      // A browser clicks once more for each of them.
+      expect(fireEvent.keyDown(keep, { ...enter, repeat: true })).toBe(false);
+    });
+  });
+
   it.each([
     ["undecided", () => undefined, /^Choose first which version/],
     [

@@ -6,26 +6,55 @@ import { cn } from "@/lib/utils/cn";
 import {
   hasNoText,
   readOnlyReason,
+  tabOf,
   useEditorStore,
   type EditorTab,
   type Outside,
 } from "./editorStore";
 import { focusEditor, passOnFrom } from "./focusCode";
 
+/** The version about which the user decides. */
+function questionOf({ id, outside, difference, stamp }: EditorTab): string {
+  const other = outside?.kind === "changed" ? outside.version : null;
+  return [id, difference?.version ?? other ?? stamp].join(" ");
+}
+
 /** What the user can decide about a file that somebody else has changed. */
 export function OutsideBar({ tab }: { tab: EditorTab }) {
   const { t } = useTranslation();
   const { id, outside, difference } = tab;
+  /** What was asked when the pointer or the key went down. */
+  const asked = useRef<string | null>(null);
   const { takeOther, keepMine, openDifference, closeDifference } =
     useEditorStore.getState();
 
-  const choice = (label: string, choose: (id: string) => void) => (
+  /** `isAnswer`: it decides, so it only counts for what the user has seen. */
+  const choice = (
+    label: string,
+    choose: (id: string) => void,
+    isAnswer = true,
+  ) => (
     <Button
       type="button"
       size="sm"
       variant="outline"
       className="h-6 px-2 text-[11px]"
+      onPointerDown={() => {
+        asked.current = questionOf(tab);
+      }}
+      onKeyDown={(event) => {
+        if (!event.repeat) asked.current = questionOf(tab);
+        // Each of them would click once more.
+        else if (event.key === "Enter") event.preventDefault();
+      }}
       onClick={() => {
+        const before = asked.current;
+        asked.current = null;
+        const now = tabOf(id);
+        // The button is the same for each version: a click must not get lost
+        // while an agent writes often. So the bar stays, and asks once more.
+        const isOther = !now || (before !== null && before !== questionOf(now));
+        if (isAnswer && isOther) return;
         // Drawn at once: only what is there can get the keyboard.
         flushSync(() => choose(id));
         focusEditor();
@@ -64,7 +93,7 @@ export function OutsideBar({ tab }: { tab: EditorTab }) {
         <div className="flex flex-wrap gap-1.5">
           {hasNoText(readOnly)
             ? null
-            : choice(t("editor.outside.difference"), openDifference)}
+            : choice(t("editor.outside.difference"), openDifference, false)}
           {choice(t("editor.outside.take"), takeOther)}
           {readOnly ? null : choice(t("editor.outside.keep"), keepMine)}
         </div>

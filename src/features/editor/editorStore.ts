@@ -301,7 +301,6 @@ async function write(tab: EditorTab, version: string | null): Promise<boolean> {
   const text = documents?.stateOf(id)?.doc.toString();
   if (!documents || !file || text === undefined) return false;
   change(id, { isSaving: true });
-  const { noteOutside, openDifference } = useEditorStore.getState();
   try {
     const written = await api.write({ projectId, root }, path, {
       text,
@@ -326,15 +325,17 @@ async function write(tab: EditorTab, version: string | null): Promise<boolean> {
       return !isDirty;
     }
     if (written.kind === "deleted") {
-      noteOutside(id, null);
+      noteOther(id, null);
       return false;
     }
     if (version !== null && written.file.version === version) {
       change(id, { problem: i18n.t("editor.problems.keepsChanging") });
       return false;
     }
-    noteOutside(id, written.file);
-    openDifference(id);
+    // Also without own changes, as when a deleted file is created again: the user
+    // wants this text on the disk.
+    noteOther(id, written.file, true);
+    useEditorStore.getState().openDifference(id);
     const now = tabOf(id);
     // The other one may have written the same.
     return now !== undefined && !now.outside && !now.isDirty;

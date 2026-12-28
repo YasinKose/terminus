@@ -1,0 +1,371 @@
+import { create } from "zustand";
+import { errorCode, errorMessage } from "@/lib/errors";
+import type { ErrorPayload } from "@/lib/tauri/commands";
+import {
+  tauriJiraApi,
+  type JiraApi,
+  type JiraContext,
+  type JiraIssue,
+  type JiraPage,
+  type JiraTab,
+  type JiraTarget,
+} from "@/lib/tauri/jira";
+
+/** What is older is read again when the view opens or its window comes back. */
+const MAX_AGE_MS = 120_000;
+
+/** Of each kind one request runs at a time. */
+type Lane = "check" | "list" | "detail";
+
+export type Cached<T> = {
+  value: T;
+  /** Milliseconds since 1970. */
+  at: number;
+};
+
+export type JiraState = {
+  /** Whose Jira all of this is from. */
+  context: JiraContext | null;
+  tab: JiraTab;
+  board: boolean;
+  query: string;
+  selected: string | null;
+  pages: Partial<Record<JiraTab, Cached<JiraPage>>>;
+  /** Never that of another issue than the selected one. */
+  detail: Cached<JiraIssue> | null;
+  /** The numbers of the requests whose answers still count. */
+  pending: Partial<Record<Lane, number>>;
+  /** Why something could not be read. What was read before is still here. */
+  error: ErrorPayload | null;
+  /**
+   * The user wanted this issue, but it is of another site than the connected
+   * one, where its key can name another issue. Nothing is read for it.
+   */
+  elsewhere: JiraTarget | null;
+  /** The view is shown, for an issue or for what it showed last. */
+  open(target?: JiraTarget): Promise<void>;
+  /** The view is gone. Until it opens again, Jira is asked nothing. */
+  close(): void;
+  /**
+   * `force` is for a user who asks for it. Otherwise it is checked whose Jira it
+   * is, and only what is too old or could not be read is read again.
+   */
+  refresh(force: boolean): Promise<void>;
+  select(key: string | null): Promise<void>;
+  changeTab(tab: JiraTab): Promise<void>;
+  setQuery(query: string): void;
+  setBoard(board: boolean): void;
+};
+
+/** What the user has to do before Jira can answer; null when that is nothing. */
+export function neededStep(
+  error: ErrorPayload | null,
+): "install" | "login" | null {
+  if (error?.code === "JIRA_MISSING") return "install";
+  return error?.code === "JIRA_AUTH" ? "login" : null;
+}
+
+/** All that belongs to one account, and goes when another one is connected. */
+const NOTHING_READ = {
+  pages: {},
+  detail: null,
+} satisfies Partial<JiraState>;
+
+const INITIAL = {
+  ...NOTHING_READ,
+  context: null,
+  tab: "assigned",
+  board: false,
+  query: "",
+  selected: null,
+  pending: {},
+  error: null,
+  elsewhere: null,
+} satisfies Partial<JiraState>;
+
+/** What is to be done once it is certain whose Jira it is. */
+type Wish = {
+  target: JiraTarget | null;
+  force: boolean;
+  /** An account was refused just before; that is not tried without end. */
+  isSecond: boolean;
+};
+const NO_WISH: Wish = { target: null, force: false, isSecond: false };
+
+let api: JiraApi = tauriJiraApi;
+export function setJiraApi(next: JiraApi): void {
+  api = next;
+}
+
+/** That of the last request, of whatever kind. */
+let lastNumber = 0;
+let isOpen = false;
+/** It was checked in this opening whose Jira it is, and nothing speaks against it. */
+let isCertain = false;
+/** The check that runs, with the reads that follow it. */
+let checking: Promise<void> = Promise.resolve();
+let wish = NO_WISH;
+/** Why the last request of each kind failed, until one succeeds. */
+let failures: Partial<Record<Lane, ErrorPayload>> = {};
+
+function without<T>(
+  entries: Partial<Record<Lane, T>>,
+  lane: Lane,
+): Partial<Record<Lane, T>> {
+  const { [lane]: _gone, ...others } = entries;
+  return others;
+}
+
+const firstFailure = () =>
+  failures.check ?? failures.list ?? failures.detail ?? null;
+
+function payloadOf(error: unknown): ErrorPayload {
+  return errorCode(error)
+    ? (error as ErrorPayload)
+    : { code: "UNKNOWN", message: errorMessage(error), recoverable: true };
+}
+
+function cancel(through: number): void {
+  api
+    .cancel(through)
+    .catch((error) => console.warn("could not end the Jira requests", error));
+}
+
+export const useJiraStore = create<JiraState>((set, get) => {
+  const begin = (lane: Lane): number => {
+    // Also higher than those from before the page was loaded again.
+    const number = Math.max(lastNumber + 1, Date.now());
+    lastNumber = number;
+    set(({ pending }) => ({ pending: { ...pending, [lane]: number } }));
+    return number;
+  };
+
+  /** Not after the view was closed, or something else was asked for instead. */
+  const counts = (lane: Lane, number: number) =>
+    get().pending[lane] === number;
+
+  const finish = (lane: Lane, result: Partial<JiraState> = {}) =>
+    set(({ pending }) => ({
+      ...result,
+      pending: without(pending, lane),
+      error: firstFailure(),
+    }));
+
+  const succeed = (lane: Lane, result?: Partial<JiraState>) => {
+    failures = without(failures, lane);
+    finish(lane, result);
+  };
+
+  const fail = (lane: Lane, error: unknown) => {
+    const failure = payloadOf(error);
+    if (failure.code !== "JIRA_CANCELLED") {
+      // Without acli or a login every other request would fail as well.
+      const isConnection = lane === "check" || neededStep(failure) !== null;
+      if (isConnection) isCertain = false;
+      failures = { ...failures, [isConnection ? "check" : lane]: failure };
+    }
+    finish(lane);
+  };
+
+  /** Nobody waits for them any more. */
+  const abandon = (...lanes: Lane[]) => {
+    const { pending } = get();
+    const ended = lanes.flatMap((lane) => pending[lane] ?? []);
+    if (ended.length === 0) return;
+    const others = lanes.reduce<typeof pending>(
+      (left, lane) => without(left, lane),
+      pending,
+    );
+    set({ pending: others });
+    // Rust would also end an older one that still counts. Then these end with
+    // the next of their kind, or when the view closes.
+    const through = Math.max(...ended);
+    if (Object.values(others).every((number) => number > through)) {
+      cancel(through);
+    }
+  };
+
+  const choose = (key: string | null, elsewhere: JiraTarget | null = null) => {
+    const { selected, detail } = get();
+    if (key !== selected) {
+      abandon("detail");
+      failures = without(failures, "detail");
+    }
+    // Kept without a selection: the same issue is often opened again.
+    const isKept = key === null || detail?.value.key === key;
+    set({
+      selected: key,
+      elsewhere,
+      detail: isKept ? detail : null,
+      error: firstFailure(),
+    });
+  };
+
+  const adopt = (context: JiraContext, wanted: JiraTarget | null) => {
+    const { context: known, elsewhere } = get();
+    const isSameSite = known?.site === context.site;
+    if (!isSameSite || known?.generation !== context.generation) {
+      abandon("list", "detail");
+      failures = {};
+      set({ ...NOTHING_READ, context, error: null });
+    }
+    // The user can have changed to the site that they were told about.
+    const target = wanted ?? elsewhere;
+    if (target?.site === context.site) choose(target.key);
+    // A key names the same issue only on the same site.
+    else if (target || !isSameSite) choose(null, target);
+  };
+
+  const read = async <T>(
+    lane: "list" | "detail",
+    isSecond: boolean,
+    ask: (number: number) => Promise<T>,
+    show: (answer: Cached<T>) => Partial<JiraState>,
+  ): Promise<void> => {
+    const number = begin(lane);
+    let value: T;
+    try {
+      value = await ask(number);
+    } catch (error) {
+      if (!counts(lane, number)) return;
+      if (isSecond || errorCode(error) !== "JIRA_CONTEXT") {
+        fail(lane, error);
+        return;
+      }
+      isCertain = false;
+      finish(lane);
+      await connect({ force: true, isSecond: true });
+      return;
+    }
+    if (counts(lane, number)) succeed(lane, show({ value, at: Date.now() }));
+  };
+
+  const isDue = (lane: "list" | "detail", known?: Cached<unknown> | null) =>
+    get().pending[lane] === undefined &&
+    (!known || lane in failures || Date.now() - known.at > MAX_AGE_MS);
+
+  const readPage = async (force = false, isSecond = false): Promise<void> => {
+    const { context, tab, pages } = get();
+    if (!context || !(force || isDue("list", pages[tab]))) return;
+    await read(
+      "list",
+      isSecond,
+      (number) => api.list(context, tab, number),
+      (page) => ({ pages: { ...get().pages, [tab]: page } }),
+    );
+  };
+
+  const readDetail = async (force = false, isSecond = false): Promise<void> => {
+    const { context, selected, detail } = get();
+    if (!context || !selected || !(force || isDue("detail", detail))) return;
+    await read(
+      "detail",
+      isSecond,
+      (number) => api.issue(context, selected, number),
+      (issue) => ({ detail: issue }),
+    );
+  };
+
+  const readBoth = async (force: boolean, isSecond = false): Promise<void> => {
+    await Promise.all([
+      readPage(force, isSecond),
+      readDetail(force, isSecond),
+    ]);
+  };
+
+  const check = async (): Promise<void> => {
+    const number = begin("check");
+    let context: JiraContext;
+    try {
+      context = await api.check(number);
+    } catch (error) {
+      if (!counts("check", number)) return;
+      // The rest is still wanted when a later one succeeds.
+      wish = { ...wish, isSecond: false };
+      fail("check", error);
+      return;
+    }
+    if (!counts("check", number)) return;
+    const { target, force, isSecond } = wish;
+    wish = NO_WISH;
+    isCertain = true;
+    succeed("check");
+    adopt(context, target);
+    await readBoth(force, isSecond);
+  };
+
+  /**
+   * Checks whose Jira it is, and then reads. Who comes while a check runs waits
+   * for that one: a window that comes and goes would never get to an answer.
+   */
+  const connect = (more: Partial<Wish> = {}): Promise<void> => {
+    wish = { ...wish, ...more };
+    if (get().pending.check === undefined) checking = check();
+    return checking;
+  };
+
+  /** For what the user turns to. */
+  const turnTo = async (readIt: () => Promise<void>): Promise<void> => {
+    if (!isOpen || neededStep(get().error)) return;
+    await (isCertain ? readIt() : connect());
+  };
+
+  return {
+    ...INITIAL,
+
+    open: async (target) => {
+      isOpen = true;
+      wish = { ...wish, target: target ?? null };
+      // What is still here is of the known site, so its issue is shown at once.
+      if (target) {
+        choose(target.site === get().context?.site ? target.key : null);
+      } else {
+        set({ elsewhere: null });
+      }
+      await connect();
+    },
+
+    close: () => {
+      if (!isOpen) return;
+      isOpen = false;
+      isCertain = false;
+      wish = NO_WISH;
+      set({ pending: {}, elsewhere: null });
+      cancel(lastNumber);
+    },
+
+    refresh: async (force) => {
+      if (!isOpen) return;
+      await (force && isCertain
+        ? readBoth(true)
+        : connect({ force: force || wish.force }));
+    },
+
+    select: async (key) => {
+      // Not any more what the view was opened for.
+      wish = { ...wish, target: null };
+      choose(key);
+      if (key) await turnTo(readDetail);
+    },
+
+    changeTab: async (tab) => {
+      if (tab === get().tab) return;
+      abandon("list");
+      failures = without(failures, "list");
+      set({ tab, error: firstFailure() });
+      await turnTo(readPage);
+    },
+
+    setQuery: (query) => set({ query }),
+    setBoard: (board) => set({ board }),
+  };
+});
+
+export function resetJiraStoreForTests(): void {
+  api = tauriJiraApi;
+  isOpen = false;
+  isCertain = false;
+  wish = NO_WISH;
+  failures = {};
+  useJiraStore.setState(INITIAL);
+}

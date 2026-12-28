@@ -1214,5 +1214,33 @@
       "different": "Claude'un kaydındaki yanıt sizin seçtiğinizden farklı. Terminale bakın.",
       "notPossible": "Bu terminale buradan yazılamıyor."
     }
+  },
+  "jira": {
+    "problem": {
+      "network": "Jira'ya ulaşılamadı. İnternet bağlantınızı kontrol edip yeniden deneyin.",
+      "timeout": "Jira zamanında yanıt vermedi. İnternet bağlantınızı kontrol edip yeniden deneyin."
+    },
+    "setup": {
+      "title": "Jira'ya bağlanın",
+      "description": "Terminus, Atlassian'ın kendi komut satırı aracı olan acli'yi kullanır. Giriş bilgileriniz o araçta kalır; Terminus parolanızı ya da anahtarınızı görmez.",
+      "connecting": "Jira'ya bağlanılıyor…",
+      "failed": "Jira okunamadı",
+      "done": "tamamlandı",
+      "install": {
+        "title": "Aracı kurun",
+        "page": "Aracın bu bilgisayara nasıl kurulacağı Atlassian'ın sayfasında yazar. Kurduktan sonra Terminus onu yine bulamazsa Terminus'u kapatıp yeniden açın.",
+        "run": "Kur",
+        "openPage": "Kurulum sayfasını aç"
+      },
+      "login": {
+        "title": "Tarayıcıda giriş yapın",
+        "description": "Atlassian'ın sayfası açılır. Orada sitenizi seçip onaylayın.",
+        "run": "Giriş yap"
+      },
+      "runs": "Düğme yeni bir terminal açar ve bu komutu orada çalıştırır. Bitince Jira'yı yeniden açın.",
+      "noWorkspace": "Açık bir çalışma alanı yok. Komutu kopyalayıp bir terminalde kendiniz çalıştırın, sonra buraya dönün.",
+      "copy": "Komutu kopyala",
+      "copied": "Kopyalandı"
+    }
   }
 }

@@ -1,0 +1,71 @@
+import { vi } from "vitest";
+import type { ErrorPayload } from "@/lib/tauri/commands";
+import type {
+  JiraApi,
+  JiraContext,
+  JiraIssue,
+  JiraPage,
+  JiraRow,
+} from "@/lib/tauri/jira";
+
+export const SITE = "https://example.atlassian.net";
+export const OTHER_SITE = "https://other.atlassian.net";
+
+/** A new `generation` is another account. */
+export const jiraContext = (generation = 1, site = SITE): JiraContext => ({
+  site,
+  generation,
+});
+
+export const jiraRow = (key: string, more: Partial<JiraRow> = {}): JiraRow => ({
+  key,
+  title: `Title of ${key}`,
+  status: { name: "Open", category: "new" },
+  priority: "Medium",
+  issueType: "Task",
+  assignee: "Ada Example",
+  mine: true,
+  ...more,
+});
+
+export const jiraPage = (...keys: string[]): JiraPage => ({
+  rows: keys.map((key) => jiraRow(key)),
+  more: false,
+  noProjects: false,
+});
+
+export function jiraIssue(
+  key: string,
+  more: Partial<JiraIssue> = {},
+): JiraIssue {
+  const { mine: _mine, ...row } = jiraRow(key);
+  return {
+    ...row,
+    parent: null,
+    reporter: null,
+    updated: null,
+    description: `Description of ${key}`,
+    subtasks: [],
+    attachments: [],
+    comments: [],
+    ...more,
+  };
+}
+
+export const jiraError = (code: string): ErrorPayload => ({
+  code,
+  message: `acli said ${code}`,
+  recoverable: true,
+});
+
+/** One account with a page for each tab, and every issue that is asked for. */
+export function fakeJiraApi() {
+  return {
+    check: vi.fn<JiraApi["check"]>(async () => jiraContext()),
+    list: vi.fn<JiraApi["list"]>(async (_context, tab) =>
+      tab === "assigned" ? jiraPage("ABC-1", "ABC-2") : jiraPage("ABC-3"),
+    ),
+    issue: vi.fn<JiraApi["issue"]>(async (_context, key) => jiraIssue(key)),
+    cancel: vi.fn<JiraApi["cancel"]>(async () => undefined),
+  };
+}

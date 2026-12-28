@@ -64,6 +64,16 @@ it("leaves out the rest of a message that was longer before", () => {
   expect(written()).not.toMatch(/ABC-1|someone|hunter2/);
 });
 
+it("leaves out the rest of its line, also when that looks like a place", () => {
+  const error = withStack(
+    new Error("ABC-1"),
+    "Error: ABC-1 at hunter2 (app://x/issue.js:1:2)\n    at draw (app://x/index.js:3:4)",
+  );
+  logCaughtError(error, drawnIn);
+  expect(written()).toContain("at draw (app://x/index.js:3:4)");
+  expect(written()).not.toMatch(/hunter2/);
+});
+
 it("keeps the places of an error that never had a message", () => {
   const stack = "Error\n    at draw (app://x/index.js:3:4)";
   logCaughtError(withStack(new Error(), stack), drawnIn);

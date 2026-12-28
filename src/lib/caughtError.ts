@@ -9,8 +9,9 @@ function placesIn({ message, stack = "" }: Error): string[] {
   // Chromium writes the kind of the error and its message before them.
   const start = message ? stack.indexOf(`: ${message}`) : -1;
   if (start > 0 && !stack.slice(0, start).includes("\n")) {
-    // The message can have been longer, so what follows can be more of it.
-    const rest = stack.slice(start + 2 + message.length).split("\n");
+    // The message can have been longer, so what follows can be more of it: the
+    // rest of its line always is.
+    const rest = stack.slice(start + 2 + message.length).split("\n").slice(1);
     return rest.filter((line) => CHROMIUM_PLACE.test(line));
   }
   const lines = stack.split("\n");

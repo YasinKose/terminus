@@ -294,6 +294,18 @@ function withChanges(page: JiraPage): JiraPage {
   return isSame ? page : { ...page, rows };
 }
 
+/**
+ * Whether an issue is missing that was just changed. One that is done can be gone
+ * for good.
+ */
+function lacksChanged({ rows }: JiraPage): boolean {
+  const isIn = (key: string) => rows.some((row) => row.key === key);
+  return [...changed].some(
+    ([key, { status, at }]) =>
+      status.category !== "done" && Date.now() - at <= MAX_AGE_MS && !isIn(key),
+  );
+}
+
 const shownFailures = () => ({
   error: failures.check ?? failures.list ?? failures.detail ?? null,
   checkError: failures.check ?? null,
@@ -395,8 +407,8 @@ export const useJiraStore = create<JiraState>((set, get) => {
     if (key !== selected) {
       get().chooseStatus(null);
       abandon("detail");
+      // Not that it has failed: the issue can be chosen again.
       failures = without(failures, "detail");
-      toReadAgain.delete("detail");
     }
     // Kept without a selection: the same issue is often opened again.
     const isKept = key === null || detail?.value.key === key;
@@ -469,7 +481,7 @@ export const useJiraStore = create<JiraState>((set, get) => {
       (number) => api.list(context, tab, force, number),
       ({ value, at }) => {
         const page = { value: withChanges(value), at };
-        if (page.value !== value) outdated.add(tab);
+        if (page.value !== value || lacksChanged(value)) outdated.add(tab);
         else if (isOutdated) outdated.delete(tab);
         return { pages: { ...get().pages, [tab]: page } };
       },

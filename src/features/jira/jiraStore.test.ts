@@ -463,6 +463,21 @@ describe("refreshing", () => {
     },
   );
 
+  it("tries an issue again that is opened again after it has failed", async () => {
+    await jira().open();
+    await jira().select("ABC-1");
+    api.issue.mockRejectedValueOnce(jiraError("JIRA_NETWORK"));
+    await jira().refresh(true);
+    expect(jira().detailError?.code).toBe("JIRA_NETWORK");
+    await jira().select(null);
+    api.issue.mockClear();
+    await jira().select("ABC-1");
+    expect(api.issue).toHaveBeenCalledTimes(1);
+    await jira().select(null);
+    await jira().select("ABC-1");
+    expect(api.issue).toHaveBeenCalledTimes(1);
+  });
+
   it("shows a list that arrives after a check has failed", async () => {
     await jira().open();
     const list = deferred<JiraPage>();
@@ -1053,6 +1068,39 @@ describe("changing a status", () => {
       finds(jiraRow("ABC-2"));
       await jira().refresh(false);
       expect(groups()).toEqual([["Open", "ABC-2"]]);
+    });
+
+    it("is waited for in a list that does not have the issue yet", async () => {
+      await change();
+      finds(jiraRow("ABC-2"));
+      const read = () => api.list.mock.calls.length;
+      await jira().refresh(false);
+      const before = read();
+      later(60_000);
+      await jira().refresh(false);
+      expect(read()).toBe(before + 1);
+      finds(row(REVIEW), jiraRow("ABC-2"));
+      await jira().refresh(false);
+      expect(statusesOf("ABC-1")[0]).toBe("In Review");
+      await jira().refresh(false);
+      expect(read()).toBe(before + 2);
+    });
+
+    it("is not waited for longer than two minutes, nor when it is done", async () => {
+      await change();
+      finds(jiraRow("ABC-2"));
+      later(120_001);
+      await jira().refresh(false);
+      api.list.mockClear();
+      await jira().refresh(false);
+      expect(api.list).not.toHaveBeenCalled();
+
+      has(OPEN);
+      await jira().refresh(true);
+      await change(DONE);
+      api.list.mockClear();
+      await jira().refresh(false);
+      expect(api.list).not.toHaveBeenCalled();
     });
 
     it.each([

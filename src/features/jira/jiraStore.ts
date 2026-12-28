@@ -40,6 +40,8 @@ export type JiraState = {
   pending: Partial<Record<Lane, number>>;
   /** Why something could not be read. What was read before is still here. */
   error: ErrorPayload | null;
+  /** Why the selected issue could not be read. `error` too, if only that failed. */
+  detailError: ErrorPayload | null;
   /**
    * The user wanted this issue, but it is of another site than the connected
    * one, where its key can name another issue. Nothing is read for it.
@@ -83,6 +85,7 @@ const INITIAL = {
   selected: null,
   pending: {},
   error: null,
+  detailError: null,
   elsewhere: null,
 } satisfies Partial<JiraState>;
 
@@ -123,8 +126,10 @@ function without<T>(
   return others;
 }
 
-const firstFailure = () =>
-  failures.check ?? failures.list ?? failures.detail ?? null;
+const shownFailures = () => ({
+  error: failures.check ?? failures.list ?? failures.detail ?? null,
+  detailError: failures.detail ?? null,
+});
 
 function payloadOf(error: unknown): ErrorPayload {
   return errorCode(error)
@@ -163,7 +168,7 @@ export const useJiraStore = create<JiraState>((set, get) => {
     set(({ pending }) => ({
       ...result,
       pending: without(pending, lane),
-      error: firstFailure(),
+      ...shownFailures(),
     }));
     endLeftOver();
   };
@@ -213,7 +218,7 @@ export const useJiraStore = create<JiraState>((set, get) => {
       selected: key,
       elsewhere,
       detail: isKept ? detail : null,
-      error: firstFailure(),
+      ...shownFailures(),
     });
   };
 
@@ -224,7 +229,7 @@ export const useJiraStore = create<JiraState>((set, get) => {
       abandon("list", "detail");
       failures = {};
       toReadAgain.clear();
-      set({ ...NOTHING_READ, context, error: null });
+      set({ ...NOTHING_READ, ...shownFailures(), context });
     }
     // The user can have changed to the site that they were told about.
     const target = wanted ?? elsewhere;
@@ -371,7 +376,7 @@ export const useJiraStore = create<JiraState>((set, get) => {
       abandon("list");
       failures = without(failures, "list");
       toReadAgain.delete("list");
-      set({ tab, error: firstFailure() });
+      set({ tab, ...shownFailures() });
       await turnTo(readPage);
     },
 

@@ -3,7 +3,7 @@ import { vi } from "vitest";
 
 /**
  * jsdom lays nothing out. Gives the space of terminals, editor, and side panel
- * a width, and a function that changes it.
+ * a width, and a function that changes it. The Jira view takes all of it.
  */
 export function stubWorkspaceWidth(initial: number): (width: number) => void {
   let current = initial;
@@ -23,7 +23,7 @@ export function stubWorkspaceWidth(initial: number): (width: number) => void {
   );
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(
     function (this: HTMLElement) {
-      return this.id === "workspace-main" ? current : 0;
+      return this.matches("#workspace-main, [data-jira]") ? current : 0;
     },
   );
   return (width) => {

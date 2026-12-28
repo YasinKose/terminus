@@ -1220,6 +1220,66 @@
       "network": "Jira'ya ulaşılamadı. İnternet bağlantınızı kontrol edip yeniden deneyin.",
       "timeout": "Jira zamanında yanıt vermedi. İnternet bağlantınızı kontrol edip yeniden deneyin."
     },
+    "view": {
+      "label": "Jira",
+      "tabs": "Hangi işler",
+      "assigned": "Bana atananlar",
+      "sprint": "Aktif sprint",
+      "search": "Ara",
+      "searchLabel": "İşlerde ara",
+      "list": "Liste",
+      "board": "Pano",
+      "refresh": "Yenile",
+      "reading": "İşler okunuyor…",
+      "unread": "Bu liste henüz okunmadı.",
+      "noMatch": "“{{query}}” ile eşleşen iş yok.",
+      "unassigned": "Atanmamış",
+      "first": "İlk {{limit}} iş gösteriliyor",
+      "readAt": "Jira'dan {{when}} okundu"
+    },
+    "empty": {
+      "assigned": "Size atanmış açık iş yok.",
+      "toSprint": "Aktif sprinte git",
+      "sprint": "Aktif sprintte iş yok.",
+      "noProjects": "Size hiç iş atanmamış, bu yüzden hangi projelerin sizin olduğu bilinmiyor."
+    },
+    "lost": {
+      "login": "Bağlantı koptu: Jira oturumunuz kapanmış. Burada görünenler daha önce okundu.",
+      "install": "Bağlantı koptu: acli aracı bulunamadı. Burada görünenler daha önce okundu."
+    },
+    "elsewhere": "{{key}} başka bir Jira sitesinde: {{site}}. Bağlı olduğunuz site: {{current}}.",
+    "keys": {
+      "move": "gez",
+      "open": "aç",
+      "search": "ara",
+      "close": "kapat",
+      "closeIssue": "işi kapat",
+      "back": "listeye dön",
+      "openFirst": "ilkini aç",
+      "toIssues": "işlere geç",
+      "leaveSearch": "aramadan çık"
+    },
+    "detail": {
+      "status": "Durum",
+      "priority": "Öncelik",
+      "parent": "Üst iş",
+      "reporter": "Bildiren",
+      "updated": "Son değişiklik",
+      "description": "Açıklama",
+      "noDescription": "Açıklama yok.",
+      "subtasks": "Alt işler",
+      "subtasksDone": "{{done}}/{{all}} bitti",
+      "attachments": "Ekler",
+      "comments": "Yorumlar",
+      "latest": "son {{limit}}",
+      "copyLink": "Bağlantıyı kopyala",
+      "copied": "Bağlantı kopyalandı",
+      "open": "Jira'da aç",
+      "back": "Listeye dön",
+      "reading": "İş okunuyor…",
+      "unread": "Bu iş henüz okunmadı.",
+      "unsupported": "Buradaki bir içerik, örneğin bir resim ya da tablo, gösterilemiyor."
+    },
     "setup": {
       "title": "Jira'ya bağlanın",
       "description": "Terminus, Atlassian'ın kendi komut satırı aracı olan acli'yi kullanır. Giriş bilgileriniz o araçta kalır; Terminus parolanızı ya da anahtarınızı görmez.",

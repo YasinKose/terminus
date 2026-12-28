@@ -1,0 +1,713 @@
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useOverlays } from "@/components/ui/overlay-mark";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
+import i18n from "@/i18n";
+import { copyText } from "@/lib/tauri/clipboard";
+import type { JiraIssue, JiraPage, JiraTarget } from "@/lib/tauri/jira";
+import { openWebUrl } from "@/lib/tauri/links";
+import {
+  fakeJiraApi,
+  jiraContext,
+  jiraError,
+  jiraIssue,
+  jiraPage,
+  jiraRow,
+  OTHER_SITE,
+  SITE,
+} from "@/test/jiraApi";
+import { stubWorkspaceWidth } from "@/test/workspaceWidth";
+import { groupIssues } from "./groupIssues";
+import { IssueDetail } from "./IssueDetail";
+import { IssueMark } from "./IssueMarks";
+import { JiraView } from "./JiraView";
+import {
+  resetJiraStoreForTests,
+  setJiraApi,
+  useJiraStore,
+} from "./jiraStore";
+
+vi.mock("@/lib/tauri/clipboard", () => ({ copyText: vi.fn(async () => true) }));
+vi.mock("@/lib/tauri/links", () => ({ openWebUrl: vi.fn() }));
+
+const OPEN = { name: "Open", category: "new" } as const;
+const DOING = { name: "Doing", category: "indeterminate" } as const;
+const REVIEW = { name: "Review", category: "indeterminate" } as const;
+const DONE = { name: "Done", category: "done" } as const;
+
+/** In the order in which they changed last, as Rust gives them. */
+const ROWS = [
+  jiraRow("ABC-1", { status: OPEN, title: "Çıkış yavaş" }),
+  jiraRow("ABC-2", { status: DOING, title: "İş listesi", priority: "High" }),
+  jiraRow("ABC-3", { status: DONE, title: "Install the tool" }),
+  jiraRow("ABC-4", { status: REVIEW, title: "ISI ayarı", issueType: "Bug" }),
+  jiraRow("ABC-5", { status: DOING, title: "İSTANBUL raporu" }),
+];
+const page = (more: Partial<JiraPage> = {}): JiraPage => ({
+  ...jiraPage(),
+  rows: ROWS,
+  ...more,
+});
+
+let api: ReturnType<typeof fakeJiraApi>;
+const jira = () => useJiraStore.getState();
+const onClose = vi.fn();
+
+async function show(target?: JiraTarget) {
+  const user = userEvent.setup();
+  const view = (at?: JiraTarget) => (
+    <TooltipProvider>
+      <input aria-label="Elsewhere" />
+      <main tabIndex={-1}>
+        <JiraView target={at} onClose={onClose} />
+      </main>
+    </TooltipProvider>
+  );
+  const { rerender, unmount, container } = render(view(target));
+  await act(async () => undefined);
+  return {
+    user,
+    unmount,
+    container,
+    retarget: async (at: JiraTarget) => {
+      rerender(view(at));
+      await act(async () => undefined);
+    },
+  };
+}
+
+const row = (key: string) =>
+  screen.getByRole("button", { name: new RegExp(`${key}\\b`) });
+const keysOfRows = () =>
+  [...document.querySelectorAll<HTMLElement>("[data-issue]")].map(
+    ({ dataset }) => dataset.issue,
+  );
+const search = () => screen.getByRole("textbox", { name: "Search issues" });
+const detail = () => screen.queryByRole("complementary");
+const hints = () => screen.getByTestId("jira-hints").textContent;
+
+beforeEach(() => {
+  resetJiraStoreForTests();
+  api = fakeJiraApi();
+  api.list.mockImplementation(async () => page());
+  setJiraApi(api);
+  onClose.mockReset();
+  vi.mocked(openWebUrl).mockReset();
+  vi.mocked(copyText).mockReset().mockResolvedValue(true);
+  stubWorkspaceWidth(1200);
+  useWorkspaceStore.setState({ activeWorkspaceId: "w1" });
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe("groups", () => {
+  it("groups without dates", async () => {
+    const groups = groupIssues(ROWS, "");
+    expect(groups.map((g) => g.status.name)).toEqual([
+      "Doing",
+      "Review",
+      "Open",
+      "Done",
+    ]);
+    expect(groups[0].rows.map(({ key }) => key)).toEqual(["ABC-2", "ABC-5"]);
+
+    await show();
+    expect(keysOfRows()).toEqual(["ABC-2", "ABC-5", "ABC-4", "ABC-1", "ABC-3"]);
+    expect(
+      screen.getAllByRole("heading").map(({ textContent }) => textContent),
+    ).toEqual(["Doing 2", "Review 1", "Open 1", "Done 1"]);
+    expect(document.querySelector("main time")).toBeNull();
+  });
+
+  it("does not mix statuses of the same name but another class", () => {
+    const rows = [
+      jiraRow("ABC-1", { status: { name: "Ready", category: "new" } }),
+      jiraRow("XYZ-1", { status: { name: "Ready", category: "done" } }),
+      jiraRow("XYZ-2", { status: { name: "ready", category: "new" } }),
+    ];
+    expect(groupIssues(rows, "").map((g) => g.rows.length)).toEqual([1, 1, 1]);
+  });
+
+  it.each([
+    ["iş", ["ABC-2"]],
+    ["istanbul", ["ABC-5"]],
+    ["ısı", ["ABC-4"]],
+    ["install", ["ABC-3"]],
+    ["  INSTALL ", ["ABC-3"]],
+    ["çıkış".normalize("NFD"), ["ABC-1"]],
+    ["abc-4", ["ABC-4"]],
+    ["nothing", []],
+    [" ", ["ABC-2", "ABC-5", "ABC-4", "ABC-1", "ABC-3"]],
+  ])("Turkish search: %s", (query, keys) => {
+    const found = groupIssues(ROWS, query).flatMap((g) => g.rows);
+    expect(found.map(({ key }) => key)).toEqual(keys);
+  });
+});
+
+describe("the list", () => {
+  it("names the others, not the user", async () => {
+    api.list.mockResolvedValue(
+      page({
+        rows: [
+          jiraRow("ABC-1", { assignee: "Me Myself" }),
+          jiraRow("ABC-2", { assignee: "Ada Example", mine: false }),
+          jiraRow("ABC-3", { assignee: null, mine: false }),
+        ],
+      }),
+    );
+    await show();
+    expect(screen.queryByText("Me Myself")).toBeNull();
+    expect(screen.getByText("Ada Example")).toBeVisible();
+    expect(screen.getByText("Unassigned")).toBeVisible();
+  });
+
+  it("says how many it has, and that there are more", async () => {
+    await act(() => i18n.changeLanguage("tr"));
+    api.list.mockResolvedValue(
+      page({
+        rows: Array.from({ length: 200 }, (_, n) => jiraRow(`ABC-${n + 1}`)),
+        more: true,
+      }),
+    );
+    await show();
+    expect(screen.getByText("İlk 200 iş gösteriliyor")).toBeVisible();
+    expect(
+      screen.getByRole("tab", { name: "Bana atananlar 200+" }),
+    ).toBeVisible();
+    expect(screen.getByRole("tab", { name: "Aktif sprint" })).toBeVisible();
+  });
+
+  it("does not draw a row again when another one is chosen", async () => {
+    const read = vi.fn(() => "Task");
+    const watched = Object.defineProperty(jiraRow("ABC-3"), "issueType", {
+      get: read,
+    });
+    api.list.mockResolvedValue(
+      page({ rows: [jiraRow("ABC-1"), jiraRow("ABC-2"), watched] }),
+    );
+    const { user } = await show();
+    await user.click(row("ABC-1"));
+    const before = read.mock.calls.length;
+
+    await user.click(row("ABC-2"));
+
+    expect(jira().selected).toBe("ABC-2");
+    expect(read).toHaveBeenCalledTimes(before);
+  });
+
+  it("changes between tabs, also with the keyboard", async () => {
+    const { user } = await show();
+    const mine = screen.getByRole("tab", { name: "Assigned to me 5" });
+    expect(mine).toHaveAttribute("aria-selected", "true");
+    act(() => mine.focus());
+
+    await user.keyboard("{ArrowRight}");
+
+    const sprint = screen.getByRole("tab", { name: "Active sprint 5" });
+    expect(sprint).toHaveFocus();
+    expect(sprint).toHaveAttribute("aria-selected", "true");
+    expect(api.list.mock.lastCall?.[1]).toBe("sprint");
+    expect(screen.getByRole("tabpanel")).toHaveAccessibleName(
+      "Active sprint 5",
+    );
+  });
+});
+
+describe("marks", () => {
+  it.each([
+    ["type", "Hata", "bug"],
+    ["type", "BUG", "bug"],
+    ["type", "Hikâye", "story"],
+    ["type", "Alt görev", "subtask"],
+    ["type", "Spike", "other"],
+    ["priority", "En Yüksek", "highest"],
+    ["priority", "HIGH", "high"],
+    ["priority", "Düşük", "low"],
+    ["priority", "P0", "other"],
+  ] as const)("%s %s is drawn as %s", (kind, name, sign) => {
+    render(<IssueMark kind={kind} name={name} />);
+    expect(screen.getByRole("img", { name })).toHaveAttribute(
+      "data-sign",
+      sign,
+    );
+  });
+
+  it("goes by the class of a status, whatever its name is", () => {
+    const signs = (["new", "indeterminate", "done"] as const).map(
+      (category) =>
+        render(<IssueMark kind="status" name="X" category={category} />)
+          .container.innerHTML,
+    );
+    expect(new Set(signs).size).toBe(3);
+  });
+
+  it("says nothing when there is no name", () => {
+    render(<IssueMark kind="type" name={null} />);
+    expect(screen.queryByRole("img")).toBeNull();
+  });
+});
+
+describe("the keyboard", () => {
+  it("goes through the rows and opens one beside them", async () => {
+    stubWorkspaceWidth(861);
+    const { user } = await show();
+    await user.keyboard("{ArrowDown}");
+    expect(row("ABC-2")).toHaveFocus();
+    await user.keyboard("{ArrowUp}{ArrowDown}{ArrowDown}");
+    expect(row("ABC-4")).toHaveFocus();
+    expect(api.issue).not.toHaveBeenCalled();
+    // One of them is reached with Tab, not each.
+    expect(document.querySelectorAll("[data-issue][tabindex='0']")).toHaveLength(
+      1,
+    );
+
+    await user.keyboard("{Enter}");
+
+    expect(detail()).toHaveAccessibleName(/ABC-4/);
+    expect(row("ABC-4")).toHaveFocus();
+    expect(row("ABC-4")).toHaveAttribute("aria-current", "true");
+    await user.keyboard("{End}");
+    expect(row("ABC-3")).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(detail()).toBeNull();
+    // Where the user was, not where the closed one is.
+    expect(row("ABC-3")).toHaveFocus();
+  });
+
+  it("keyboard and narrow detail", async () => {
+    const resize = stubWorkspaceWidth(860);
+    const { user } = await show();
+    const list = screen.getByRole("tabpanel");
+    await user.keyboard("{ArrowDown}{ArrowDown}{Enter}");
+
+    expect(list.closest("[inert]")).not.toBeNull();
+    expect(detail()).toContainElement(document.activeElement as HTMLElement);
+    expect(hints()).toBe("Esc back to the list");
+    await user.keyboard("/{ArrowDown}");
+    expect(detail()).toContainElement(document.activeElement as HTMLElement);
+
+    await user.keyboard("{Escape}");
+    expect(detail()).toBeNull();
+    expect(list.closest("[inert]")).toBeNull();
+    expect(row("ABC-5")).toHaveFocus();
+    expect(onClose).not.toHaveBeenCalled();
+
+    await user.click(row("ABC-5"));
+    expect(list.closest("[inert]")).not.toBeNull();
+    resize(861);
+    expect(list.closest("[inert]")).toBeNull();
+    expect(detail()).not.toBeNull();
+  });
+
+  it("leaves the search, then the issue, then the view", async () => {
+    const { user } = await show();
+    await user.click(row("ABC-1"));
+    await user.keyboard("/");
+    expect(search()).toHaveFocus();
+    await user.keyboard("a/b");
+    expect(search()).toHaveValue("a/b");
+    expect(screen.getByText("No issue matches “a/b”.")).toBeVisible();
+    expect(hints()).toBe("Esc leave the search");
+
+    await user.keyboard("{Escape}");
+    expect(search()).toHaveValue("");
+    expect(row("ABC-1")).toHaveFocus();
+    expect(detail()).not.toBeNull();
+    await user.keyboard("{Escape}");
+    expect(detail()).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+
+    await user.keyboard("{Escape>}");
+    expect(onClose).toHaveBeenCalledTimes(1);
+    // Held down, it would go on in the terminal behind the view.
+    const onHeld = vi.fn();
+    document.addEventListener("keydown", onHeld);
+    fireEvent.keyDown(document.body, { key: "Escape", repeat: true });
+    document.removeEventListener("keydown", onHeld);
+    expect(onHeld).not.toHaveBeenCalled();
+    await user.keyboard("{/Escape}");
+  });
+
+  it("goes from the search to what it has found", async () => {
+    const { user } = await show();
+    await user.keyboard("/ista{Enter}");
+    expect(jira().selected).toBe("ABC-5");
+    expect(row("ABC-5")).toHaveFocus();
+    expect(search()).toHaveValue("ista");
+
+    await user.clear(search());
+    await user.keyboard("{ArrowDown}");
+    expect(row("ABC-2")).toHaveFocus();
+  });
+
+  it("goes between the columns of the board", async () => {
+    const { user } = await show();
+    await user.click(screen.getByRole("button", { name: "Board" }));
+    // As work goes on: from the left to the right.
+    expect(keysOfRows()).toEqual(["ABC-1", "ABC-2", "ABC-5", "ABC-4", "ABC-3"]);
+
+    act(() => row("ABC-2").focus());
+    await user.keyboard("{ArrowDown}");
+    expect(row("ABC-5")).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
+    expect(row("ABC-5")).toHaveFocus();
+    await user.keyboard("{ArrowRight}");
+    expect(row("ABC-4")).toHaveFocus();
+    await user.keyboard("{ArrowLeft}{ArrowLeft}");
+    expect(row("ABC-1")).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(jira().selected).toBe("ABC-1");
+  });
+
+  it("is left alone when it is for something else", async () => {
+    const { user } = await show();
+    await user.click(row("ABC-1"));
+    const focused = document.activeElement;
+
+    // A dialog or a menu on top.
+    act(() => useOverlays.setState({ open: 1 }));
+    await user.keyboard("{Escape}/");
+    act(() => useOverlays.setState({ open: 0 }));
+    // A shortcut.
+    await user.keyboard("{Meta>}/{/Meta}{Control>}{Escape}{/Control}");
+    expect(focused).toHaveFocus();
+    expect(detail()).not.toBeNull();
+
+    // A field beside the view.
+    await user.click(screen.getByRole("textbox", { name: "Elsewhere" }));
+    await user.keyboard("/{ArrowDown}{Escape}");
+    expect(screen.getByRole("textbox", { name: "Elsewhere" })).toHaveValue("/");
+    expect(detail()).not.toBeNull();
+
+    // Escape and Enter that belong to an input method.
+    act(() => search().focus());
+    await user.keyboard("ist");
+    for (const key of ["Enter", "Escape"]) {
+      act(() => {
+        search().dispatchEvent(
+          new KeyboardEvent("keydown", { key, keyCode: 229, bubbles: true }),
+        );
+      });
+    }
+    expect(search()).toHaveValue("ist");
+    expect(jira().selected).toBe("ABC-1");
+  });
+
+  it("stays at the issue that moves to another group", async () => {
+    const { user } = await show();
+    act(() => row("ABC-5").focus());
+    api.list.mockResolvedValue(
+      page({
+        rows: ROWS.map((one) =>
+          one.key === "ABC-5" ? { ...one, status: DONE } : one,
+        ),
+      }),
+    );
+    await act(() => jira().refresh(true));
+    expect(row("ABC-5")).toHaveFocus();
+
+    // And goes to the next one when it is gone.
+    api.list.mockResolvedValue(page({ rows: ROWS.slice(0, 2) }));
+    await act(() => jira().refresh(true));
+    expect(row("ABC-1")).toHaveFocus();
+    api.list.mockResolvedValue(page({ rows: [] }));
+    await act(() => jira().refresh(true));
+    await user.keyboard("{Escape}");
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("an issue", () => {
+  const rich = jiraIssue("ABC-1", {
+    status: DOING,
+    parent: { key: "ABC-90", title: "Payments" },
+    reporter: "Grace Example",
+    updated: "2020-03-04T10:00:00.000+0300",
+    subtasks: [
+      { key: "ABC-11", title: "First part", status: DONE },
+      { key: "ABC-12", title: "Second part", status: OPEN },
+    ],
+    attachments: ["log.txt", "<b>.png"],
+    comments: [
+      {
+        author: "Ada Example",
+        created: "2020-03-05T10:00:00.000+0300",
+        body: "Seen **twice**",
+      },
+    ],
+  });
+  const withText = (description: string) => {
+    useJiraStore.setState({ context: jiraContext() });
+    return render(<IssueDetail issue={{ ...rich, description }} />);
+  };
+
+  it("safe detail", async () => {
+    const { container } = withText(
+      [
+        "## Why",
+        "<img src=x onerror=alert(1)> ![x](https://example.org/x.png)",
+        "",
+        "- **one** `two`",
+        "",
+        "```",
+        "<script>alert(1)</script>",
+        "```",
+        "",
+        "[page](https://example.org/page) [bad](javascript:alert)",
+        "",
+        "<iframe src=https://example.org></iframe>",
+      ].join("\n"),
+    );
+    expect(container.querySelector("img,iframe,script")).toBeNull();
+    expect(container).toHaveTextContent("<img src=x onerror=alert(1)>");
+    expect(container).toHaveTextContent("<script>alert(1)</script>");
+    expect(screen.getByRole("heading", { name: "Why" })).toBeVisible();
+    expect(screen.getByText("one").tagName).toBe("STRONG");
+    expect(screen.getByText("two").tagName).toBe("CODE");
+    expect(screen.queryByRole("link", { name: "bad" })).toBeNull();
+    expect(screen.getByText(/bad/)).toBeVisible();
+
+    const link = screen.getByRole("link", { name: "page" });
+    // Nothing can make the window of Terminus go there.
+    expect(link).not.toHaveAttribute("href");
+    await userEvent.click(link);
+    expect(openWebUrl).toHaveBeenCalledWith("https://example.org/page");
+    await userEvent.keyboard("{Enter}");
+    expect(openWebUrl).toHaveBeenCalledTimes(2);
+  });
+
+  it("leaves to Jira what cannot be shown", async () => {
+    withText("a\n\n[[jira:unsupported]]\n\n[[jira:unsupported]]");
+    const note = screen.getByText(/cannot be shown here/);
+    expect(note).toBeVisible();
+
+    await userEvent.click(screen.getByRole("link", { name: "Open in Jira" }));
+
+    expect(openWebUrl).toHaveBeenCalledWith(`${SITE}/browse/ABC-1`);
+  });
+
+  it("shows all that belongs to it", () => {
+    const { container } = withText("");
+    expect(screen.getByText("No description.")).toBeVisible();
+    for (const text of [
+      "Doing",
+      "Medium",
+      "Payments",
+      "Grace Example",
+      "1 of 2 done",
+      "First part",
+      "log.txt",
+      "<b>.png",
+      "Ada Example",
+      "twice",
+    ]) {
+      expect(screen.getByText(text)).toBeVisible();
+    }
+    expect(
+      [...container.querySelectorAll("time")].map((one) => one.textContent),
+    ).toEqual(["Mar 5, 2020"]);
+  });
+
+  it("leaves out what it does not have", () => {
+    useJiraStore.setState({ context: jiraContext() });
+    render(<IssueDetail issue={jiraIssue("ABC-1", { priority: null })} />);
+    for (const text of [
+      "Priority",
+      "Parent",
+      "Reporter",
+      "Subtasks",
+      "Attachments",
+      "Comments",
+    ]) {
+      expect(screen.queryByText(text)).toBeNull();
+    }
+  });
+
+  it("is opened in Jira, and its address copied", async () => {
+    api.issue.mockResolvedValue(rich);
+    const { user } = await show();
+    await user.click(row("ABC-1"));
+    expect(detail()?.querySelector("time")).toHaveTextContent("Mar 4, 2020");
+
+    await user.click(screen.getByRole("button", { name: "Open in Jira" }));
+    expect(openWebUrl).toHaveBeenCalledWith(`${SITE}/browse/ABC-1`);
+    await user.click(screen.getByRole("button", { name: "Copy link" }));
+    expect(copyText).toHaveBeenCalledWith(`${SITE}/browse/ABC-1`);
+
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    expect(detail()).toBeNull();
+    expect(row("ABC-1")).toHaveFocus();
+  });
+
+  it("shows what the list knows until it is read", async () => {
+    let answer: (issue: JiraIssue) => void = () => undefined;
+    api.issue.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const { user } = await show();
+    await user.click(row("ABC-4"));
+    const pane = within(detail() as HTMLElement);
+    expect(pane.getByRole("heading", { name: "ISI ayarı" })).toBeVisible();
+    expect(pane.getByText("Review")).toBeVisible();
+    expect(pane.getByRole("status")).toHaveTextContent("Reading the issue…");
+
+    await act(async () => answer(jiraIssue("ABC-4", { title: "New title" })));
+    expect(pane.getByRole("heading", { name: "New title" })).toBeVisible();
+    expect(pane.queryByRole("status")).toBeNull();
+  });
+
+  it("says in its own place why it could not be read", async () => {
+    api.issue.mockRejectedValueOnce(jiraError("JIRA_RESPONSE"));
+    const { user } = await show();
+    await user.click(row("ABC-1"));
+    const alert = screen.getByRole("alert");
+    expect(detail()).toContainElement(alert);
+    expect(alert).toHaveTextContent("acli said JIRA_RESPONSE");
+
+    await user.click(within(alert).getByRole("button", { name: "Retry" }));
+
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText("Description of ABC-1")).toBeVisible();
+  });
+});
+
+describe("nothing to show", () => {
+  it("empty is not failure", async () => {
+    api.list.mockResolvedValueOnce(jiraPage());
+    const { user } = await show();
+    expect(
+      screen.getByText("No open issues are assigned to you."),
+    ).toBeVisible();
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    api.list.mockResolvedValueOnce({ ...jiraPage(), noProjects: true });
+    await user.click(
+      screen.getByRole("button", { name: "Go to the active sprint" }),
+    );
+    expect(jira().tab).toBe("sprint");
+    expect(screen.getByText(/No issue was ever assigned to you/)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Open in Jira" }));
+    expect(openWebUrl).toHaveBeenCalledWith(SITE);
+
+    api.list.mockResolvedValueOnce(jiraPage());
+    await act(() => jira().refresh(true));
+    expect(
+      screen.getByText("There are no issues in the active sprint."),
+    ).toBeVisible();
+  });
+
+  it("is not claimed of a list that could not be read", async () => {
+    const { user } = await show();
+    api.list.mockRejectedValueOnce(jiraError("JIRA_NETWORK"));
+    await user.click(screen.getByRole("tab", { name: "Active sprint" }));
+    expect(screen.queryByText(/active sprint\./)).toBeNull();
+    expect(
+      screen.getByText("This list has not been read yet."),
+    ).toBeVisible();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Jira could not be reached.",
+    );
+  });
+
+  it("asks for the connection before anything was read", async () => {
+    api.check.mockRejectedValueOnce(jiraError("JIRA_AUTH"));
+    const { user } = await show();
+    expect(screen.getByText("Connect to Jira")).toBeVisible();
+    expect(screen.queryByRole("tab")).toBeNull();
+    await user.keyboard("{Escape}");
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("what was read before", () => {
+  it("stays when it cannot be read again", async () => {
+    const { user } = await show();
+    api.list.mockRejectedValueOnce(jiraError("JIRA_TIMEOUT"));
+    await user.click(screen.getByRole("button", { name: "Refresh" }));
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("Jira did not answer in time.");
+    expect(keysOfRows()).toHaveLength(5);
+    expect(screen.queryByText(/Connection lost/)).toBeNull();
+
+    await user.click(within(alert).getByRole("button", { name: "Retry" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("is marked when the login is lost, and offers to log in", async () => {
+    const { user } = await show();
+    await user.click(row("ABC-1"));
+    api.list.mockRejectedValueOnce(jiraError("JIRA_AUTH"));
+    await act(() => jira().refresh(true));
+
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("Connection lost");
+    expect(within(alert).getByText("acli jira auth login --web")).toBeVisible();
+    expect(within(alert).getByRole("button", { name: "Log in" })).toBeEnabled();
+    expect(keysOfRows()).toHaveLength(5);
+    expect(screen.getByText("Description of ABC-1")).toBeVisible();
+
+    await user.click(row("ABC-2"));
+    expect(api.issue).toHaveBeenCalledTimes(2);
+    const pane = within(detail() as HTMLElement);
+    expect(pane.getByText(/not been read/)).toBeVisible();
+  });
+
+  it("offers that also where the issue covers all else", async () => {
+    stubWorkspaceWidth(600);
+    const { user } = await show();
+    await user.click(row("ABC-1"));
+    api.list.mockRejectedValueOnce(jiraError("JIRA_AUTH"));
+    await act(() => jira().refresh(true));
+
+    const pane = within(detail() as HTMLElement);
+    expect(pane.getByRole("alert")).toHaveTextContent("Connection lost");
+    expect(pane.getByRole("button", { name: "Log in" })).toBeEnabled();
+    expect(pane.getByText("Description of ABC-1")).toBeVisible();
+  });
+
+  it("is read again when the window comes back, while the view is there", async () => {
+    const { unmount } = await show();
+    const refresh = vi.fn(async () => undefined);
+    useJiraStore.setState({ refresh });
+    window.dispatchEvent(new Event("focus"));
+    expect(refresh).toHaveBeenCalledExactlyOnceWith(false);
+    unmount();
+    window.dispatchEvent(new Event("focus"));
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a target", () => {
+  it("is opened, and another one after it", async () => {
+    const { retarget, unmount } = await show({ site: SITE, key: "ABC-7" });
+    expect(detail()).toHaveAccessibleName(/ABC-7/);
+    await retarget({ site: SITE, key: "ABC-1" });
+    expect(detail()).toHaveAccessibleName(/ABC-1/);
+    expect(api.list).toHaveBeenCalledTimes(1);
+
+    unmount();
+    await act(() => jira().refresh(true));
+    expect(api.list).toHaveBeenCalledTimes(1);
+    expect(api.cancel).toHaveBeenCalled();
+  });
+
+  it("of another site is only named", async () => {
+    const { user } = await show({ site: OTHER_SITE, key: "ABC-1" });
+    const note = screen.getByRole("alert");
+    expect(note).toHaveTextContent("ABC-1");
+    expect(note).toHaveTextContent("other.atlassian.net");
+    expect(api.issue).not.toHaveBeenCalled();
+    expect(detail()).toBeNull();
+    expect(keysOfRows()).toHaveLength(5);
+
+    await user.click(within(note).getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});

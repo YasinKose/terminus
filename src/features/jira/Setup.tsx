@@ -134,15 +134,23 @@ function Install() {
     <>
       <p>{t("jira.setup.install.page")}</p>
       <Action>
-        <Button
-          type="button"
-          size="sm"
-          onClick={() => openWebUrl(INSTALL_PAGE)}
-        >
-          {t("jira.setup.install.openPage")}
-        </Button>
+        <InstallPageButton />
       </Action>
     </>
+  );
+}
+
+function InstallPageButton({ className }: { className?: string }) {
+  const { t } = useTranslation();
+  return (
+    <Button
+      type="button"
+      size="sm"
+      className={className}
+      onClick={() => openWebUrl(INSTALL_PAGE)}
+    >
+      {t("jira.setup.install.openPage")}
+    </Button>
   );
 }
 
@@ -171,6 +179,34 @@ function Action({ children }: { children: ReactNode }) {
 /** What it shows is what it runs, or copies when no terminal can be opened. */
 function Command({ command, label }: { command: string; label: string }) {
   const { t } = useTranslation();
+  const hasWorkspace = useWorkspaceStore((s) => s.activeWorkspaceId !== null);
+  return (
+    <>
+      <p>{t(hasWorkspace ? "jira.setup.runs" : "jira.setup.noWorkspace")}</p>
+      <code
+        translate="no"
+        className="block rounded-lg border border-border bg-surface-sunken px-3 py-2 font-mono text-xs leading-5 break-words text-foreground select-text"
+      >
+        {command}
+      </code>
+      <Action>
+        <CommandButton command={command} label={label} />
+      </Action>
+    </>
+  );
+}
+
+function CommandButton({
+  command,
+  label,
+  className,
+}: {
+  /** Stands beside the button for the user to see. */
+  command: string;
+  label: string;
+  className?: string;
+}) {
+  const { t } = useTranslation();
   const workspaceId = useWorkspaceStore((s) => s.activeWorkspaceId);
   const runInNewTerminal = useSnippetStore((s) => s.runInNewTerminal);
   const isChecking = useIsChecking();
@@ -186,38 +222,58 @@ function Command({ command, label }: { command: string; label: string }) {
   };
   const copy = async () => setCopied(await copyText(command));
 
+  return workspaceId ? (
+    <Button
+      type="button"
+      size="sm"
+      className={className}
+      disabled={isStarting || isChecking}
+      onClick={() => void run(workspaceId)}
+    >
+      {label}
+    </Button>
+  ) : (
+    <Button
+      type="button"
+      size="sm"
+      variant="outline"
+      className={className}
+      onClick={() => void copy()}
+    >
+      <span aria-live="polite">
+        {t(isCopied ? "jira.setup.copied" : "jira.setup.copy")}
+      </span>
+    </Button>
+  );
+}
+
+/** The needed step in one line, for a view that still has something to show. */
+export function Reconnect({
+  step,
+  className,
+}: {
+  step: "install" | "login";
+  /** Of the button. */
+  className?: string;
+}) {
+  const { t } = useTranslation();
+  if (step === "install" && detectDesktopPlatform() !== "macos") {
+    return <InstallPageButton className={className} />;
+  }
+  const command = step === "install" ? INSTALL_COMMAND : LOGIN_COMMAND;
   return (
     <>
-      <p>{t(workspaceId ? "jira.setup.runs" : "jira.setup.noWorkspace")}</p>
       <code
         translate="no"
-        className="block rounded-lg border border-border bg-surface-sunken px-3 py-2 font-mono text-xs leading-5 break-words text-foreground select-text"
+        className="min-w-0 font-mono text-[12px] break-words text-muted-foreground select-text"
       >
         {command}
       </code>
-      <Action>
-        {workspaceId ? (
-          <Button
-            type="button"
-            size="sm"
-            disabled={isStarting || isChecking}
-            onClick={() => void run(workspaceId)}
-          >
-            {label}
-          </Button>
-        ) : (
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={() => void copy()}
-          >
-            <span aria-live="polite">
-              {t(isCopied ? "jira.setup.copied" : "jira.setup.copy")}
-            </span>
-          </Button>
-        )}
-      </Action>
+      <CommandButton
+        command={command}
+        label={t(`jira.setup.${step}.run`)}
+        className={className}
+      />
     </>
   );
 }

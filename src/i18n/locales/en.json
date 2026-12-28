@@ -1222,6 +1222,66 @@
       "network": "Jira could not be reached. Check your internet connection and try again.",
       "timeout": "Jira did not answer in time. Check your internet connection and try again."
     },
+    "view": {
+      "label": "Jira",
+      "tabs": "Which issues",
+      "assigned": "Assigned to me",
+      "sprint": "Active sprint",
+      "search": "Search",
+      "searchLabel": "Search issues",
+      "list": "List",
+      "board": "Board",
+      "refresh": "Refresh",
+      "reading": "Reading the issues…",
+      "unread": "This list has not been read yet.",
+      "noMatch": "No issue matches “{{query}}”.",
+      "unassigned": "Unassigned",
+      "first": "Showing the first {{limit}} issues",
+      "readAt": "Read from Jira {{when}}"
+    },
+    "empty": {
+      "assigned": "No open issues are assigned to you.",
+      "toSprint": "Go to the active sprint",
+      "sprint": "There are no issues in the active sprint.",
+      "noProjects": "No issue was ever assigned to you, so it is not known which projects are yours."
+    },
+    "lost": {
+      "login": "Connection lost: you are no longer logged in to Jira. What is shown here was read before.",
+      "install": "Connection lost: the tool acli was not found. What is shown here was read before."
+    },
+    "elsewhere": "{{key}} is on another Jira site: {{site}}. You are connected to {{current}}.",
+    "keys": {
+      "move": "move",
+      "open": "open",
+      "search": "search",
+      "close": "close",
+      "closeIssue": "close the issue",
+      "back": "back to the list",
+      "openFirst": "open the first",
+      "toIssues": "go to the issues",
+      "leaveSearch": "leave the search"
+    },
+    "detail": {
+      "status": "Status",
+      "priority": "Priority",
+      "parent": "Parent",
+      "reporter": "Reporter",
+      "updated": "Changed",
+      "description": "Description",
+      "noDescription": "No description.",
+      "subtasks": "Subtasks",
+      "subtasksDone": "{{done}} of {{all}} done",
+      "attachments": "Attachments",
+      "comments": "Comments",
+      "latest": "latest {{limit}}",
+      "copyLink": "Copy link",
+      "copied": "Link copied",
+      "open": "Open in Jira",
+      "back": "Back to the list",
+      "reading": "Reading the issue…",
+      "unread": "This issue has not been read yet.",
+      "unsupported": "Something here, such as a picture or a table, cannot be shown here."
+    },
     "setup": {
       "title": "Connect to Jira",
       "description": "Terminus uses acli, Atlassian's own command line tool. Your login stays in that tool; Terminus sees no password or key.",

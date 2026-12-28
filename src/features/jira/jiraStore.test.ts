@@ -341,8 +341,10 @@ describe("selecting", () => {
     expect(jira().selected).toBe("ABC-2");
     expect(jira().detail).toBeNull();
     expect(jira().error?.code).toBe("JIRA_NETWORK");
+    expect(jira().detailError).toBe(jira().error);
     await jira().select(null);
     expect(jira().error).toBeNull();
+    expect(jira().detailError).toBeNull();
   });
 
   it("does not read the list again", async () => {
@@ -393,6 +395,7 @@ describe("refreshing", () => {
 
     expect(jira().detail?.value.key).toBe("ABC-1");
     expect(jira().error?.code).toBe("JIRA_NETWORK");
+    expect(jira().detailError).toBeNull();
   });
 
   it("tries again what has failed, however new the older one is", async () => {

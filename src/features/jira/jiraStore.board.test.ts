@@ -345,7 +345,11 @@ describe("a card that was put into another column", () => {
   it("dropping sends nothing", async () => {
     jira().putCard("ABC-1", REVIEW);
     await settle();
-    expect(jira().asked).toEqual({ key: "ABC-1", to: REVIEW });
+    expect(jira().asked).toEqual({
+      key: "ABC-1",
+      from: "Open",
+      to: REVIEW,
+    });
     expect(statusOf("ABC-1")).toBe("Open");
     jira().putBack();
     expect(jira().asked).toBeNull();
@@ -365,7 +369,11 @@ describe("a card that was put into another column", () => {
     void jira().move("ABC-1", REVIEW.name);
     jira().putCard("ABC-2", DONE);
     void jira().move("ABC-2", DONE.name);
-    expect(jira().asked).toEqual({ key: "ABC-1", to: REVIEW });
+    expect(jira().asked).toEqual({
+      key: "ABC-1",
+      from: "Open",
+      to: REVIEW,
+    });
     expect(jira().moving).toBe(ID);
     expect(api.move).toHaveBeenCalledExactlyOnceWith(
       jiraContext(),
@@ -495,20 +503,64 @@ describe("a card that was put into another column", () => {
     expect(isAsked()).toBe("ABC-1");
   });
 
-  it("goes back when a new list has no such card, or has it there", async () => {
-    for (const rows of [
-      rowsOf("ABC-2"),
-      [jiraRow("ABC-1", { status: REVIEW })],
-    ]) {
+  it("goes back when it is not any more as it was, which is told", async () => {
+    const NOT_CHANGED = "error: ABC-1 was not changed";
+    const renamed = jiraRow("ABC-1", { title: "Another one" });
+    for (const [rows, title, description] of [
+      [
+        [jiraRow("ABC-1", { status: DONE })],
+        NOT_CHANGED,
+        "The status in Jira is now: Done.",
+      ],
+      // Somebody else has done just that.
+      [
+        [jiraRow("ABC-1", { status: REVIEW })],
+        "success: ABC-1 is now In Review",
+      ],
+      [rowsOf("ABC-2"), NOT_CHANGED],
+      // The search does not find it now, so nobody would see the question.
+      [[renamed, ...rowsOf("ABC-2")], NOT_CHANGED],
+    ] as [JiraRow[], string, string?][]) {
+      for (const kind of ["success", "error"] as const) {
+        vi.mocked(toast[kind]).mockClear();
+      }
       finds(rowsOf("ABC-1"));
       await jira().refresh(true);
+      jira().setQuery("title of");
       jira().putCard("ABC-1", REVIEW);
       await jira().refresh(true);
       expect(isAsked()).toBe("ABC-1");
+      expect(news()).toEqual([]);
       finds(rows);
       await jira().refresh(true);
       expect(isAsked()).toBeNull();
+      expect(news()).toEqual([title]);
+      const [said] = vi.mocked(toast.error).mock.calls;
+      expect(said?.[1]?.description).toBe(description);
     }
+    expect(api.move).not.toHaveBeenCalled();
+  });
+
+  it("goes back when the issue itself has another status by now", async () => {
+    jira().putCard("ABC-1", REVIEW);
+    api.issue.mockResolvedValue(jiraIssue("ABC-1", { status: DONE }));
+    // The user reads it first, before they say so.
+    await jira().select("ABC-1");
+    expect(isAsked()).toBeNull();
+    expect(statusOf("ABC-1")).toBe("Done");
+    expect(news()).toEqual(["error: ABC-1 was not changed"]);
+  });
+
+  it("goes back when the connection is lost, which says so itself", async () => {
+    jira().putCard("ABC-1", REVIEW);
+    // This says nothing against it.
+    api.list.mockRejectedValueOnce(jiraError("JIRA_NETWORK"));
+    await jira().refresh(true);
+    expect(isAsked()).toBe("ABC-1");
+    api.check.mockRejectedValueOnce(jiraError("JIRA_AUTH"));
+    await jira().refresh(true);
+    expect(isAsked()).toBeNull();
+    expect(news()).toEqual([]);
   });
 
   it("stays there while it is sent, whatever else the user does", async () => {

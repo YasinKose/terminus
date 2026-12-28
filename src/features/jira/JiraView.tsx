@@ -91,10 +91,14 @@ export function JiraView({
     const view = viewRef.current;
     if (view && !view.contains(document.activeElement)) focusIssue(view, null);
   }, []);
-  // An issue comes back with a new element in another group, or not at all.
+  // An issue comes back with a new element in another group, or not at all. The
+  // question of a card goes with it.
   useLayoutEffect(() => {
     const view = viewRef.current;
-    if (view && isIssue(whoLostKeyboard())) {
+    const lost = whoLostKeyboard();
+    const isOfIssue =
+      isIssue(lost) || Boolean(lost?.closest("[data-jira-question]"));
+    if (view && isOfIssue) {
       focusIssue(view, issueElement(view));
     }
   }, [groups, board]);

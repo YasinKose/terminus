@@ -468,6 +468,24 @@ describe("carrying ends without anything", () => {
     expect(ghost()).not.toBeNull();
   });
 
+  it("when a new list has it in another column", async () => {
+    await show();
+    carry("ABC-1", "In Review");
+    finds([jiraRow("ABC-1", { status: REVIEW, title: "First" }), ...ROWS.slice(1)]);
+    await act(() => jira().refresh(true));
+    expect(columnOf("ABC-1")).toBe("In Review");
+    letGo(over("Open"));
+    isOver();
+  });
+
+  it("when the connection is lost", async () => {
+    await show();
+    carry("ABC-1", "In Review");
+    api.check.mockRejectedValueOnce(jiraError("JIRA_AUTH"));
+    await act(() => jira().refresh(true));
+    isOver();
+  });
+
   it("when the view closes", async () => {
     const { unmount } = await show();
     carry("ABC-1", "In Review");
@@ -640,6 +658,28 @@ describe("a card that was dropped", () => {
     expect(card("ABC-2")).toHaveFocus();
   });
 
+  it("shows where the issue is once that is known", async () => {
+    await show();
+    drop("ABC-1", "In Review");
+    finds([jiraRow("ABC-1", { status: DONE, title: "First" }), ...ROWS.slice(1)]);
+    await act(() => jira().refresh(true));
+    expect(question()).toBeNull();
+    expect(columnOf("ABC-1")).toBe("Done");
+    expect(card("ABC-1")).toHaveFocus();
+  });
+
+  it("gives the keyboard to the view when no board is left", async () => {
+    await show();
+    act(() => jira().setQuery("first"));
+    drop("ABC-1", "In Review");
+    expect(answer("Cancel")).toHaveFocus();
+    finds([jiraRow("ABC-1", { status: OPEN, title: "Renamed" })]);
+    await act(() => jira().refresh(true));
+    expect(board()).toBeNull();
+    expect(jira().asked).toBeNull();
+    expect(screen.getByRole("region", { name: "Jira" })).toHaveFocus();
+  });
+
   it("goes back when an issue covers the board", async () => {
     stubWorkspaceWidth(500);
     await show();
@@ -660,7 +700,7 @@ describe("a card that was dropped", () => {
     expect(isFaded(place("ABC-2"))).toBe(true);
     expect(columnOf("ABC-2")).toBe("Open");
     letGo(over("In Review"));
-    expect(jira().asked).toEqual({ key: "ABC-2", to: REVIEW });
+    expect(jira().asked).toEqual({ key: "ABC-2", from: "Open", to: REVIEW });
     expect(api.move).not.toHaveBeenCalled();
   });
 

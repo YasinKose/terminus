@@ -23,7 +23,7 @@ import {
 import { findIssues, statusId } from "./groupIssues";
 import { CarriedCard, IssueCard } from "./IssueCard";
 import { IssueMark } from "./IssueMarks";
-import { canCarry, useJiraStore } from "./jiraStore";
+import { canCarry, isAsTaken, useJiraStore } from "./jiraStore";
 import { reasonNotMoved } from "./moveNews";
 import { focusIssue, isKeyboardFree, issueElement } from "./places";
 import { useCardDrag } from "./useCardDrag";
@@ -127,8 +127,13 @@ export function IssueBoard({
   const isBusy = carried !== null || asked !== null;
   if (held && !(isBusy && held.query === content.query)) setHeld(null);
 
-  const taken = carried ? rowOf(carried.key) : undefined;
-  const isGone = carried !== null && !taken;
+  /** The issue in the hand, as it was when it was taken up. */
+  const taken = held?.found.find(({ key }) => key === carried?.key);
+  const isGone = useJiraStore(
+    (s) =>
+      carried !== null &&
+      !(taken && isAsTaken(s, { key: taken.key, from: taken.status.name })),
+  );
   useLayoutEffect(() => {
     if (isGone) cancel();
   }, [isGone, cancel]);

@@ -57,12 +57,13 @@ export function sayMoved(key: string, status: string): void {
 
 export function sayNotMoved(
   key: string,
-  error: ErrorPayload,
+  /** None when nothing was sent, as it is not any more as the user saw it. */
+  error: ErrorPayload | null,
   /** The status that it has, if the user has seen another one here. */
   found: string | null = null,
 ): void {
   const lines = [
-    reasonNotMoved(error, i18n.t),
+    error && reasonNotMoved(error, i18n.t),
     found && i18n.t("jira.status.found", { status: found }),
   ];
   toast.error(i18n.t("jira.status.notMoved", { key }), {

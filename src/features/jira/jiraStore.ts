@@ -13,6 +13,7 @@ import {
   type JiraTarget,
 } from "@/lib/tauri/jira";
 import { projectOf, projectsToRead, takes } from "./boardColumns";
+import { findIssues } from "./groupIssues";
 import {
   sayMoved,
   sayNotMoved,
@@ -92,6 +93,13 @@ export const moveId = ({
   ...issue
 }: JiraTarget & { account: number }): string => `${account} ${issueId(issue)}`;
 
+/** A card of the board that the user has taken up. */
+export type TakenCard = {
+  key: string;
+  /** The name of the status that it had then. */
+  from: string;
+};
+
 export type JiraState = {
   /** Whose Jira all of this is from. */
   context: JiraContext | null;
@@ -129,7 +137,7 @@ export type JiraState = {
    * The card that stands in another column of the board, with the question
    * whether it is to have that status, until it is known what becomes of it.
    */
-  asked: { key: string; to: JiraStatus } | null;
+  asked: (TakenCard & { to: JiraStatus }) | null;
   /**
    * The change that is on its way to Jira, by `moveId`: one at a time, of all
    * accounts. It goes on without the view.
@@ -241,6 +249,23 @@ export const canCarry = (
     state.projectStatuses[projectOf(key)] !== undefined
   );
 };
+
+const rowsInTab = ({ tab, pages }: Pick<JiraState, "tab" | "pages">) =>
+  pages[tab]?.value.rows ?? [];
+
+/**
+ * Whether a card is still before the user as it was when they took it up. If not,
+ * it is carried no further, and a question about it goes: the answer would be to
+ * something else than what they see.
+ */
+export function isAsTaken(
+  state: Pick<JiraState, "error" | "tab" | "pages" | "query">,
+  { key, from }: TakenCard,
+): boolean {
+  const rows = findIssues(rowsInTab(state), state.query);
+  const row = rows.find((one) => one.key === key);
+  return neededStep(state.error) === null && row?.status.name === from;
+}
 
 /** What the second tab is about, as far as it is known. */
 export const teamScope = ({ pages }: Pick<JiraState, "pages">) =>
@@ -426,6 +451,19 @@ export const useJiraStore = create<JiraState>((set, get) => {
     leftOver = 0;
   };
 
+  /** After whatever was learned. */
+  const lookAfterAsked = () => {
+    const { asked, error } = get();
+    if (!asked || isAskedSent(get()) || isAsTaken(get(), asked)) return;
+    set({ asked: null });
+    // The page says so itself.
+    if (neededStep(error)) return;
+    const { key, from, to } = asked;
+    const now = rowsInTab(get()).find((row) => row.key === key)?.status.name;
+    if (now === to.name) sayMoved(key, now);
+    else sayNotMoved(key, null, now === from ? null : now);
+  };
+
   const finish = (lane: Lane, result: Partial<JiraState> = {}) => {
     set(({ pending }) => ({
       ...result,
@@ -433,6 +471,7 @@ export const useJiraStore = create<JiraState>((set, get) => {
       ...shownFailures(),
     }));
     endLeftOver();
+    lookAfterAsked();
   };
 
   const succeed = (lane: Lane, result?: Partial<JiraState>) => {
@@ -533,19 +572,6 @@ export const useJiraStore = create<JiraState>((set, get) => {
     get().pending[lane] === undefined &&
     (!known || toReadAgain.has(lane) || Date.now() - known.at > MAX_AGE_MS);
 
-  const rowsInTab = (): JiraRow[] => {
-    const { tab, pages } = get();
-    return pages[tab]?.value.rows ?? [];
-  };
-
-  /** The card that asks is gone, or has that status without the user. */
-  const lookAfterAsked = () => {
-    const { asked, putBack } = get();
-    if (!asked) return;
-    const row = rowsInTab().find(({ key }) => key === asked.key);
-    if (!row || row.status.name === asked.to.name) putBack();
-  };
-
   const askStatuses = async (
     key: string,
     number: number,
@@ -621,7 +647,7 @@ export const useJiraStore = create<JiraState>((set, get) => {
       if (!isOpen || !isCertain || !board) return;
       // Whoever reads them goes on here afterwards.
       if (pending.statuses !== undefined) return;
-      const rows = rowsInTab();
+      const rows = rowsInTab(get());
       const project = projectsToRead(rows).find(
         (one) =>
           !projectStatuses[one] &&
@@ -657,7 +683,6 @@ export const useJiraStore = create<JiraState>((set, get) => {
         else if (isOutdated) outdated.delete(tab);
         return { pages: { ...get().pages, [tab]: page } };
       },
-      lookAfterAsked,
     );
   };
 
@@ -775,11 +800,13 @@ export const useJiraStore = create<JiraState>((set, get) => {
       (issue) => ({ detail: issue }),
       (issue) => {
         judge(move, issue);
-        // Somebody else has changed it once more.
-        const change = changed.get(issue.key);
-        if (change && change.status.name !== issue.status.name) {
-          showStatus(issue.key, issue.status, change.at);
-        }
+        const { key, status } = issue;
+        const change = changed.get(key);
+        // Somebody else has changed it, once more or while the user is asked.
+        const isNews = change
+          ? change.status.name !== status.name
+          : get().asked?.key === key && isShownOtherwise(key, status);
+        if (isNews) showStatus(key, status, change?.at);
       },
     );
   };
@@ -963,11 +990,11 @@ export const useJiraStore = create<JiraState>((set, get) => {
     readStatusesAgain: () => turnTo(() => readColumns(true)),
 
     putCard: (key, to) => {
-      const row = rowsInTab().find((one) => one.key === key);
+      const row = rowsInTab(get()).find((one) => one.key === key);
       const known = get().projectStatuses[projectOf(key)];
       if (!row || !canCarry(get(), key) || !takes(to, row, known)) return;
       get().chooseStatus(null);
-      set({ asked: { key, to } });
+      set({ asked: { key, from: row.status.name, to } });
     },
 
     putBack: () => {

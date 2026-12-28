@@ -19,7 +19,9 @@ import {
   setProjectStoreWorkspaceBridge,
   useProjectStore,
 } from "@/features/projects/projectStore";
+import { hideSession, moveSession } from "@/features/sessions/sessionActions";
 import { useSessionMemory } from "@/features/sessions/sessionMemory";
+import { useSettingsStore } from "@/features/settings/settingsStore";
 import { resetDefaultTerminalRuntimeRegistryForTests } from "@/features/terminal/runtime";
 import { resetTerminalStoreForTests } from "@/features/terminal/terminalStore";
 import { useUiStore } from "@/features/ui/uiStore";
@@ -178,6 +180,7 @@ beforeEach(() => {
   setLastActiveWorkspace.mockReset().mockImplementation(async () => project);
   const api = {
     saveWorkspace,
+    saveTwoWorkspaces: async (first, second) => [first, second],
     deleteWorkspace,
     setLastActiveWorkspace,
   } as Partial<WorkspaceApi> as WorkspaceApi;
@@ -233,6 +236,32 @@ describe("the keyboard stays in the code", () => {
     await show();
     await close(closeWorkspace);
     expect(screen.getByRole("button", { name: "Start terminal" })).toBeVisible();
+    expect(code()).toHaveFocus();
+  });
+
+  it.each([
+    ["hidden", () => hideSession("t1")],
+    ["moved to another workspace", () => moveSession("t1", "w2")],
+  ])("when a terminal is %s", async (_, change) => {
+    await show();
+    await act(change);
+    await settle();
+    expect(useWorkspaceStore.getState().getWorkspace("w1")?.activePaneId).toBe(
+      "t2",
+    );
+    expect(code()).toHaveFocus();
+  });
+
+  it("when a workspace is closed without a question", async () => {
+    useSettingsStore.setState({ confirmWorkspaceClose: false });
+    await show();
+    // In WebKit, a click on a button takes the keyboard and gives it to nobody.
+    act(() => code()!.blur());
+    expect(document.body).toHaveFocus();
+    act(() => useCloseRequestStore.getState().requestClose(closeWorkspace));
+    await waitFor(() => expect(active()).toBe("w2"));
+    await settle();
+    useSettingsStore.setState({ confirmWorkspaceClose: true });
     expect(code()).toHaveFocus();
   });
 
@@ -363,6 +392,17 @@ describe("a terminal gets the keyboard", () => {
     await show();
     act(() => typingIn("t1")!.focus());
     await close(closeTerminal("t1"));
+    expect(typingIn("t2")).toHaveFocus();
+  });
+
+  it.each([
+    ["hidden", () => hideSession("t1")],
+    ["moved to another workspace", () => moveSession("t1", "w2")],
+  ])("when the one that had it is %s", async (_, change) => {
+    await show();
+    act(() => typingIn("t1")!.focus());
+    await act(change);
+    await settle();
     expect(typingIn("t2")).toHaveFocus();
   });
 

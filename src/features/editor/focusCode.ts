@@ -219,3 +219,15 @@ export function isEditorMeant(): boolean {
   }
   return isInEditor(whoHasKeyboard()) || hadKeyboard() || isOnItsWay();
 }
+
+/**
+ * When a click on a button has taken the keyboard from the editor and nobody has
+ * got it since, as in WebKit: where the user was gets it again.
+ */
+export function takeKeyboardBack(): void {
+  const had = whoHasKeyboard();
+  const isFree = document.activeElement === document.body;
+  if (!isFree || !isInEditor(had) || !isEditorMeant()) return;
+  if (had?.closest("[data-editor-tree]")) had.focus();
+  else focusEditor();
+}

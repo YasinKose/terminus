@@ -27,6 +27,7 @@ import {
 } from "@/features/panes/tree";
 import { revealTerminals } from "@/features/editor/editorStore";
 import { useProjectStore } from "@/features/projects/projectStore";
+import { quietly } from "@/features/terminal/mayTakeKeyboard";
 import { resolveSplitCwd } from "@/features/terminal/splitCwd";
 import { offersStop, startAgain } from "@/features/terminal/stopped";
 import { useUiStore } from "@/features/ui/uiStore";
@@ -155,11 +156,9 @@ export function hideSession(sessionId: string): Promise<void> {
     const { workspace, root } = found;
     const next = unwrap(setPaneHidden(root, sessionId, true));
     leaveMaximised(workspace.id, sessionId);
-    await useWorkspaceStore
-      .getState()
-      .saveWorkspace(
-        toRecord(workspace, next, activeIn(next, workspace.activePaneId)),
-      );
+    const active = activeIn(next, workspace.activePaneId);
+    const record = toRecord(workspace, next, active);
+    await quietly(() => useWorkspaceStore.getState().saveWorkspace(record));
   });
 }
 
@@ -216,9 +215,11 @@ export function moveSession(
     );
     leaveMaximised(source.id, sessionId);
     if (!rest) useUiStore.getState().keepWorkspaceEmpty(source.id);
-    await store.saveTwoWorkspaces(
-      toRecord(source, rest, activeIn(rest, source.activePaneId)),
-      toRecord(target, next, activeIn(next, target.activePaneId)),
+    await quietly(() =>
+      store.saveTwoWorkspaces(
+        toRecord(source, rest, activeIn(rest, source.activePaneId)),
+        toRecord(target, next, activeIn(next, target.activePaneId)),
+      ),
     );
   });
 }

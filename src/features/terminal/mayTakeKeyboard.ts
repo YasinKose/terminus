@@ -1,5 +1,9 @@
 import { flushSync } from "react-dom";
-import { isEditorMeant, watchEditor } from "@/features/editor/focusCode";
+import {
+  isEditorMeant,
+  takeKeyboardBack,
+  watchEditor,
+} from "@/features/editor/focusCode";
 
 /** Changes that run now and bring terminals in sight that nobody has chosen. */
 let quiet = 0;
@@ -8,7 +12,8 @@ let hasLeft: (() => boolean) | null = null;
 
 /**
  * For a change after which another terminal is in sight, only because one was
- * closed, or could not be. Gives what has to run right after it.
+ * closed, hidden or moved, or could not be. Gives what has to run right after
+ * it.
  */
 export function beQuiet(): () => void {
   quiet += 1;
@@ -19,6 +24,7 @@ export function beQuiet(): () => void {
     } finally {
       quiet -= 1;
     }
+    takeKeyboardBack();
   };
 }
 

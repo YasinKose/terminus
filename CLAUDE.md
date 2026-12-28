@@ -6,7 +6,7 @@ Instructions for AI agents working in this repository.
 
 **v0.1 (agent-closed core):** macOS-first **local** terminal workspace — project folders → workspaces → split terminal panes. Compact, keyboard-first. Not an IDE, remote orchestrator, or AI platform.
 
-**v0.2 (active product direction):** multi-OS runtime + light Git UI + tasks + snippets + optional tmux bridge.
+**v0.2 (active product direction):** multi-OS runtime + light Git UI + tasks + snippets + optional tmux bridge + a small editor beside the terminals.
 
 Repository guidance lives in this file and `AGENTS.md`. Standalone `docs/` and
 archived `legacy/` trees are intentionally excluded from version control.
@@ -27,11 +27,12 @@ archived `legacy/` trees are intentionally excluded from version control.
 - Git UI (light workbench)  
 - **Small editor** beside the terminals: open, change, and save text files of the
   project (UTF-8, up to 2 MiB). No autocompletion, language server, debugger, or
-  file management (create, rename, delete). Rules for later work: only a save
-  that the user asks for writes, and it names the version that the user has seen,
-  so another one is not replaced; only Rust touches the files, after it has
-  checked the path; the text of files stays out of Zustand; CodeMirror is loaded
-  with the first file, not at start.
+  file management (new files, rename, delete; only a file that was deleted while
+  it was open can be created again). Rules for later work: only a save that the
+  user asks for writes, and it names the version that the user has seen, so
+  another one is not replaced; only Rust touches the files, after it has checked
+  the path; the text of files stays out of Zustand; CodeMirror is loaded when the
+  editor is first shown, not at start.
 - Tasks, snippets (+ optional Makefile import)  
 - Optional tmux **bridge** (user’s tmux; not a Terminus daemon)
 - In-app updates from signed GitHub releases: explicit download and install,
@@ -98,6 +99,7 @@ archived `legacy/` trees are intentionally excluded from version control.
 | Styling | Tailwind CSS 4 + selected shadcn/ui (restyled) |
 | State | Zustand 5 (low-frequency UI only) |
 | Terminal | xterm.js + FitAddon; optional WebGL with Canvas fallback |
+| Editor | CodeMirror 6 |
 | Package manager | **pnpm** |
 | Tests | Vitest 4 + Testing Library; Cargo unit/integration |
 

@@ -61,10 +61,11 @@ cargo test --manifest-path src-tauri/Cargo.toml
   the optional tmux bridge, and the small editor.
 - The small editor opens, changes, and saves text files of the project (UTF-8, up
   to 2 MiB). No autocompletion, language server, debugger, or file management
-  (create, rename, delete). Only a save that the user asks for writes, and it
-  names the version that the user has seen, so another one is not replaced. Only
-  Rust touches the files, after it has checked the path. The text of files stays
-  out of Zustand. CodeMirror is loaded with the first file, not at start.
+  (new files, rename, delete; only a file that was deleted while it was open can
+  be created again). Only a save that the user asks for writes, and it names the
+  version that the user has seen, so another one is not replaced. Only Rust
+  touches the files, after it has checked the path. The text of files stays out
+  of Zustand. CodeMirror is loaded when the editor is first shown, not at start.
 - SSH/remote, AI, notarization, distribution channels, plugins, and IDE surfaces
   beyond the small editor require explicit product design before implementation.
 - Do not reintroduce tracked `docs/` or `legacy/` trees.

@@ -92,6 +92,8 @@ export function getWatchedPane(): string | null {
 export function getPaneInFront(): string | null {
   if (!useAttentionStore.getState().windowActive) return null;
   if (useSettingsStore.getState().settingsOpen) return null;
+  // Not `terminalCover()`: while another terminal is looked at, that is null,
+  // and the selected one behind it would count as seen.
   if (useUiStore.getState().jira || hidesTerminals()) return null;
   const { activeWorkspaceId, workspaces } = useWorkspaceStore.getState();
   const workspace = workspaces.find(({ id }) => id === activeWorkspaceId);

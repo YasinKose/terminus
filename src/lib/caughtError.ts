@@ -1,0 +1,29 @@
+import type { ErrorInfo } from "react";
+
+/** How a line begins that names a place in the code: in Chromium, in WebKit. */
+const PLACE = /^\s+at \S|^[^\s@]*@\S/;
+
+function placesIn({ message, stack = "" }: Error): string[] {
+  // Chromium writes the kind of the error and its message before them.
+  const start = message ? stack.indexOf(`: ${message}`) : -1;
+  const isBefore = start > 0 && !stack.slice(0, start).includes("\n");
+  const places = isBefore ? stack.slice(start + 2 + message.length) : stack;
+  return places.split("\n").filter((line) => PLACE.test(line));
+}
+
+/**
+ * For an error that a part of the window has caught while it was drawn. React
+ * would write down its message as well, and that can hold what somebody wrote in
+ * an issue. Where it happened holds nothing of that.
+ */
+export function logCaughtError(
+  error: unknown,
+  { componentStack }: Pick<ErrorInfo, "componentStack">,
+): void {
+  const isError = error instanceof Error;
+  console.error(
+    `A part of the window could not be drawn: ${isError ? error.name : typeof error}`,
+    isError ? placesIn(error).join("\n") : "",
+    componentStack ?? "",
+  );
+}

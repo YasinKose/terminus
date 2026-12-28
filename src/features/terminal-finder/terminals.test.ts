@@ -14,6 +14,7 @@ import {
   resetDefaultTerminalRuntimeRegistryForTests,
 } from "@/features/terminal/runtime";
 import { useTerminalStore } from "@/features/terminal/terminalStore";
+import { useUiStore } from "@/features/ui/uiStore";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import { describeTerminals, folderInside, wordsOf } from "./terminals";
 
@@ -118,6 +119,20 @@ it("tells that one is stopped, and where it was", async () => {
   });
   expect(other).toMatchObject({ state: "notStarted" });
   useSessionMemory.setState({ entries: {} });
+});
+
+it("says of none that it is on screen while Jira is over them", async () => {
+  const onScreen = async () =>
+    (await describeTerminals([]))
+      .filter(({ current }) => current)
+      .map(({ id }) => id);
+  expect(await onScreen()).toEqual(["a"]);
+  useUiStore.setState({ jira: {} });
+  expect(await onScreen()).toEqual([]);
+  // The finder shows one for a moment. The user is still in Jira.
+  useUiStore.setState({ previewed: "c" });
+  expect(await onScreen()).toEqual([]);
+  useUiStore.setState({ jira: null, previewed: null });
 });
 
 it("describes every terminal, with counts instead of its output", async () => {

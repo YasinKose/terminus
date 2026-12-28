@@ -1,3 +1,6 @@
+import { useOverlays } from "@/components/ui/overlay-mark";
+import { isComposing } from "@/lib/utils/isComposing";
+
 /** Where the keyboard can be in the Jira view. */
 const ISSUE = "[data-issue]";
 const FIELD = "input, textarea, select, [contenteditable='true']";
@@ -36,6 +39,29 @@ export function focusIssue(view: Element, issue: HTMLElement | null): void {
   // By itself, WebKit would bring it to the middle.
   issue.focus({ preventScroll: true });
   issue.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+}
+
+/**
+ * Whether a key is for the view. When nothing in it has the keyboard, that is
+ * something around it, which gets the key then.
+ */
+export function isForView(view: Element, event: KeyboardEvent): boolean {
+  const { target } = event;
+  const { open, isNavigating } = useOverlays.getState();
+  if (!(target instanceof Element)) return false;
+  // While a terminal is looked at in its place.
+  if (view.closest("[inert]")) return false;
+  if (event.defaultPrevented || isComposing(event)) return false;
+  if (event.metaKey || event.ctrlKey || event.altKey) return false;
+  // Behind a dialog or a menu, or while the user goes through the terminals.
+  if (open > 0 || isNavigating) return false;
+  return target.contains(view) || view.contains(target);
+}
+
+/** Nobody has the keyboard, or only what is behind something and loses it. */
+export function isKeyboardFree(): boolean {
+  const now = document.activeElement;
+  return !now || now.matches("body, main") || now.closest("[inert]") !== null;
 }
 
 /** The place of the view, also while it is still loaded or could not be drawn. */

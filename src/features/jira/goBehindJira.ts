@@ -7,7 +7,8 @@ import { revealTerminals, useUiStore } from "@/features/ui/uiStore";
 /**
  * Around the choice of a workspace or project, also of the one that is behind
  * Jira already. A terminal takes the keyboard when it is selected, and that one
- * was before it came in sight.
+ * was before it came in sight. Without Jira it only selects: who does not want
+ * an editor over the terminals either calls `revealTerminals()` in `select`.
  */
 export async function goBehindJira<T>(select: () => Promise<T>): Promise<T> {
   if (!useUiStore.getState().jira) return select();

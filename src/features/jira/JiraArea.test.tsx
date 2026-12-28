@@ -106,6 +106,29 @@ describe("when the view cannot be drawn", () => {
     expect(ui().jira).not.toBeNull();
   });
 
+  it("leaves the keyboard to a field beside it", async () => {
+    show();
+    act(() => ui().openJira());
+    await screen.findByText("Title of ABC-1");
+    // It breaks by itself while the user types somewhere else.
+    const field = screen.getByLabelText("terminal");
+    act(() => field.focus());
+    breaks = true;
+    await act(() => useJiraStore.getState().select("ABC-1"));
+    expect(screen.getByRole("alert")).toHaveTextContent(sentence);
+    expect(field).toHaveFocus();
+  });
+
+  it("takes the keyboard when the view had it", async () => {
+    show();
+    act(() => ui().openJira());
+    fireEvent.click(await screen.findByText("Title of ABC-2"));
+    act(() => screen.getByRole("textbox", { name: "Search issues" }).focus());
+    breaks = true;
+    await act(() => useJiraStore.getState().select("ABC-1"));
+    expect(screen.getByRole("alert")).toHaveFocus();
+  });
+
   it("closes with its button", async () => {
     await fail();
     await userEvent.click(screen.getByRole("button", { name: "Close" }));

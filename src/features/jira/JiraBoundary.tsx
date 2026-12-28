@@ -7,10 +7,9 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
-import { useOverlays } from "@/components/ui/overlay-mark";
 import type { JiraRequest } from "@/features/ui/uiStore";
 import { dropHeldKey, dropMenuKey } from "@/lib/utils/dropHeldKey";
-import { isComposing } from "@/lib/utils/isComposing";
+import { isForView, isKeyboardFree } from "./places";
 
 type Props = {
   /** A new one is another try. */
@@ -47,22 +46,17 @@ export class JiraBoundary extends Component<Props, { hasFailed: boolean }> {
 function Failed({ onRetry, onClose }: Pick<Props, "onRetry" | "onClose">) {
   const { t } = useTranslation();
   const ref = useRef<HTMLElement>(null);
-  useLayoutEffect(() => ref.current?.focus(), []);
+  useLayoutEffect(() => {
+    // It can break by itself, while the user types beside it.
+    const hadIt = document.activeElement?.closest("[data-jira-area]");
+    if (hadIt || isKeyboardFree()) ref.current?.focus();
+  }, []);
   useEffect(() => {
     // Not at the element: after a click, nobody can have the keyboard.
     const onKeyDown = (event: KeyboardEvent) => {
-      const place = ref.current;
-      const { target, key, repeat } = event;
-      const { open, isNavigating } = useOverlays.getState();
-      if (key !== "Escape" || repeat || !place || !(target instanceof Element)) {
-        return;
-      }
-      if (event.defaultPrevented || isComposing(event)) return;
-      if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) {
-        return;
-      }
-      if (open > 0 || isNavigating || place.closest("[inert]")) return;
-      if (!place.contains(target) && !target.contains(place)) return;
+      const { key, repeat, shiftKey } = event;
+      if (key !== "Escape" || repeat || shiftKey) return;
+      if (!ref.current || !isForView(ref.current, event)) return;
       event.preventDefault();
       dropHeldKey(event);
       onClose();

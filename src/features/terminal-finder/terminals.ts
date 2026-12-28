@@ -8,6 +8,7 @@ import { getDefaultTerminalRuntimeRegistryIfInitialized } from "@/features/termi
 import { useSessionMemory } from "@/features/sessions/sessionMemory";
 import { isStopped } from "@/features/terminal/stopped";
 import { useTerminalStore } from "@/features/terminal/terminalStore";
+import { useUiStore } from "@/features/ui/uiStore";
 import { currentPane } from "@/features/workspaces/layout";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import type { OpenTerminal } from "@/lib/tauri/claude";
@@ -80,7 +81,9 @@ export async function describeTerminals(
   words: string[],
 ): Promise<OpenTerminal[]> {
   const { activeWorkspaceId } = useWorkspaceStore.getState();
-  const current = activeWorkspaceId ? currentPane(activeWorkspaceId) : null;
+  // Not `shownTerminal()`: that is also one that the finder only shows.
+  const isInSight = activeWorkspaceId && !useUiStore.getState().jira;
+  const current = isInSight ? currentPane(activeWorkspaceId) : null;
   const registry = getDefaultTerminalRuntimeRegistryIfInitialized();
   const described: OpenTerminal[] = [];
   for (const terminal of listTerminals()) {

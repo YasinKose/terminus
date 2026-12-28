@@ -12,24 +12,39 @@ import {
 } from "@/features/ui/uiStore";
 import { cn } from "@/lib/utils/cn";
 import { dropHeldKey } from "@/lib/utils/dropHeldKey";
+import { whoHasKeyboard } from "@/lib/utils/keyboardPlace";
 import { JiraBoundary } from "./JiraBoundary";
+import { focusJira, isKeyboardFree } from "./places";
 
-let JiraView = lazy(() =>
-  import("./JiraView").then((module) => ({ default: module.JiraView })),
-);
+/** If not, that is what failed, and `lazy` would keep the failure for ever. */
+let isLoaded = false;
 
-/**
- * Loaded anew, as that can be what failed, and without the issue that was open:
- * what somebody wrote in it is what can most likely not be drawn.
- */
-function tryAgain(): void {
-  JiraView = lazy(async () => {
-    const { useJiraStore } = await import("./jiraStore");
-    await useJiraStore.getState().select(null);
+const loadView = (before?: () => Promise<void>) =>
+  lazy(async () => {
+    await before?.();
     const module = await import("./JiraView");
+    isLoaded = true;
     return { default: module.JiraView };
   });
-  useUiStore.getState().openJira();
+
+let JiraView = loadView();
+
+/**
+ * Without the issue that was open, when the view was there: what somebody wrote
+ * in it is what can most likely not be drawn.
+ */
+function tryAgain(): void {
+  const { jira, openJira } = useUiStore.getState();
+  if (!isLoaded) {
+    JiraView = loadView();
+    openJira(jira?.target);
+    return;
+  }
+  JiraView = loadView(async () => {
+    const { useJiraStore } = await import("./jiraStore");
+    await useJiraStore.getState().select(null);
+  });
+  openJira();
 }
 
 /**
@@ -41,6 +56,8 @@ export function JiraArea() {
   const closeJira = useUiStore((s) => s.closeJira);
   const isBehind = useTerminalCover() !== "jira";
   const areaRef = useRef<HTMLDivElement>(null);
+  /** What had the keyboard when a terminal took the place of the view. */
+  const placeRef = useRef<HTMLElement | null>(null);
   const isOpen = jira !== null;
 
   useLayoutEffect(() => {
@@ -55,8 +72,21 @@ export function JiraArea() {
     return () => {
       // The button that closed it can still be held down.
       for (const key of ["Enter", " "]) dropHeldKey({ key, code: "" });
+      if (!isLoaded) JiraView = loadView();
     };
   }, [isOpen]);
+  useLayoutEffect(() => {
+    if (!isOpen) return;
+    if (isBehind) {
+      placeRef.current = whoHasKeyboard();
+      return;
+    }
+    // After a dialog or the list of terminals, these give it back. Nobody does
+    // when a terminal that was in front already could not be opened.
+    const { open, isNavigating } = useOverlays.getState();
+    if (open > 0 || isNavigating || !isKeyboardFree()) return;
+    focusJira(placeRef.current ?? undefined);
+  }, [isOpen, isBehind]);
   // The window shows something else, without projects for example.
   useEffect(() => leaveJira, []);
 

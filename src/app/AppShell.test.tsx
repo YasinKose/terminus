@@ -1448,12 +1448,15 @@ describe("App shell", () => {
         const draft = stateOf(tabId);
         const isWide = width === 1400;
         expect(isInSight(pane)).toBe(isWide);
+        // There is no room for the panel beside an editor over the terminals.
+        expect(shownPanel !== null).toBe(isWide);
 
         await openJira();
 
         expect(terminalCover()).toBe("jira");
-        for (const part of [pane, shownEditor, shownCode, shownPanel]) {
-          if (part) expect(isCovered(part)).toBe(true);
+        const parts = [pane, shownEditor, shownCode];
+        for (const part of shownPanel ? [...parts, shownPanel] : parts) {
+          expect(isCovered(part)).toBe(true);
         }
         expect(isInSight(jira()!)).toBe(true);
         expect(getWatchedPane()).toBeNull();
@@ -1582,11 +1585,23 @@ describe("App shell", () => {
           expect(editor() === null).toBe(width === 464);
         });
 
-        it("stays when the terminal is gone by then", async () => {
+        it("stays when the terminal is gone by then, with the keyboard where it was", async () => {
           await look(1400);
+          // As a browser does it with what is behind something.
+          act(() => (document.activeElement as HTMLElement).blur());
           act(() => goToTerminal("closed"));
           await waitFor(() => expect(ui().previewed).toBeNull());
           expect(terminalCover()).toBe("jira");
+          expect(search()).toHaveFocus();
+        });
+
+        it("leaves the keyboard to what has got it meanwhile", async () => {
+          await look(1400);
+          const other = screen.getByTestId("titlebar-toggle-sidebar");
+          act(() => other.focus());
+          act(() => goToTerminal("closed"));
+          await waitFor(() => expect(ui().previewed).toBeNull());
+          expect(other).toHaveFocus();
         });
 
         it("Control and Tab lead to the terminal from which one came", async () => {
@@ -1722,15 +1737,16 @@ describe("App shell", () => {
 
         it("a panel, though it was open, and the keyboard stays with the terminal", async () => {
           await showShell(1400);
+          const panel = gitPanel()!;
           focusTerminal();
           await openJira();
-          const panel = gitPanel() ?? document.querySelector("aside");
+          expect(isCovered(panel)).toBe(true);
           await userEvent.click(
             screen.getByRole("button", { name: "Hide git panel" }),
           );
           expect(ui()).toMatchObject({ jira: null, sidePanel: "git" });
-          expect(isInSight(gitPanel()!)).toBe(true);
-          expect(panel).not.toBeNull();
+          expect(gitPanel()).toBe(panel);
+          expect(isInSight(panel)).toBe(true);
           expect(terminals()).toHaveFocus();
         });
       });

@@ -10,11 +10,9 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
-import { useOverlays } from "@/components/ui/overlay-mark";
 import type { JiraRow, JiraTarget } from "@/lib/tauri/jira";
 import { cn } from "@/lib/utils/cn";
 import { dropHeldKey } from "@/lib/utils/dropHeldKey";
-import { isComposing } from "@/lib/utils/isComposing";
 import { whoLostKeyboard } from "@/lib/utils/keyboardPlace";
 import { EmptyList } from "./EmptyList";
 import { Footer, type Place } from "./Footer";
@@ -27,6 +25,7 @@ import { Notices } from "./Notices";
 import {
   firstIssue,
   focusIssue,
+  isForView,
   isInField,
   isIssue,
   issueElement,
@@ -109,17 +108,8 @@ export function JiraView({
   const onKeyDown = (event: KeyboardEvent) => {
     const view = viewRef.current;
     const { target: at, key } = event;
-    const { open, isNavigating } = useOverlays.getState();
-    if (!view || !(at instanceof Element)) return;
-    // While a terminal is looked at in its place.
-    if (view.closest("[inert]")) return;
-    if (event.defaultPrevented || isComposing(event)) return;
-    if (event.metaKey || event.ctrlKey || event.altKey) return;
-    // Behind a dialog or a menu, or while the user goes through the terminals.
-    if (open > 0 || isNavigating) return;
-    // Something around the view has the keyboard when nothing in it does.
+    if (!view || !(at instanceof Element) || !isForView(view, event)) return;
     const isNobody = at.contains(view);
-    if (!isNobody && !view.contains(at)) return;
     const isSearch = at === searchRef.current;
     if (isInField(at) && !isSearch) return;
     const isInIssue = at.closest("[data-jira-detail]") !== null;

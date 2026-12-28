@@ -14,11 +14,12 @@ export const SITE = "https://example.atlassian.net";
 export const CLAUDE_ID = "0b9d6a52-6c1e-4a53-9d0a-0f0c6f4f1a01";
 export const OTHER_SITE = "https://other.atlassian.net";
 
-/** A new `generation` is another account. */
-export const jiraContext = (generation = 1, site = SITE): JiraContext => ({
-  site,
-  generation,
-});
+/** A new `generation` is another account, unless it is one from before. */
+export const jiraContext = (
+  generation = 1,
+  site = SITE,
+  account = generation,
+): JiraContext => ({ site, generation, account });
 
 /** What an issue can have there. The issues below have the first one. */
 export const STATUSES: JiraStatus[] = [

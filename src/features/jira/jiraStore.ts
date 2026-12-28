@@ -16,6 +16,7 @@ import {
   sayMoved,
   sayNotMoved,
   sayUnknown,
+  sentenceOfJira,
   takeBackUnknown,
 } from "./moveNews";
 import type { JiraDraft } from "./prompt";
@@ -56,11 +57,16 @@ export type JiraFailure = {
 
 /** A change of status that was confirmed, until the user knows what came of it. */
 export type JiraMove = JiraTarget & {
+  /** It is nobody else's: others can see another issue, or none. */
+  account: number;
   /** The status that the issue is to get. */
   to: string;
   state:
     | "sending"
-    /** The view was closed meanwhile, so nobody has looked at the issue since. */
+    /**
+     * The view was closed meanwhile, or another account was logged in, so nobody
+     * has looked at the issue since.
+     */
     | "sent"
     /** Nothing has changed, and `error` says why. */
     | "refused"
@@ -70,11 +76,19 @@ export type JiraMove = JiraTarget & {
   error: ErrorPayload | null;
   /** The other status that it had when it was read since. */
   found: string | null;
+  /** The user was told that nobody knows it, as it could not be read. */
+  isAnnounced: boolean;
 };
 
 /** An issue as a key of a record. A key of Jira alone can be of any site. */
 export const issueId = ({ site, key }: JiraTarget): string =>
   `${site}/browse/${key}`;
+
+/** A change as a key of a record. */
+export const moveId = ({
+  account,
+  ...issue
+}: JiraTarget & { account: number }): string => `${account} ${issueId(issue)}`;
 
 export type JiraState = {
   /** Whose Jira all of this is from. */
@@ -103,11 +117,11 @@ export type JiraState = {
   /** The issue whose statuses are open to choose from. */
   choosing: string | null;
   /**
-   * The issue whose change is on its way to Jira, by `issueId`: one at a time. It
-   * goes on without the view.
+   * The change that is on its way to Jira, by `moveId`: one at a time, of all
+   * accounts. It goes on without the view.
    */
   moving: string | null;
-  /** By `issueId`, as they can outlive the view and the account. */
+  /** By `moveId`, as they can outlive the view and the account. */
   moves: Record<string, JiraMove>;
   /** The numbers of the requests whose answers still count. */
   pending: Partial<Record<Lane, number>>;
@@ -171,6 +185,13 @@ export function rowOf(
     .flatMap(({ value }) => value.rows);
   return rows.find((row) => row.key === key) ?? null;
 }
+
+/** The change of an issue that the connected account has confirmed. */
+export const moveOf = (
+  { context, moves }: Pick<JiraState, "context" | "moves">,
+  key: string,
+): JiraMove | undefined =>
+  context ? moves[moveId({ ...context, key })] : undefined;
 
 /** What the second tab is about, as far as it is known. */
 export const teamScope = ({ pages }: Pick<JiraState, "pages">) =>
@@ -285,13 +306,17 @@ export function payloadOf(error: unknown): ErrorPayload {
     : { code: "UNKNOWN", message: errorMessage(error), recoverable: true };
 }
 
-/** Neither of them says that Jira has changed nothing. */
-const isUnclear = (error: unknown): boolean => {
-  const code = errorCode(error);
-  return (
-    code === null || code === "JIRA_UNCONFIRMED" || code === "JIRA_PROCESS"
-  );
-};
+/** None of them says that Jira has changed nothing. */
+const isUnclear = ({ code }: ErrorPayload): boolean =>
+  ["JIRA_UNCONFIRMED", "JIRA_PROCESS", "UNKNOWN"].includes(code);
+
+/** Why it has another status than it was to get, once the issue says so itself. */
+function refusalIn(error: ErrorPayload | null): ErrorPayload | null {
+  if (!error || !isUnclear(error)) return error;
+  // Rust could not read the issue, or the view was closed.
+  const isRefused = sentenceOfJira(error) !== null;
+  return isRefused ? { ...error, code: "JIRA_REFUSED" } : null;
+}
 
 /** What the user has read beside the question, or was told elsewhere. */
 const isTold = ({ state, found }: JiraMove): boolean =>
@@ -401,7 +426,7 @@ export const useJiraStore = create<JiraState>((set, get) => {
   };
 
   const read = async <T>(
-    lane: "list" | "detail" | "moved",
+    lane: "list" | "detail",
     isSecond: boolean,
     ask: (number: number) => Promise<T>,
     show: (answer: Cached<T>) => Partial<JiraState>,
@@ -452,18 +477,18 @@ export const useJiraStore = create<JiraState>((set, get) => {
   };
 
   const setMove = (move: JiraMove) =>
-    set(({ moves }) => ({ moves: { ...moves, [issueId(move)]: move } }));
+    set(({ moves }) => ({ moves: { ...moves, [moveId(move)]: move } }));
 
   const removeMove = (move: JiraMove) =>
     set(({ moves }) => {
-      const { [issueId(move)]: _known, ...others } = moves;
+      const { [moveId(move)]: _known, ...others } = moves;
       return { moves: others };
     });
 
   /** The user knows what came of it. */
   const forgetMove = (move: JiraMove) => {
     removeMove(move);
-    takeBackUnknown(issueId(move));
+    takeBackUnknown(moveId(move));
   };
 
   /** What the issue itself has said is shown wherever it stands. */
@@ -484,48 +509,62 @@ export const useJiraStore = create<JiraState>((set, get) => {
     }));
   };
 
+  const isOfAccount = ({ account }: JiraMove) =>
+    get().context?.account === account;
+
   /** Beside the question, if that is still open for it. */
-  const isBeforeUser = ({ site, key }: JiraTarget) =>
-    get().choosing === key && get().context?.site === site;
+  const isBeforeUser = (move: JiraMove) =>
+    get().choosing === move.key && isOfAccount(move);
+
+  const announceUnknown = (move: JiraMove) =>
+    sayUnknown(moveId(move), move.key, issueId(move), move.error);
 
   const succeedMove = (move: JiraMove, status: JiraStatus) => {
-    if (get().context?.site === move.site) showStatus(move.key, status);
+    showStatus(move.key, status);
     if (isBeforeUser(move)) set({ choosing: null });
     forgetMove(move);
     sayMoved(move.key, status.name);
   };
 
   /**
-   * What the issue itself says about a change that nobody knows the end of.
-   * `move` is from before it was asked: it says nothing about a later one.
+   * What the issue itself says about a change that nobody knows the end of, asked
+   * with the account of that. `move` is from before it was asked: it says nothing
+   * about a later one.
    */
   const judge = (move: JiraMove | undefined, { status }: JiraIssue) => {
-    if (!move || get().moves[issueId(move)] !== move) return;
+    if (!move || get().moves[moveId(move)] !== move) return;
     if (move.state !== "sent" && move.state !== "unknown") return;
     if (status.name === move.to) {
       succeedMove(move, status);
       return;
     }
+    const refusal = refusalIn(move.error);
     if (isBeforeUser(move)) {
-      setMove({ ...move, state: "unknown", found: status.name });
+      setMove(
+        refusal
+          ? { ...move, state: "refused", error: refusal }
+          : { ...move, state: "unknown", found: status.name },
+      );
       return;
     }
     if (move.state === "unknown") {
       forgetMove(move);
       return;
     }
+    if (refusal) {
+      forgetMove(move);
+      sayNotMoved(move.key, refusal);
+      return;
+    }
     // Not `forgetMove`, which would take the news back.
     removeMove(move);
-    sayUnknown(move.key, issueId(move), move.error);
+    if (!move.isAnnounced) announceUnknown(move);
   };
-
-  const moveOf = (target: JiraTarget): JiraMove | undefined =>
-    get().moves[issueId(target)];
 
   const readDetail = async (force = false, isSecond = false): Promise<void> => {
     const { context, selected, detail } = get();
     if (!context || !selected) return;
-    const move = moveOf({ site: context.site, key: selected });
+    const move = moveOf(get(), selected);
     const known = move?.state === "sent" ? undefined : detail;
     if (!(force || isDue("detail", known))) return;
     await read(
@@ -546,7 +585,8 @@ export const useJiraStore = create<JiraState>((set, get) => {
 
   /**
    * Other issues that were changed while the view was closed. After the one that
-   * the user looks at: Rust reads one at a time, and that one would end this.
+   * the user looks at: Rust reads one at a time, and that one would end this. One
+   * that cannot be read is tried again whenever something else is read.
    */
   const readMoved = async (): Promise<void> => {
     for (const move of Object.values(get().moves)) {
@@ -554,15 +594,28 @@ export const useJiraStore = create<JiraState>((set, get) => {
       const isBusy =
         pending.detail !== undefined || pending.moved !== undefined;
       if (!isOpen || !isCertain || !context || isBusy) return;
-      const isOther = move.site === context.site && move.key !== selected;
+      const isOther = isOfAccount(move) && move.key !== selected;
       if (move.state !== "sent" || !isOther) continue;
-      await read(
-        "moved",
-        true,
-        (number) => api.issue(context, move.key, number),
-        () => ({}),
-        (issue) => judge(move, issue),
-      );
+      const number = begin("moved");
+      let issue: JiraIssue;
+      try {
+        issue = await api.issue(context, move.key, number);
+      } catch (error) {
+        if (!counts("moved", number)) return;
+        fail("moved", error);
+        // Then nobody was there to answer, or it is not for this account.
+        const isLater = ["JIRA_CANCELLED", "JIRA_CONTEXT"].includes(
+          payloadOf(error).code,
+        );
+        if (!isLater && !move.isAnnounced) {
+          setMove({ ...move, isAnnounced: true });
+          announceUnknown(move);
+        }
+        continue;
+      }
+      if (!counts("moved", number)) return;
+      succeed("moved");
+      judge(move, issue);
     }
   };
 
@@ -716,38 +769,44 @@ export const useJiraStore = create<JiraState>((set, get) => {
       const { context, selected, detail, moving } = get();
       const isShown = selected === key && detail?.value.key === key;
       if (!isOpen || !context || !isShown || moving !== null) return;
-      const target = { site: context.site, key };
-      const before = moveOf(target);
+      const before = moveOf(get(), key);
       if (before && !isTold(before)) return;
 
-      const id = issueId(target);
       const sending: JiraMove = {
-        ...target,
+        account: context.account,
+        site: context.site,
+        key,
         to: status,
         state: "sending",
         error: null,
         found: null,
+        isAnnounced: false,
       };
       const number = begin("move");
       // Before anything is waited for, so that a second press finds it.
-      set({ moving: id });
+      set({ moving: moveId(sending) });
       setMove(sending);
       let found: JiraStatus | null = null;
-      let failure: unknown = null;
+      let error: ErrorPayload | null = null;
       try {
         found = await api.move(context, key, status, number);
-      } catch (error) {
-        failure = error;
+      } catch (failure) {
+        error = payloadOf(failure);
       }
       const isWatched = counts("move", number);
       set({ moving: null });
       if (isWatched) finish("move");
 
-      if (!found && !isUnclear(failure)) {
-        const error = payloadOf(failure);
+      if (!isOfAccount(sending)) {
+        // That is not for this one. It is looked at when the other one is back.
+        setMove({ ...sending, state: "sent", error });
+        return;
+      }
+
+      if (error && !isUnclear(error)) {
         const isAnotherAccount = error.code === "JIRA_CONTEXT";
         // Another account takes the question away.
-        if (isBeforeUser(target) && !isAnotherAccount) {
+        if (isBeforeUser(sending) && !isAnotherAccount) {
           setMove({ ...sending, state: "refused", error });
         } else {
           forgetMove(sending);
@@ -761,13 +820,16 @@ export const useJiraStore = create<JiraState>((set, get) => {
       outdated.add("assigned").add("team");
       // What it had before says nothing any more.
       changed.delete(key);
-      const error = found ? null : payloadOf(failure);
       if (isWatched && !found) {
-        setMove({ ...sending, state: "unknown", error });
-        if (!isBeforeUser(target)) sayUnknown(key, id, error);
+        const move: JiraMove = { ...sending, state: "unknown", error };
+        setMove(move);
+        if (!isBeforeUser(move)) announceUnknown(move);
+        // One from before says nothing about this. It is read again all the same.
+        failures = without(failures, "detail");
+        set(shownFailures());
         return;
       }
-      endOlder(target);
+      endOlder(sending);
       if (isWatched && found) {
         succeedMove(sending, found);
       } else {

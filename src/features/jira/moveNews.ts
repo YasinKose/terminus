@@ -9,10 +9,7 @@ import { openWebUrl } from "@/lib/tauri/links";
 export const sentenceOfJira = (error: ErrorPayload | null): string | null =>
   typeof error?.details === "string" ? error.details : null;
 
-/**
- * Why a status was not changed. When Jira has refused it, in its own words, or
- * null when it gave none.
- */
+/** Why a status was not changed. When Jira has refused it, in its own words. */
 export function reasonNotMoved(
   error: ErrorPayload,
   t: TFunction,
@@ -53,14 +50,16 @@ export function sayNotMoved(key: string, error: ErrorPayload): void {
   });
 }
 
+/** The `id` is that of the change. */
 export function sayUnknown(
+  id: string,
   key: string,
   url: string,
   error: ErrorPayload | null,
 ): void {
   const reason = sentenceOfJira(error);
   toast.warning(i18n.t("jira.status.unknownFor", { key }), {
-    id: url,
+    id,
     description: reason
       ? i18n.t("jira.status.said", { reason })
       : undefined,
@@ -71,6 +70,6 @@ export function sayUnknown(
 }
 
 /** It is known by now, or the user was told in another place. */
-export function takeBackUnknown(url: string): void {
-  toast.dismiss(url);
+export function takeBackUnknown(id: string): void {
+  toast.dismiss(id);
 }

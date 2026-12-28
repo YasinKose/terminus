@@ -50,11 +50,14 @@ pub enum JiraScope {
     Open,
 }
 
-/// Whose Jira it is. Another account has another `generation`.
+/// Whose Jira it is. Each time that another account is logged in there is another
+/// `generation`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JiraContext {
     pub site: String,
     pub generation: u64,
+    /// The same one whenever this account is logged in, until the app quits.
+    pub account: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -156,6 +159,8 @@ struct Known {
     no_sprints: Option<SystemTime>,
     /// Of each project, as far as its issues have them.
     statuses: HashMap<String, Vec<JiraStatus>>,
+    /// All that were logged in so far.
+    accounts: Vec<Identity>,
 }
 
 /// By a clock that goes on while the computer sleeps.
@@ -177,16 +182,23 @@ impl Jira {
         // A newer check can have found another one meanwhile.
         run.proceed()?;
         let site = who.site.clone();
+        let account = known.accounts.iter().position(|known| *known == who);
+        let account = account.unwrap_or_else(|| {
+            known.accounts.push(who.clone());
+            known.accounts.len() - 1
+        });
         if known.who.as_ref() != Some(&who) {
             *known = Known {
                 who: Some(who),
                 generation: known.generation + 1,
+                accounts: std::mem::take(&mut known.accounts),
                 ..Known::default()
             };
         }
         Ok(JiraContext {
             site,
             generation: known.generation,
+            account,
         })
     }
 
@@ -990,6 +1002,7 @@ mod tests {
         let nobody = JiraContext {
             site: "https://example.atlassian.net".into(),
             generation: 0,
+            account: 0,
         };
         let early = jira.list(&ada, &nobody, JiraTab::Assigned, false, 1);
         assert_eq!(code(early), "JIRA_CONTEXT");
@@ -1009,7 +1022,12 @@ mod tests {
         let elsewhere = elsewhere.unwrap();
         assert_ne!(after.generation, elsewhere.generation);
         assert_eq!(elsewhere.site, "https://other.atlassian.net");
-        assert_ne!(jira.check(&ada, 8).unwrap(), before);
+        let again = jira.check(&ada, 8).unwrap();
+        assert_ne!(again.generation, before.generation);
+        // It is known again, for what was left to do for it.
+        assert_eq!(again.account, before.account);
+        assert_ne!(after.account, before.account);
+        assert_ne!(after.account, elsewhere.account);
 
         let asked = calls(&stage).len();
         for old in [before, after, elsewhere] {
@@ -1654,7 +1672,8 @@ mod tests {
             [tab("assigned"), tab("team")],
             [JiraTab::Assigned, JiraTab::Team]
         );
-        let context: Value = json!({ "site": "https://example.atlassian.net", "generation": 3 });
+        let context: Value =
+            json!({ "site": "https://example.atlassian.net", "generation": 3, "account": 1 });
         let read: JiraContext = serde_json::from_value(context.clone()).unwrap();
         assert_eq!(serde_json::to_value(read).unwrap(), context);
     }

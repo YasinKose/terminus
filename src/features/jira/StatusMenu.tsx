@@ -32,6 +32,7 @@ import { inOrder } from "./groupIssues";
 import { IssueMark } from "./IssueMarks";
 import {
   issueId,
+  moveOf,
   neededStep,
   payloadOf,
   useJiraStore,
@@ -77,7 +78,7 @@ export function StatusMenu({
   const { key, status } = issue;
   const site = useJiraStore((s) => s.context?.site ?? "");
   const url = issueId({ site, key });
-  const move = useJiraStore((s) => s.moves[url]);
+  const move = useJiraStore((s) => moveOf(s, key));
   const cannotChange = useCannotChange();
   const isSending = move?.state === "sending";
   const isReading = useIsReading();
@@ -360,8 +361,14 @@ function Question({
   const moveIssue = useJiraStore((s) => s.move);
   // One at a time goes to Jira.
   const other = useJiraStore((s) =>
-    s.moving !== null && !isSending ? s.moves[s.moving]?.key : undefined,
+    s.moving !== null && !isSending ? s.moves[s.moving] : undefined,
   );
+  const account = useJiraStore((s) => s.context?.account);
+  // What another account changes is not for this one.
+  const wait =
+    other?.account === account
+      ? t("jira.status.wait", { key: other?.key })
+      : t("jira.status.problem.busy");
   const isOff = isSending || other !== undefined;
   const said = useId();
   return (
@@ -371,7 +378,7 @@ function Question({
       mark={wanted ? <StatusSign status={wanted} /> : null}
       title={t("jira.status.question", { status: name })}
       text={t("jira.status.consequence")}
-      note={other ? t("jira.status.wait", { key: other }) : null}
+      note={other ? wait : null}
     >
       <Button
         type="button"

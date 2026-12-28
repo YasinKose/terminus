@@ -23,7 +23,7 @@ import {
 } from "@/test/jiraApi";
 import { groupIssues } from "./groupIssues";
 import {
-  issueId,
+  moveId,
   resetJiraStoreForTests,
   rowOf,
   setJiraApi,
@@ -834,7 +834,7 @@ describe("an issue from the header of a terminal", () => {
 
 describe("changing a status", () => {
   const [OPEN, REVIEW, DONE] = STATUSES;
-  const ID = issueId({ site: SITE, key: "ABC-1" });
+  const ID = moveId({ ...jiraContext(), key: "ABC-1" });
   /** As Rust answers when it does not know, or was told not to look. */
   const UNKNOWN = jiraError("JIRA_UNCONFIRMED");
   const has = (status: JiraStatus) =>
@@ -1184,19 +1184,12 @@ describe("changing a status", () => {
   });
 
   it("says elsewhere what came of it when the question is gone", async () => {
-    // Only Jira's own sentence says why, if there is one.
-    for (const [details, description] of [
-      ["Not so.", "Not so."],
-      [undefined, undefined],
-    ]) {
-      said.error.mockClear();
-      const refused = send();
-      jira().chooseStatus(null);
-      refused.reject({ ...jiraError("JIRA_REFUSED"), details });
-      await refused.sent;
-      expect(news()).toEqual(["error: ABC-1 was not changed"]);
-      expect(said.error.mock.calls[0][1]).toEqual({ description });
-    }
+    const refused = send();
+    jira().chooseStatus(null);
+    refused.reject({ ...jiraError("JIRA_REFUSED"), details: "Not so." });
+    await refused.sent;
+    expect(news()).toEqual(["error: ABC-1 was not changed"]);
+    expect(said.error.mock.calls[0][1]).toEqual({ description: "Not so." });
     // The user knows it by now.
     expect(jira().moves).toEqual({});
 
@@ -1440,6 +1433,8 @@ describe("changing a status", () => {
     expect(news()).toEqual([
       "success: ABC-1 is now In Review",
       "success: ABC-2 is now In Review",
+      // When the view was opened for the other one.
+      expect.stringMatching(/^warning: ABC-1: it is not known/),
     ]);
   });
 
@@ -1457,16 +1452,210 @@ describe("changing a status", () => {
     expect(move()).toMatchObject({ state: "sent" });
   });
 
-  it("tells a refusal also when the view is closed", async () => {
+  /** Rust was not to look at the issue then, but it has what Jira has said. */
+  it("tells a refusal also when the view was closed meanwhile", async () => {
+    const refused = { ...UNKNOWN, details: "Not so." };
+    for (const isAsked of [false, true]) {
+      said.error.mockClear();
+      const { reject, sent } = send();
+      jira().close();
+      const before = requests();
+      reject(refused);
+      await sent;
+      await settle();
+      expect(requests()).toBe(before);
+      expect(news()).toEqual([]);
+
+      const answer = deferred<JiraIssue>();
+      later(600_000);
+      api.issue.mockReturnValueOnce(answer.promise);
+      void jira().open();
+      await settle();
+      // Beside the question, if that is open again by then.
+      if (isAsked) jira().chooseStatus("ABC-1");
+      answer.resolve(jiraIssue("ABC-1"));
+      await settle();
+      if (isAsked) {
+        expect(move()).toMatchObject({
+          state: "refused",
+          error: { code: "JIRA_REFUSED", details: "Not so." },
+        });
+        expect(news()).toEqual([]);
+        jira().chooseStatus(null);
+      } else {
+        expect(news()).toEqual(["error: ABC-1 was not changed"]);
+        expect(said.error.mock.calls[0][1]).toEqual({ description: "Not so." });
+      }
+      expect(jira().moves).toEqual({});
+    }
+  });
+
+  it("believes the issue more than what Jira has said before", async () => {
     const { reject, sent } = send();
     jira().close();
-    const before = requests();
-    reject(jiraError("JIRA_REFUSED"));
+    reject({ ...UNKNOWN, details: "Not so." });
     await sent;
+    has(REVIEW);
+    await jira().open();
+    expect(news()).toEqual(["success: ABC-1 is now In Review"]);
+  });
+
+  describe("that nobody has seen, when it cannot be looked up either", () => {
+    const looks = () =>
+      api.issue.mock.calls.filter(([, key]) => key === "ABC-1").length;
+
+    beforeEach(async () => {
+      const { reject, sent } = send();
+      jira().close();
+      reject(UNKNOWN);
+      await sent;
+      api.issue.mockImplementation(async (_context, key) => {
+        if (key === "ABC-1") throw jiraError("JIRA_NETWORK");
+        return jiraIssue(key);
+      });
+      await jira().open({ site: SITE, key: "ABC-2" });
+      await settle();
+      api.issue.mockClear();
+    });
+
+    it("is told once, and looked up again the next time", async () => {
+      const warned = [
+        "warning: ABC-1: it is not known whether Jira has changed the status",
+      ];
+      expect(news()).toEqual(warned);
+      expect(move()).toMatchObject({ state: "sent" });
+      expect(jira().error).toBeNull();
+
+      await jira().refresh(false);
+      expect(looks()).toBe(1);
+      expect(news()).toEqual(warned);
+
+      // It has another one than was wanted, which is no news.
+      has(OPEN);
+      await jira().refresh(false);
+      expect(looks()).toBe(2);
+      expect(news()).toEqual(warned);
+      expect(jira().moves).toEqual({});
+      expect(api.move).toHaveBeenCalledTimes(1);
+    });
+
+    it("is taken back once it is known", async () => {
+      const dismiss = vi.spyOn(toast, "dismiss");
+      dismiss.mockClear();
+      has(REVIEW);
+      await jira().refresh(false);
+      expect(news()).toContain("success: ABC-1 is now In Review");
+      expect(dismiss).toHaveBeenCalledTimes(1);
+      expect(jira().moves).toEqual({});
+    });
+  });
+
+  it("is not told that it is not known when only something else came first", async () => {
+    const { reject, sent } = send();
+    jira().close();
+    reject(UNKNOWN);
+    await sent;
+    api.issue.mockImplementation(async (_context, key) => {
+      if (key === "ABC-1") throw jiraError("JIRA_CANCELLED");
+      return jiraIssue(key);
+    });
+    await jira().open({ site: SITE, key: "ABC-2" });
     await settle();
-    expect(requests()).toBe(before);
-    expect(news()).toEqual(["error: ABC-1 was not changed"]);
-    expect(jira().moves).toEqual({});
+    expect(news()).toEqual([]);
+    expect(move()).toMatchObject({ state: "sent" });
+  });
+
+  describe("belongs to the account that has confirmed it", () => {
+    const OTHER = jiraContext(2);
+    const AGAIN = jiraContext(3, SITE, 1);
+    const isNow = async (context: JiraContext) => {
+      api.check.mockResolvedValue(context);
+      await jira().refresh(true);
+      expect(jira().context).toEqual(context);
+    };
+
+    it("so that another one neither settles it nor hears of it", async () => {
+      for (const [answer, found, told] of [
+        [REVIEW, REVIEW, "success: ABC-1 is now In Review"],
+        [UNKNOWN, REVIEW, "success: ABC-1 is now In Review"],
+        [UNKNOWN, OPEN, expect.stringMatching(/^warning: ABC-1: it is not/)],
+        [
+          { ...UNKNOWN, details: "Not so." },
+          OPEN,
+          "error: ABC-1 was not changed",
+        ],
+        [jiraError("JIRA_NETWORK"), OPEN, "error: ABC-1 was not changed"],
+      ] as const) {
+        for (const spy of Object.values(said)) spy.mockClear();
+        has(OPEN);
+        const { resolve, reject, sent } = send();
+        await isNow(OTHER);
+        has(found);
+        if ("name" in answer) resolve(answer);
+        else reject(answer);
+        await sent;
+        await jira().refresh(true);
+        expect(statusShown()).toEqual(found);
+        expect(news()).toEqual([]);
+        expect(move()).toMatchObject({ state: "sent" });
+        expect(jira().moving).toBeNull();
+        expect(jira().error).toBeNull();
+
+        await isNow(AGAIN);
+        expect(news()).toEqual([told]);
+        expect(jira().moves).toEqual({});
+        await isNow(jiraContext());
+      }
+    });
+
+    it("so that another one can change the same issue", async () => {
+      const first = send();
+      first.reject(UNKNOWN);
+      await first.sent;
+      expect(move()).toMatchObject({ state: "unknown" });
+
+      await isNow(OTHER);
+      const second = send();
+      expect(api.move).toHaveBeenLastCalledWith(
+        OTHER,
+        "ABC-1",
+        "In Review",
+        expect.any(Number),
+      );
+      second.resolve(REVIEW);
+      await second.sent;
+      expect(news()).toEqual(["success: ABC-1 is now In Review"]);
+      // That of the first one is still open.
+      expect(Object.keys(jira().moves)).toEqual([ID]);
+    });
+
+    it("but only one at a time goes to Jira", async () => {
+      const { resolve, sent } = send();
+      await isNow(OTHER);
+      jira().chooseStatus("ABC-1");
+      await jira().move("ABC-1", DONE.name);
+      expect(api.move).toHaveBeenCalledTimes(1);
+      resolve(REVIEW);
+      await sent;
+      await jira().move("ABC-1", DONE.name);
+      expect(api.move).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it("does not give an older failure as the reason", async () => {
+    api.issue.mockRejectedValueOnce(jiraError("JIRA_NETWORK"));
+    await jira().refresh(true);
+    expect(jira().detailError?.code).toBe("JIRA_NETWORK");
+    const { reject, sent } = send();
+    reject(UNKNOWN);
+    await sent;
+    expect(move()).toMatchObject({ state: "unknown" });
+    expect(jira().detailError).toBeNull();
+    expect(jira().error).toBeNull();
+    // It is read again as before.
+    api.issue.mockClear();
+    await jira().refresh(false);
+    expect(api.issue).toHaveBeenCalledTimes(1);
   });
 
   it.each(["JIRA_AUTH", "JIRA_MISSING"])(

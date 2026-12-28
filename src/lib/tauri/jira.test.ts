@@ -7,7 +7,7 @@ vi.mock("@tauri-apps/api/core", () => ({
   invoke: (...args: unknown[]) => invokeMock(...args),
 }));
 
-const context = { site: "https://example.atlassian.net", generation: 1 };
+const context = { site: "https://example.atlassian.net", generation: 1, account: 0 };
 
 describe("tauriJiraApi", () => {
   beforeEach(() => {

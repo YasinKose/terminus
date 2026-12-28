@@ -2,8 +2,13 @@ import { invoke } from "@tauri-apps/api/core";
 
 export type JiraTab = "assigned" | "team";
 
-/** Whose Jira it is; the `generation` is another one for another account. */
-export type JiraContext = { site: string; generation: number };
+/** Whose Jira it is; the `generation` is another one after another account. */
+export type JiraContext = {
+  site: string;
+  generation: number;
+  /** The same one whenever this account is logged in, until the app quits. */
+  account: number;
+};
 
 /** A key alone could name an issue of another site. */
 export type JiraTarget = { site: string; key: string };

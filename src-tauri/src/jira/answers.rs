@@ -325,7 +325,7 @@ fn has_key(word: &str) -> bool {
 }
 
 /// Whose Jira it is. The page never sees the account.
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 pub(super) struct Identity {
     pub site: String,
     account: String,

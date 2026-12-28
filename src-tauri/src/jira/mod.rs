@@ -441,8 +441,7 @@ impl Jira {
         self.expect_login(&change, env, context)?;
         let transition = ["jira", "workitem", "transition", "--key", key];
         let transition = [&transition[..], &["--status", status, "--yes", "--json"]].concat();
-        let said = self.runs.execute(&change, env, &transition);
-        change.is_sent();
+        let said = change.send(env, &transition);
         let refusal = said.ok().as_ref().and_then(answers::refusal);
         let read = || {
             // Time has passed, and another Jira can have an issue with this key, too.
@@ -515,10 +514,16 @@ impl Jira {
         self.runs.cancel(through);
     }
 
-    /// Before the app quits.
+    /// Before the app quits. Takes a few seconds at most, and only when a status is
+    /// being changed just then.
     pub fn close(&self) {
-        self.runs.close();
         self.prompts.close();
+        self.runs.close();
+    }
+
+    /// Before the app is ended in another way, with the same patience.
+    pub fn let_change_be_sent(&self) {
+        self.runs.let_change_be_sent();
     }
 }
 
@@ -1542,23 +1547,75 @@ mod tests {
         assert_eq!(issue.status.name, "Done");
     }
 
+    /// Jira can have it already, and then the user would never hear of it.
     #[test]
-    fn a_change_ends_with_the_app() {
+    fn the_app_quits_only_after_a_change_that_is_being_sent() {
+        let stage = Stage::new();
+        let (jira, context) = &ready(&stage);
+        let env = &jira_env(&stage, &[("JIRA_CLI_MOVE", "waits")]);
+        let before = calls(&stage).len();
+        std::thread::scope(|scope| {
+            let change = scope.spawn(move || jira.change(env, context, "ABC-1", "Done", 2));
+            stage.wait_until("the change", || writes(&stage) == 1);
+            let quit = scope.spawn(|| jira.close());
+            // It could still be on its way there, which proves nothing wrong.
+            std::thread::sleep(Duration::from_millis(100));
+            let waits = !quit.is_finished();
+            // Before it can fail: the change would wait without an end.
+            stage.release("move");
+            assert!(waits);
+            quit.join().unwrap();
+            assert_eq!(code(change.join().unwrap()), "JIRA_UNCONFIRMED");
+        });
+        let has_ended = |note: &stand_in::Note| {
+            !note.has_started && note.args == transition("ABC-1", "Done")
+        };
+        assert!(stage.notes().iter().any(has_ended));
+        // Whose Jira it is, and the change. Nobody is there for the rest.
+        assert_eq!(calls(&stage).len() - before, 2);
+        assert_eq!(
+            code(jira.change(env, context, "ABC-1", "Done", 3)),
+            "JIRA_CANCELLED"
+        );
+    }
+
+    #[test]
+    fn the_app_does_not_wait_long_for_a_change() {
         let stage = Stage::new();
         let (jira, context) = &ready(&stage);
         let env = &jira_env(&stage, &[("JIRA_CLI_MOVE", "waits")]);
         std::thread::scope(|scope| {
             let change = scope.spawn(move || jira.change(env, context, "ABC-1", "Done", 2));
             stage.wait_until("the change", || writes(&stage) == 1);
+            let began = Instant::now();
             jira.close();
+            let waited = began.elapsed();
+            assert!((4..10).contains(&waited.as_secs()), "{waited:?}");
             assert_eq!(code(change.join().unwrap()), "JIRA_UNCONFIRMED");
         });
         stage.wait_for_the_end();
-        assert_eq!(
-            code(jira.change(env, context, "ABC-1", "Done", 3)),
-            "JIRA_CANCELLED"
-        );
         assert_eq!((writes(&stage), views(&stage)), (1, 0));
+    }
+
+    /// Everything but the change itself can be asked again.
+    #[test]
+    fn the_app_waits_for_nothing_else() {
+        let stage = Stage::new();
+        let (jira, context) = &ready(&stage);
+        let held = &jira_env(&stage, &[("JIRA_CLI_HOLD", "never")]);
+        let before = calls(&stage).len();
+        std::thread::scope(|scope| {
+            // It looks first whose Jira it is.
+            let change = scope.spawn(move || jira.change(held, context, "ABC-1", "Done", 2));
+            let list = scope.spawn(move || jira.list(held, context, JiraTab::Assigned, false, 3));
+            stage.wait_until("both", || calls(&stage).len() == before + 2);
+            let began = Instant::now();
+            jira.close();
+            assert!(began.elapsed() < Duration::from_secs(3));
+            assert_eq!(code(change.join().unwrap()), "JIRA_CANCELLED");
+            assert_eq!(code(list.join().unwrap()), "JIRA_CANCELLED");
+        });
+        assert_eq!(writes(&stage), 0);
     }
 
     #[test]

@@ -181,7 +181,11 @@ pub async fn update_install(
         if shared.database_path(&handle)?.exists() {
             shared.backup_database(&handle)?;
         }
-        // On Windows this starts the installer and exits the process.
+        // On Windows this starts the installer and exits the process. Elsewhere the
+        // app quits as always, and then waits for the same.
+        if cfg!(windows) {
+            shared.jira().let_change_be_sent();
+        }
         update.install(package.as_slice()).map_err(failed)?;
         shared.sessions().close_all();
         Ok::<(), AppError>(())

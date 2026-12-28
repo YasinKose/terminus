@@ -22,6 +22,8 @@ const PATIENCE: Duration = Duration::from_secs(45);
 /// Of both streams together.
 const MAX_SAID_BYTES: usize = 8 * 1024 * 1024;
 const MAX_CALLS: usize = 2;
+/// For a change that is just being sent when the app quits.
+const LAST_MOMENT: Duration = Duration::from_secs(5);
 const STEP: Duration = Duration::from_millis(40);
 
 /// What a request is for. A newer one takes the place of the older one of its
@@ -40,6 +42,8 @@ pub(crate) enum Lane {
 /// and later ones have higher numbers, also in other lanes.
 pub(crate) struct JiraRuns {
     requests: Mutex<Requests>,
+    /// When a change is not being sent any more.
+    sent: Condvar,
     places: Places,
     patience: Duration,
 }
@@ -52,6 +56,8 @@ struct Requests {
     replaced: Vec<Arc<Run>>,
     /// The one that changes something in Jira.
     change: Option<Arc<Run>>,
+    /// It does so now: Jira can have it before `acli` says so.
+    is_sending: bool,
     /// Cancelled up to here, also ones that have not begun yet.
     cancelled: u64,
     /// The app quits.
@@ -72,9 +78,9 @@ pub(crate) struct Run {
 }
 
 /// The request that changes something in Jira, one at a time. Half of a change
-/// cannot be taken back, so nothing but the end of the app ends it until it
-/// [`is_sent`](Self::is_sent). It keeps its place between its calls: whose Jira it
-/// is was looked at in the one before.
+/// cannot be taken back, so nothing but the end of the app ends it until it was
+/// [sent](Self::send), and that waits a moment for it. It keeps its place between
+/// its calls: whose Jira it is was looked at in the one before.
 pub(crate) struct Change<'a> {
     runs: &'a JiraRuns,
     run: Arc<Run>,
@@ -85,6 +91,7 @@ impl Default for JiraRuns {
     fn default() -> Self {
         Self {
             requests: Mutex::default(),
+            sent: Condvar::new(),
             places: Places::default(),
             patience: PATIENCE,
         }
@@ -168,14 +175,29 @@ impl JiraRuns {
         ended.iter().for_each(|run| self.end(run));
     }
 
-    /// Before the app quits: ends all requests, and lets none begin any more.
+    /// Before the app quits: ends all requests, and lets none begin any more. A
+    /// change that is just being sent has a moment left before it ends, too.
     pub(crate) fn close(&self) {
         let mut requests = self.requests.lock();
         requests.closed = true;
-        let ended = requests.newest.values().chain(&requests.replaced);
-        let ended: Vec<_> = ended.chain(&requests.change).cloned().collect();
+        let reads = requests.newest.values().chain(&requests.replaced);
+        let reads: Vec<_> = reads.cloned().collect();
+        let change = requests.change.clone();
         drop(requests);
-        ended.iter().for_each(|run| self.end(run));
+        reads.iter().for_each(|run| self.end(run));
+        self.let_change_be_sent();
+        if let Some(change) = change {
+            self.end(&change);
+        }
+    }
+
+    /// Waits while a change is being sent, but not for long.
+    pub(crate) fn let_change_be_sent(&self) {
+        let deadline = Instant::now() + LAST_MOMENT;
+        let mut requests = self.requests.lock();
+        while requests.is_sending && Instant::now() < deadline {
+            self.sent.wait_until(&mut requests, deadline);
+        }
     }
 
     fn end(&self, run: &Run) {
@@ -235,13 +257,33 @@ impl JiraRuns {
 }
 
 impl Change<'_> {
+    /// The call that changes something, as [`JiraRuns::execute`].
+    pub(crate) fn send(
+        &self,
+        env: &LoginEnvironment,
+        args: &[&str],
+    ) -> Result<Output, ErrorPayload> {
+        let mut requests = self.runs.requests.lock();
+        // The app would not wait for it any more.
+        if requests.closed {
+            return Err(cancelled());
+        }
+        requests.is_sending = true;
+        drop(requests);
+        let said = self.runs.execute(self, env, args);
+        self.is_sent();
+        said
+    }
+
     /// From now on it only reads, and ends like all others: at once if nobody
     /// waits for it any more.
-    pub(crate) fn is_sent(&self) {
-        let requests = self.runs.requests.lock();
+    fn is_sent(&self) {
+        let mut requests = self.runs.requests.lock();
+        requests.is_sending = false;
         self.run.is_spared.store(false, Ordering::SeqCst);
-        let is_late = self.run.number <= requests.cancelled;
+        let is_late = requests.closed || self.run.number <= requests.cancelled;
         drop(requests);
+        self.runs.sent.notify_all();
         if is_late {
             self.run.cancel();
         }
@@ -258,7 +300,12 @@ impl Deref for Change<'_> {
 
 impl Drop for Change<'_> {
     fn drop(&mut self) {
-        self.runs.requests.lock().change = None;
+        let mut requests = self.runs.requests.lock();
+        requests.change = None;
+        // Else the end of the app would wait for one that has panicked.
+        requests.is_sending = false;
+        drop(requests);
+        self.runs.sent.notify_all();
     }
 }
 
@@ -384,10 +431,14 @@ fn command(acli: &Path, env: &LoginEnvironment, args: &[&str]) -> Command {
         .env_clear()
         .envs(env.iter())
         .env("NO_COLOR", "1")
-        .current_dir(std::env::temp_dir())
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    // Into others, such as that for temporary files, somebody else can put
+    // something that it would read.
+    if let Some(home) = std::env::home_dir() {
+        command.current_dir(home);
+    }
     in_own_group(&mut command);
     command
 }
@@ -914,7 +965,7 @@ mod tests {
         let canonical = |path: &Path| path.canonicalize().unwrap();
         assert_eq!(
             canonical(Path::new(folder)),
-            canonical(&std::env::temp_dir())
+            canonical(&std::env::home_dir().unwrap())
         );
         let told: BTreeMap<_, _> = variables
             .lines()

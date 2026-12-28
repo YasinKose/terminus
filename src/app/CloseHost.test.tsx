@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -182,7 +182,12 @@ describe("CloseHost confirmation preferences", () => {
     });
     render(<CloseHost />);
     expect(stopWorkspaceMock).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByTestId("stop-workspace-confirm"));
+    const button = screen.getByTestId("stop-workspace-confirm");
+    await userEvent.click(button);
+    // It is still down, and the keyboard is in a terminal that goes on.
+    const held = { key: "Enter", code: "Enter", repeat: true };
+    expect(fireEvent.keyDown(document.body, held)).toBe(false);
+    fireEvent.keyUp(document.body, held);
     expect(stopWorkspaceMock).toHaveBeenCalledExactlyOnceWith("workspace-1", [
       "terminal-1",
     ]);

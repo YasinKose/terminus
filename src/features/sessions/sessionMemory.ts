@@ -46,7 +46,7 @@ let api: Pick<SettingsApi, "saveSetting"> = tauriSettingsApi;
 let timer: ReturnType<typeof setTimeout> | null = null;
 let dirty = false;
 let frozen = false;
-/** The last save, while it is under way. */
+/** The last save, while it is under way or waits for the one before it. */
 let saving: Promise<void> | null = null;
 
 export function setSessionMemoryApi(
@@ -137,7 +137,9 @@ export const useSessionMemory = create<SessionMemoryState>((set, get) => {
       timer = null;
       if (!dirty) return saving ?? undefined;
       dirty = false;
-      const save = api.saveSetting(SESSION_MEMORY_KEY, get().entries);
+      // One after the other: an older one that ends later would undo a newer.
+      const write = () => api.saveSetting(SESSION_MEMORY_KEY, get().entries);
+      const save = saving ? saving.then(write, write) : write();
       saving = save;
       try {
         await save;

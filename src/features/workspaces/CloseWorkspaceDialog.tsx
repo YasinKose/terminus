@@ -14,7 +14,7 @@ import { parseRoot } from "@/features/panes/parseRoot";
 import { collectTerminals } from "@/features/panes/tree";
 import { useSessionMemory } from "@/features/sessions/sessionMemory";
 import { Choice, Warning } from "@/features/terminal/StopOrClose";
-import { canStop, isStopped } from "@/features/terminal/stopped";
+import { isStopped, offersStop } from "@/features/terminal/stopped";
 import { useTerminalStore } from "@/features/terminal/terminalStore";
 import type { CloseRequest } from "@/stores/closeRequestStore";
 import { useTranslation } from "react-i18next";
@@ -47,16 +47,14 @@ export function CloseWorkspaceDialog({
   const leaves = collectTerminals(parseRoot(rootJson)).filter(({ id }) =>
     terminalIds.includes(id),
   );
-  const toStop = leaves.filter(
-    (leaf) => canStop(leaf) && sessions[leaf.id]?.status !== "closing",
-  );
+  const toStop = leaves.filter(offersStop);
   const withClaude = toStop.filter(({ id }) => runsClaude(sessions[id]));
   const working = withClaude.filter(
     ({ id }) => programs[id]?.state === "working",
   ).length;
   const unknown = withClaude.filter(({ id }) => !memories[id]?.claude).length;
   const inTmux = leaves.filter(({ tmuxSession }) => tmuxSession).length;
-  const offersStop = toStop.length > 0;
+  const asksToStop = toStop.length > 0;
   const isAllStopped =
     leaves.length > 0 && leaves.every(({ id }) => isStopped(id));
 
@@ -71,13 +69,13 @@ export function CloseWorkspaceDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>
             {t(
-              offersStop
+              asksToStop
                 ? "closeDialogs.terminal.stopOrClose"
                 : "closeDialogs.workspace.title",
             )}
           </AlertDialogTitle>
           <AlertDialogDescription asChild>
-            {offersStop ? (
+            {asksToStop ? (
               <div className="w-full min-w-0 space-y-2.5">
                 <p className="flex min-w-0 gap-1.5 font-medium text-foreground">
                   <span className="truncate" translate="no">
@@ -125,7 +123,7 @@ export function CloseWorkspaceDialog({
                   : t("closeDialogs.workspace.description", {
                       name,
                       terminals: t("common.terminals", {
-                        count: terminalIds.length,
+                        count: leaves.length,
                       }),
                     })}
               </p>
@@ -142,12 +140,12 @@ export function CloseWorkspaceDialog({
             data-testid="close-workspace-confirm"
           >
             {t(
-              offersStop
+              asksToStop
                 ? "closeDialogs.terminal.closeForGood"
                 : "closeDialogs.workspace.action",
             )}
           </AlertDialogAction>
-          {offersStop ? (
+          {asksToStop ? (
             <AlertDialogAction
               onClick={onStop}
               data-testid="stop-workspace-confirm"

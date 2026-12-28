@@ -10,6 +10,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { useUiStore } from "@/features/ui/uiStore";
+import { dropHeldKey } from "@/lib/utils/dropHeldKey";
 import { pasteAnyway } from "./paste";
 import { getDefaultTerminalRuntimeRegistryIfInitialized } from "./runtime";
 
@@ -61,7 +62,13 @@ export function PasteQuestion() {
         </div>
         <AlertDialogFooter>
           <AlertDialogCancel>{t("common.actions.cancel")}</AlertDialogCancel>
-          <AlertDialogAction onClick={() => pasteAnyway(question)}>
+          <AlertDialogAction
+            onClick={() => {
+              // Held down, it would run what is pasted.
+              dropHeldKey({ key: "Enter", code: "" });
+              pasteAnyway(question);
+            }}
+          >
             {t("terminal.paste.action")}
           </AlertDialogAction>
         </AlertDialogFooter>

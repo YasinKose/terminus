@@ -21,7 +21,10 @@ import {
   useSessionMemory,
 } from "@/features/sessions/sessionMemory";
 import { resetDefaultTerminalRuntimeRegistryForTests } from "@/features/terminal/runtime";
-import { resetTerminalStoreForTests } from "@/features/terminal/terminalStore";
+import {
+  resetTerminalStoreForTests,
+  useTerminalStore,
+} from "@/features/terminal/terminalStore";
 import { useUiStore } from "@/features/ui/uiStore";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import type { EditorApi } from "@/lib/tauri/editor";
@@ -648,8 +651,13 @@ it("says so when nothing in the workspace can be stopped", () => {
   commands({ tmuxSession: "work" }).stopWorkspace();
   useSessionMemory.setState({ entries: { t1: { stopped: true } } });
   commands().stopWorkspace();
+  // It is on its way out, and the question could only close the workspace.
+  useSessionMemory.setState({ entries: {} });
+  useTerminalStore.getState().ensureSession("t1", "p1");
+  useTerminalStore.getState().markClosing("t1");
+  commands().stopWorkspace();
   expect(request()).toBeNull();
-  expect(info).toHaveBeenCalledTimes(2);
+  expect(info).toHaveBeenCalledTimes(3);
 });
 
 it("finds nothing in one that is stopped", () => {

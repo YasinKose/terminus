@@ -28,7 +28,7 @@ import {
 import { revealTerminals } from "@/features/editor/editorStore";
 import { useProjectStore } from "@/features/projects/projectStore";
 import { resolveSplitCwd } from "@/features/terminal/splitCwd";
-import { canStop, startAgain } from "@/features/terminal/stopped";
+import { offersStop, startAgain } from "@/features/terminal/stopped";
 import { useUiStore } from "@/features/ui/uiStore";
 import {
   activePaneOf,
@@ -333,7 +333,7 @@ export function requestCloseWorkspace(
   const workspace = openWorkspace(workspaceId);
   if (!workspace) return;
   const leaves = collectTerminals(parseRoot(workspace.rootJson));
-  if (stops && !leaves.some(canStop)) {
+  if (stops && !leaves.some(offersStop)) {
     toast.info(i18n.t("workspaces.nothingToStop"));
     return;
   }

@@ -58,6 +58,12 @@ export function canStop(leaf: TerminalLeaf): boolean {
   return !leaf.tmuxSession && !isStopped(leaf.id);
 }
 
+/** For a question or a menu: one that is ending already is left out. */
+export function offersStop(leaf: TerminalLeaf): boolean {
+  const session = useTerminalStore.getState().sessions[leaf.id];
+  return canStop(leaf) && session?.status !== "closing";
+}
+
 /** Its pane draws a terminal again, which starts the shell. */
 export function startAgain(sessionId: string, projectId: string): void {
   // A new shell would end with the old one.

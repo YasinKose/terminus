@@ -8,6 +8,7 @@ import { useSettingsStore } from "@/features/settings/settingsStore";
 import { CloseTerminalDialog } from "@/features/terminal/CloseTerminalDialog";
 import { CloseWorkspaceDialog } from "@/features/workspaces/CloseWorkspaceDialog";
 import { reportError } from "@/lib/errors";
+import { dropHeldKey } from "@/lib/utils/dropHeldKey";
 import {
   executeClose,
   stopTerminal,
@@ -52,7 +53,10 @@ export function CloseHost({ destroyWindow }: CloseHostProps) {
 
   const handleConfirm = useCallback(() => {
     const current = useCloseRequestStore.getState().request;
-    if (current) runClose(current);
+    if (!current) return;
+    // Held down, it would go on in the terminal that has the keyboard next.
+    dropHeldKey({ key: "Enter", code: "" });
+    runClose(current);
   }, [runClose]);
 
   /** Asks the next thing, or once more about text that was changed since. */
@@ -67,6 +71,7 @@ export function CloseHost({ destroyWindow }: CloseHostProps) {
 
   const handleStop = useCallback(() => {
     const { request: current, clear } = useCloseRequestStore.getState();
+    dropHeldKey({ key: "Enter", code: "" });
     if (current?.kind === "terminal") {
       clear();
       stopTerminal(current.sessionId).catch((error) => {

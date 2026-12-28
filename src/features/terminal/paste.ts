@@ -32,8 +32,12 @@ export function pasteText(sessionId: string, text: string): void {
   askToPaste(sessionId, plain);
 }
 
-/** Lets the user see that there are several lines before they are pasted. */
+/**
+ * Lets the user see that there are several lines before they are pasted. One
+ * question at a time: the answer must not be about another terminal.
+ */
 export function askToPaste(sessionId: string, text: string): void {
+  if (useUiStore.getState().pasteQuestion) return;
   const shell = shellOf(sessionId);
   useUiStore.getState().setPasteQuestion({ sessionId, shell, text });
 }

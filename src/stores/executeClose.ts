@@ -1,6 +1,6 @@
 import { flushSync } from "react-dom";
 import { parseRoot } from "@/features/panes/parseRoot";
-import { removePane } from "@/features/panes/tree";
+import { collectTerminals, removePane } from "@/features/panes/tree";
 import {
   forgetResume,
   freezeSessions,
@@ -270,12 +270,14 @@ async function closeTerminal(
 
 /**
  * Ends a terminal as quitting does, but keeps its place and what is known about
- * it. Nothing ends before that is saved.
+ * it. Nothing ends before that is saved. With `within`, only while it is in that
+ * workspace.
  */
 async function stop(
   sessionId: string,
   ptyApi: PtyApi,
   registry: FindRegistry,
+  within?: string,
 ): Promise<void> {
   const memory = () => useSessionMemory.getState();
   // A shell that is only starting could not be found, and would run on.
@@ -292,6 +294,7 @@ async function stop(
   await settled();
   const found = findTerminal(useWorkspaceStore.getState().workspaces, sessionId);
   if (!found || !canStop(found.leaf)) return;
+  if (within && found.workspace.id !== within) return;
   if (useUiStore.getState().closingWorkspaces.includes(found.workspace.id)) {
     return;
   }
@@ -390,13 +393,14 @@ export function executeClose(
 export function stopTerminal(
   sessionId: string,
   deps: ExecuteCloseDeps = {},
+  within?: string,
 ): Promise<void> {
   const registry = () =>
     deps.registry ?? getDefaultTerminalRuntimeRegistryIfInitialized();
   return noteUnderWay(
     inTurn(sessionId, () =>
       whileStopping(sessionId, () =>
-        stop(sessionId, deps.ptyApi ?? tauriPtyApi, registry),
+        stop(sessionId, deps.ptyApi ?? tauriPtyApi, registry, within),
       ),
     ),
   );
@@ -415,9 +419,10 @@ export async function stopWorkspace(
   const workspace = useWorkspaceStore.getState().getWorkspace(workspaceId);
   if (!workspace) return;
   const results = await Promise.allSettled(
-    terminalsIn([workspace])
-      .filter((id) => agreed.includes(id))
-      .map((id) => stopTerminal(id, deps)),
+    collectTerminals(parseRoot(workspace.rootJson))
+      // The others can be gone on with meanwhile.
+      .filter((leaf) => agreed.includes(leaf.id) && canStop(leaf))
+      .map(({ id }) => stopTerminal(id, deps, workspaceId)),
   );
   const failed = results.find((result) => result.status === "rejected");
   if (failed) throw failed.reason;

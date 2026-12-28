@@ -153,6 +153,11 @@ describe("CloseWorkspaceDialog", () => {
     expect(stopButton()).toBeNull();
   });
 
+  it("does not count one that is gone by now", () => {
+    show([createTerminalLeaf("t1", { tmuxSession: "work" })], ["t0", "t1"]);
+    expect(dialog()).toHaveTextContent("This will terminate 1 terminal.");
+  });
+
   it("counts only what the user is asked about", () => {
     show([createTerminalLeaf("t1"), createTerminalLeaf("t2")], ["t1"]);
     expect(dialog()).toHaveTextContent(/1 terminal(?!s)/);

@@ -107,6 +107,22 @@ it("asks before a shell would run several lines", () => {
   expect(screen.queryByRole("alertdialog")).toBeNull();
 });
 
+it("does not run what is pasted with a key that is still down", () => {
+  render(<PasteQuestion />);
+  act(() => pasteText("t", "one\ntwo"));
+  fireEvent.click(screen.getByRole("button", { name: "Paste" }));
+  const held = { key: "Enter", code: "Enter", repeat: true };
+  expect(fireEvent.keyDown(document.body, held)).toBe(false);
+  fireEvent.keyUp(document.body, held);
+});
+
+it("asks one question at a time, about the terminal that was asked about", () => {
+  act(() => pasteText("t", "one\ntwo"));
+  const asked = useUiStore.getState().pasteQuestion;
+  act(() => pasteText("t", "three\nfour"));
+  expect(useUiStore.getState().pasteQuestion).toBe(asked);
+});
+
 it("lets Claude take a picture from the clipboard, and says so elsewhere", async () => {
   invoke.mockResolvedValue(null);
   await pasteClipboard("t");

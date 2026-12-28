@@ -385,6 +385,37 @@ describe("stopping all terminals of a workspace", () => {
     expect(ended()).toEqual(["t1"]);
   });
 
+  it("leaves one running that was moved away while it was looked at", async () => {
+    let answer = () => {};
+    sessionOf.mockImplementation(async () => {
+      await new Promise<void>((resolve) => (answer = resolve));
+      return { id: B, state: null, since: null, calls: [] };
+    });
+    const stopping = stopWorkspace("w1", ["t1", "t2"], deps);
+    await vi.waitFor(() => expect(ended()).toEqual(["t2"]));
+    const { workspaces } = useWorkspaceStore.getState();
+    useWorkspaceStore.setState({
+      workspaces: [
+        row("w1", [leaf("t2", { hidden: true }), leaf("t4")]),
+        row("w2", [leaf("t5"), leaf("t1")]),
+        ...workspaces.slice(2),
+      ],
+    });
+    answer();
+    await stopping;
+    expect(ended()).toEqual(["t2"]);
+    expect(marks()).toEqual(["t2"]);
+  });
+
+  it("does not keep one from going on that is stopped already", async () => {
+    useSessionMemory.getState().remember("t4", { stopped: true });
+    const stopping = stopWorkspace("w1", ["t1", "t4"], deps);
+    startAgain("t4", "p1");
+    expect(useTerminalStore.getState().sessions.t4).toBeDefined();
+    await stopping;
+    expect(ended()).toEqual(["t1"]);
+  });
+
   it("does nothing for a workspace that is gone", async () => {
     await stopWorkspace("w9", ["t1"], deps);
     expect(closePty).not.toHaveBeenCalled();

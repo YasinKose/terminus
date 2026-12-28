@@ -120,6 +120,36 @@ describe("session memory", () => {
     expect(saveSetting).toHaveBeenCalledTimes(1);
   });
 
+  it("lets no older save end after a newer one", async () => {
+    let finish = () => {};
+    saveSetting.mockReturnValueOnce(
+      new Promise<undefined>((resolve) => (finish = () => resolve(undefined))),
+    );
+    memory().remember("a", { stopped: true });
+    const first = memory().flush();
+    memory().remember("b", { stopped: true });
+    const second = memory().flush();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(saveSetting).toHaveBeenCalledTimes(1);
+    finish();
+    await Promise.all([first, second]);
+    expect(saveSetting).toHaveBeenCalledTimes(2);
+    expect(saveSetting.mock.lastCall?.[1]).toEqual({
+      a: { stopped: true },
+      b: { stopped: true },
+    });
+  });
+
+  it("saves what is new also when the save before it fails", async () => {
+    saveSetting.mockRejectedValueOnce(new Error("disk full"));
+    memory().remember("a", { stopped: true });
+    const first = memory().flush();
+    memory().remember("b", { stopped: true });
+    const second = memory().flush();
+    await expect(first).rejects.toThrow("disk full");
+    await expect(second).resolves.toBeUndefined();
+  });
+
   it("says so when asked to save now, but never keeps the app open", async () => {
     saveSetting.mockRejectedValue(new Error("disk full"));
     memory().remember("a", { title: "one" });

@@ -182,7 +182,7 @@ beforeEach(() => {
   onClose.mockReset();
   stubWorkspaceWidth(1200);
   stubLayout();
-  for (const kind of ["success", "warning", "error"] as const) {
+  for (const kind of ["success", "info", "warning", "error"] as const) {
     vi.spyOn(toast, kind);
   }
 });
@@ -680,6 +680,10 @@ describe("a card that was dropped", () => {
     expect(detail()).not.toBeNull();
     expect(onClose).not.toHaveBeenCalled();
     expect(api.move).not.toHaveBeenCalled();
+    // The user has done it, so nobody has to tell them.
+    for (const kind of ["success", "info", "warning", "error"] as const) {
+      expect(toast[kind]).not.toHaveBeenCalled();
+    }
   });
 
   it("gives the keyboard to the card in its place", async () => {

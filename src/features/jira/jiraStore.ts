@@ -17,6 +17,7 @@ import { findIssues } from "./groupIssues";
 import {
   sayMoved,
   sayNotMoved,
+  sayQuestionGone,
   sayUnknown,
   sentenceOfJira,
   statusInJira,
@@ -461,7 +462,9 @@ export const useJiraStore = create<JiraState>((set, get) => {
     const { key, from, to } = asked;
     const now = rowsInTab(get()).find((row) => row.key === key)?.status.name;
     if (now === to.name) sayMoved(key, now);
-    else sayNotMoved(key, null, now === from ? null : now);
+    else if (now === undefined) sayQuestionGone(key, "unlisted");
+    else if (now === from) sayQuestionGone(key, "unmatched");
+    else sayQuestionGone(key, { status: now });
   };
 
   const finish = (lane: Lane, result: Partial<JiraState> = {}) => {

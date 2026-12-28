@@ -1334,6 +1334,8 @@
       "again": "Back to the statuses",
       "unknown": "It is not known whether Jira has changed it.",
       "found": "The status in Jira is now: {{status}}.",
+      "unlisted": "This issue is no longer in the list.",
+      "unmatched": "This issue no longer matches the search.",
       "said": "Jira said: {{reason}}",
       "readAgain": "Read again",
       "moved": "{{key}} is now {{status}}",

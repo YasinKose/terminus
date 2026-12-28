@@ -57,18 +57,34 @@ export function sayMoved(key: string, status: string): void {
 
 export function sayNotMoved(
   key: string,
-  /** None when nothing was sent, as it is not any more as the user saw it. */
-  error: ErrorPayload | null,
+  error: ErrorPayload,
   /** The status that it has, if the user has seen another one here. */
   found: string | null = null,
 ): void {
   const lines = [
-    error && reasonNotMoved(error, i18n.t),
+    reasonNotMoved(error, i18n.t),
     found && i18n.t("jira.status.found", { status: found }),
   ];
   toast.error(i18n.t("jira.status.notMoved", { key }), {
     description: lines.filter(Boolean).join("\n") || undefined,
     descriptionClassName: "whitespace-pre-line",
+  });
+}
+
+/**
+ * The question of a card has gone, and not by the user. Nothing was sent, so
+ * nothing has failed. The reason is the status that the issue has by now, or why
+ * its card is not there.
+ */
+export function sayQuestionGone(
+  key: string,
+  why: { status: string } | "unlisted" | "unmatched",
+): void {
+  toast.info(i18n.t("jira.status.notMoved", { key }), {
+    description:
+      typeof why === "object"
+        ? i18n.t("jira.status.found", why)
+        : i18n.t(`jira.status.${why}`),
   });
 }
 

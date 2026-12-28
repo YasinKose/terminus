@@ -1332,6 +1332,8 @@
       "again": "Durumlara dön",
       "unknown": "Jira'nın değiştirip değiştirmediği anlaşılamadı.",
       "found": "Jira'da durum şu an: {{status}}.",
+      "unlisted": "Bu iş artık listede değil.",
+      "unmatched": "Bu iş aramaya artık uymuyor.",
       "said": "Jira'nın yanıtı: {{reason}}",
       "readAgain": "Yeniden oku",
       "moved": "{{key}} artık {{status}}",

@@ -322,7 +322,7 @@ describe("a card that was put into another column", () => {
     details: { sentence: "Not so.", status },
   });
   const news = () =>
-    (["success", "warning", "error"] as const).flatMap((kind) =>
+    (["success", "info", "warning", "error"] as const).flatMap((kind) =>
       vi.mocked(toast[kind]).mock.calls.map(([title]) => `${kind}: ${title}`),
     );
   /** The user has put it there, and confirms it. */
@@ -334,7 +334,7 @@ describe("a card that was put into another column", () => {
   };
 
   beforeEach(async () => {
-    for (const kind of ["success", "warning", "error"] as const) {
+    for (const kind of ["success", "info", "warning", "error"] as const) {
       vi.spyOn(toast, kind);
     }
     jira().setBoard(true);
@@ -510,7 +510,9 @@ describe("a card that was put into another column", () => {
   it("goes back when the user turns to something else", async () => {
     const turns: Record<string, () => unknown> = {
       tab: () => jira().changeTab("team").then(() => jira().changeTab("assigned")),
-      search: () => jira().setQuery("abc"),
+      cancel: () => jira().putBack(),
+      // It does not find the card.
+      search: () => jira().setQuery("nothing"),
       list: () => jira().setBoard(false),
       menu: () => jira().chooseStatus("ABC-2"),
       view: async () => {
@@ -531,6 +533,10 @@ describe("a card that was put into another column", () => {
       expect(isAsked(), what).toBe("ABC-1");
       await turn();
       expect(isAsked(), what).toBeNull();
+      // They know why, also when something is read later.
+      await jira().refresh(true);
+      await settle();
+      expect(news(), what).toEqual([]);
     }
     expect(api.move).not.toHaveBeenCalled();
   });
@@ -543,7 +549,8 @@ describe("a card that was put into another column", () => {
   });
 
   it("goes back when it is not any more as it was, which is told", async () => {
-    const NOT_CHANGED = "error: ABC-1 was not changed";
+    // Nothing has failed.
+    const NOT_CHANGED = "info: ABC-1 was not changed";
     const renamed = jiraRow("ABC-1", { title: "Another one" });
     for (const [rows, title, description] of [
       [
@@ -556,11 +563,25 @@ describe("a card that was put into another column", () => {
         [jiraRow("ABC-1", { status: REVIEW })],
         "success: ABC-1 is now In Review",
       ],
-      [rowsOf("ABC-2"), NOT_CHANGED],
-      // The search does not find it now, so nobody would see the question.
-      [[renamed, ...rowsOf("ABC-2")], NOT_CHANGED],
+      [
+        rowsOf("ABC-2"),
+        NOT_CHANGED,
+        "This issue is no longer in the list.",
+      ],
+      // Nobody would see the question.
+      [
+        [renamed, ...rowsOf("ABC-2")],
+        NOT_CHANGED,
+        "This issue no longer matches the search.",
+      ],
+      // The status says more than that.
+      [
+        [{ ...renamed, status: DONE }],
+        NOT_CHANGED,
+        "The status in Jira is now: Done.",
+      ],
     ] as [JiraRow[], string, string?][]) {
-      for (const kind of ["success", "error"] as const) {
+      for (const kind of ["success", "info"] as const) {
         vi.mocked(toast[kind]).mockClear();
       }
       finds(rowsOf("ABC-1"));
@@ -574,7 +595,7 @@ describe("a card that was put into another column", () => {
       await jira().refresh(true);
       expect(isAsked()).toBeNull();
       expect(news()).toEqual([title]);
-      const [said] = vi.mocked(toast.error).mock.calls;
+      const [said] = vi.mocked(toast.info).mock.calls;
       expect(said?.[1]?.description).toBe(description);
     }
     expect(api.move).not.toHaveBeenCalled();
@@ -587,7 +608,7 @@ describe("a card that was put into another column", () => {
     await jira().select("ABC-1");
     expect(isAsked()).toBeNull();
     expect(statusOf("ABC-1")).toBe("Done");
-    expect(news()).toEqual(["error: ABC-1 was not changed"]);
+    expect(news()).toEqual(["info: ABC-1 was not changed"]);
   });
 
   it("goes back when the connection is lost, which says so itself", async () => {

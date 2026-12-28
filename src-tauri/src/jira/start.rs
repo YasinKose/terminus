@@ -15,21 +15,42 @@ use uuid::Uuid;
 use super::{checked_key, error};
 use crate::claude::{canonical_id, find_program, session_of_process, shell_quoted, Place};
 use crate::pipes::said_by;
-use crate::pty::{process_name, CommandRun, PromptState, PtySession};
+use crate::pty::{
+    process_name, CommandRun, PromptState, PtySession, TypedInput, UNASKED_PROMPT_WAIT,
+};
 use crate::state::AppState;
 use crate::ErrorPayload;
 
 /// Of UTF-8, as the page counts it.
 const MAX_TEXT_BYTES: usize = 64 * 1024;
-/// How long the text stays on the disk, and Claude may take to come up.
-const PATIENCE: Duration = Duration::from_secs(60);
+const PATIENCE: Patience = Patience {
+    prompt: UNASKED_PROMPT_WAIT,
+    text: Duration::from_secs(60),
+    claude: Duration::from_secs(10 * 60),
+    back_at_prompt: Duration::from_secs(5),
+};
+/// Whether Claude is there, as long as its text is.
 const LOOK_INTERVAL: Duration = Duration::from_millis(100);
-/// A shell that has waited for a command for so long again has no Claude in it.
-/// Shorter, it may not have read the line yet.
-const BACK_AT_PROMPT: Duration = Duration::from_secs(5);
+/// After that. It asks the user something then, or it never comes.
+const LATER_LOOK_INTERVAL: Duration = Duration::from_secs(1);
 /// The first fish for which `"$(…)"` is one word.
 const FIRST_FISH: (u32, u32) = (3, 4);
 const FISH_PATIENCE: Duration = Duration::from_secs(2);
+
+/// How long things may take. A test cannot wait for minutes.
+#[derive(Clone, Copy)]
+struct Patience {
+    /// The shell, until it takes the command.
+    prompt: Duration,
+    /// The shell, until it has read the text. That is not on the disk for longer.
+    text: Duration,
+    /// Claude, until it says which session it has open. In a folder that it does
+    /// not know, that is only after the user has said that they trust it.
+    claude: Duration,
+    /// A shell that has waited for a command for so long again has no Claude in
+    /// it. Shorter, it may not have read the line yet.
+    back_at_prompt: Duration,
+}
 
 /// An error where this cannot be done yet. Asked before anything else.
 pub fn can_start() -> Result<(), ErrorPayload> {
@@ -42,9 +63,10 @@ pub fn can_start() -> Result<(), ErrorPayload> {
 
 /// Starts Claude with `text` in the terminal `session`, which was just opened in
 /// the project `root` and in which nobody has typed. The text lies in `directory`
-/// until Claude has it. Gives the id of the session once Claude says that it has
-/// it open. Takes as long as that does. The terminal stays as it is, whatever
-/// comes of it.
+/// until Claude has it, or for a minute. Gives the id of the session once Claude
+/// says that it has it open. That can take minutes, as it asks the user first
+/// whether they trust a folder that it does not know. The terminal stays as it is,
+/// whatever comes of it.
 pub fn launch(
     state: &AppState,
     session: Arc<PtySession>,
@@ -63,66 +85,106 @@ fn launch_within(
     directory: &Path,
     key: &str,
     text: &str,
-    patience: Duration,
+    patience: Patience,
 ) -> Result<String, ErrorPayload> {
-    check(key, text)?;
-    let typed = match session.wait_for_prompt(true) {
-        PromptState::Ready(typed) => typed,
-        PromptState::Busy if runs_something_else(session) => return Err(wrong_shell()),
-        PromptState::Busy => return Err(busy()),
-        PromptState::Unfinished => return Err(user_types()),
-    };
-    if !takes_command(session) {
-        return Err(wrong_shell());
-    }
-    // The start-up files may change the folder, so that is only known now.
-    let is_there = session.dir_at_prompt().is_some_and(|dir| {
-        let real = fs::canonicalize(dir).ok();
-        real.is_some() && real == fs::canonicalize(root).ok()
-    });
-    if !is_there {
-        let message = "the terminal is not in the folder of the project";
-        return Err(wrong_folder(message));
-    }
-
+    check_key_and_text(key, text)?;
     let id = Uuid::new_v4().to_string();
     let path = directory.join(format!("{id}.txt"));
     let command = command(&id, &path).ok_or_else(|| no_file("its path cannot be typed"))?;
-    let claim = state.claude_starts().claim(&id, &session.session_id);
-    let mut claim = claim.ok_or_else(busy)?;
-    let deadline = Instant::now() + patience;
-    // From here on it is removed, whatever happens.
-    let _prompt = state.jira().prompts.write(&path, text).map_err(no_file)?;
     // The user can have closed the terminal, or started it anew.
     let is_current = || {
         let now = state.sessions().get_session(&session.session_id);
         now.is_ok_and(|now| Arc::ptr_eq(&now, session))
     };
-    match session.run_at_prompt(typed, &command, is_current) {
-        Ok(CommandRun::Started) => claim.has_started(),
-        Ok(CommandRun::Unfinished) => return Err(user_types()),
-        Ok(CommandRun::Busy | CommandRun::Unwanted) | Err(_) => return Err(busy()),
-    }
+    let prompts = &state.jira().prompts;
 
-    let mut ran = Instant::now();
-    while Instant::now() < deadline && is_current() && session.is_running() {
+    let deadline = Instant::now() + patience.prompt;
+    let (prompt, written) = loop {
+        let typed = wait_for_shell(session, root, deadline)?;
+        let claim = state.claude_starts().claim(&id, &session.session_id);
+        let mut claim = claim.ok_or_else(busy)?;
+        let written = Instant::now();
+        // From here on it is removed, whatever happens.
+        let prompt = prompts.write(&path, text).map_err(no_file)?;
+        match session.run_at_prompt(typed, &command, is_current) {
+            Ok(CommandRun::Started) => {
+                claim.has_started();
+                break (prompt, written);
+            }
+            // The start-up files run something after the first prompt, too.
+            Ok(CommandRun::Busy) if Instant::now() < deadline => {}
+            Ok(CommandRun::Unfinished) => return Err(user_types()),
+            Ok(CommandRun::Busy | CommandRun::Unwanted) | Err(_) => return Err(busy()),
+        }
+    };
+
+    let mut prompt = Some(prompt);
+    let mut was_busy = Instant::now();
+    while written.elapsed() < patience.claude
+        && is_current()
+        && session.is_running()
+        && !prompts.is_closed()
+    {
         if has_open(session, &id) {
             return Ok(id);
         }
         if !session.at_prompt() {
-            ran = Instant::now();
-        } else if ran.elapsed() >= BACK_AT_PROMPT {
+            was_busy = Instant::now();
+        } else if was_busy.elapsed() >= patience.back_at_prompt {
             break;
         }
-        std::thread::sleep(LOOK_INTERVAL);
+        if written.elapsed() >= patience.text {
+            prompt = None;
+        }
+        std::thread::sleep(if prompt.is_some() {
+            LOOK_INTERVAL
+        } else {
+            LATER_LOOK_INTERVAL
+        });
     }
     let message = "Claude was not seen in the terminal";
     Err(error("JIRA_START_UNCONFIRMED", message))
 }
 
+/// Waits until a shell that can take the command waits for one in the folder
+/// `root`. Gives what was typed there by then, which is nothing.
+fn wait_for_shell(
+    session: &PtySession,
+    root: &Path,
+    deadline: Instant,
+) -> Result<TypedInput, ErrorPayload> {
+    loop {
+        let typed = match session.wait_for_prompt_until(true, deadline) {
+            PromptState::Ready(typed) => typed,
+            PromptState::Busy if runs_something_else(session) => return Err(wrong_shell()),
+            PromptState::Busy => return Err(busy()),
+            PromptState::Unfinished => return Err(user_types()),
+        };
+        let refused = if !takes_command(session) {
+            wrong_shell()
+        } else if !is_in(session, root) {
+            wrong_folder("the terminal is not in the folder of the project")
+        } else {
+            return Ok(typed);
+        };
+        // Otherwise it was about a program that the shell has run just now.
+        if session.at_prompt() {
+            return Err(refused);
+        }
+    }
+}
+
+/// Whether the shell is in the folder `root`. Its start-up files can change that.
+fn is_in(session: &PtySession, root: &Path) -> bool {
+    session.dir_at_prompt().is_some_and(|dir| {
+        let real = fs::canonicalize(dir).ok();
+        real.is_some() && real == fs::canonicalize(root).ok()
+    })
+}
+
 /// The page has looked at this, too. It is looked at again, as the page shows
 /// what others have written.
-fn check(key: &str, text: &str) -> Result<(), ErrorPayload> {
+fn check_key_and_text(key: &str, text: &str) -> Result<(), ErrorPayload> {
     checked_key(key)?;
     // No program can be given a NUL.
     let can_be_given = text.len() <= MAX_TEXT_BYTES && !text.contains('\0');
@@ -160,11 +222,14 @@ fn command(id: &str, path: &Path) -> Option<String> {
     if path.contains(|letter: char| letter.is_control() || letter == '!') {
         return None;
     }
+    let path = shell_quoted(path);
+    // `test`: the shell can read this late, or once more from its history. Without
+    // the text Claude would start with nothing to do.
     // `command`: many have another program for the name `cat`, which can change
-    // the text.
+    // the text. The few who have replaced `command` as well get what theirs makes
+    // of it, as `/bin/cat` is not there on every Linux.
     Some(format!(
-        "claude --session-id {id} -- \"$(command cat {})\"",
-        shell_quoted(path)
+        "test -r {path} && claude --session-id {id} -- \"$(command cat {path})\""
     ))
 }
 
@@ -274,6 +339,11 @@ impl Prompts {
         };
         file.write_all(text.as_bytes())?;
         Ok(prompt)
+    }
+
+    /// Whether the app quits.
+    fn is_closed(&self) -> bool {
+        self.0.lock().is_closed
     }
 
     /// Before the app quits: removes all of them, and lets no more come.
@@ -402,8 +472,8 @@ mod tests {
     const ID: &str = "terminal";
     const KEY: &str = "ABC-1";
     const TEXT: &str = "ABC-1: a title";
-    /// For what is not going to happen.
-    const SHORT: Duration = Duration::from_secs(3);
+    /// Much less than the times that are waited for Claude.
+    const SOON: Duration = Duration::from_secs(20);
     const ZSH: Shell<'static> = ("/bin/zsh", &["-i"]);
     const BASH: Shell<'static> = ("/bin/bash", &["--rcfile", "STARTUP", "-i"]);
 
@@ -462,8 +532,13 @@ mod tests {
             files.map(|file| file.unwrap().path()).collect()
         }
 
-        fn open(
+        fn open(&self, shell: Shell<'_>, startup: &str, set: &[(&str, &str)]) -> Arc<PtySession> {
+            self.open_as(ID, shell, startup, set)
+        }
+
+        fn open_as(
             &self,
+            terminal: &'static str,
             (executable, args): Shell<'_>,
             startup: &str,
             set: &[(&str, &str)],
@@ -502,26 +577,28 @@ mod tests {
             );
             let args = args.iter().map(|arg| arg.replace("STARTUP", &startup));
             let request = OpenSessionRequest {
-                session_id: ID.into(),
+                session_id: terminal.into(),
                 profile: ResolvedProfile {
                     executable: executable.into(),
                     args: args.collect(),
                     env,
                     cwd: self.place("project"),
                 },
-                cols: 200,
+                // The command stays in one line.
+                cols: 1000,
                 rows: 24,
             };
-            let sink = screen(Arc::downgrade(&self.state), Arc::clone(&self.said));
+            let state = Arc::downgrade(&self.state);
+            let sink = screen(terminal, state, Arc::clone(&self.said));
             self.state.sessions().open(request, sink).unwrap();
-            self.state.sessions().get_session(ID).unwrap()
+            self.state.sessions().get_session(terminal).unwrap()
         }
 
         fn start(&self, session: &Arc<PtySession>) -> Outcome {
             self.start_with(session, TEXT, PATIENCE)
         }
 
-        fn start_with(&self, session: &Arc<PtySession>, text: &str, patience: Duration) -> Outcome {
+        fn start_with(&self, session: &Arc<PtySession>, text: &str, patience: Patience) -> Outcome {
             let (root, prompts) = (self.place("project"), self.prompts());
             launch_within(&self.state, session, &root, &prompts, KEY, text, patience)
         }
@@ -545,20 +622,41 @@ mod tests {
             let said = self.said.lock().unwrap();
             assert!(!said.contains("--session-id"), "{said:?}");
         }
+
+        /// Although the shell has read the command.
+        fn expect_no_claude(&self) {
+            self.press("pwd > \"$JIRA_CLI_NOTES/read\"\r");
+            wait_for("answer of the shell", || {
+                assert_eq!(self.given(), None);
+                self.place("notes/read").exists().then_some(())
+            });
+            self.expect_one_command();
+        }
+
+        /// What the terminal shows can come later than what is done there.
+        fn expect_one_command(&self) {
+            let typed = || self.said.lock().unwrap().matches("--session-id").count();
+            wait_for("command", || (typed() > 0).then_some(()));
+            assert_eq!(typed(), 1);
+        }
     }
 
     /// Keeps what the terminal shows, and answers what fish asks one before it
     /// starts.
-    fn screen(state: Weak<AppState>, said: Arc<Mutex<String>>) -> crate::pty::EventSink {
+    fn screen(
+        terminal: &'static str,
+        state: Weak<AppState>,
+        said: Arc<Mutex<String>>,
+    ) -> crate::pty::EventSink {
         Arc::new(move |event| {
             let PtyEvent::Output { data, seq, .. } = event else {
                 return;
             };
             said.lock().unwrap().push_str(&data);
             let Some(state) = state.upgrade() else { return };
-            let _ = state.sessions().ack_output(ID, seq);
+            let _ = state.sessions().ack_output(terminal, seq);
             if data.contains("\x1b[0c") || data.contains("\x1b[c") {
-                let _ = state.sessions().write(ID, "\x1b[?62;22c");
+                let _ = state.sessions().write(terminal, "\x1b[?62;22c");
             }
         })
     }
@@ -584,6 +682,22 @@ mod tests {
         }
         shells.retain(|(shell, _)| Path::new(shell).exists());
         shells
+    }
+
+    /// A start-up file for zsh that leaves some work for right after the first
+    /// prompt, as plugins do that make it come sooner.
+    fn after_the_prompt(work: &str) -> String {
+        format!(
+            "zmodload zsh/zselect\n\
+             later() {{ zle -F $1; exec {{later}}<&-; {work}; }}\n\
+             exec {{later}}< <(:)\n\
+             zle -F $later later\n"
+        )
+    }
+
+    fn signal(process: i32, signal: libc::c_int) {
+        // SAFETY: `kill` takes two numbers, and the process is one of this test.
+        assert_eq!(unsafe { libc::kill(process, signal) }, 0);
     }
 
     fn code(outcome: Outcome) -> &'static str {
@@ -648,9 +762,9 @@ mod tests {
             assert_eq!(folder, fs::canonicalize(&root).unwrap());
             assert!(!argv[..3].iter().any(|arg| arg.contains("skip-permissions")));
             assert_eq!(fs::read_dir(root).unwrap().count(), 0, "{shell:?}");
+            desk.expect_one_command();
             let said = desk.said.lock().unwrap();
             assert!(!said.contains("pwned"), "{shell:?}: {said:?}");
-            assert_eq!(said.matches("--session-id").count(), 1, "{said:?}");
         }
     }
 
@@ -664,8 +778,115 @@ mod tests {
     }
 
     #[test]
+    fn starts_no_claude_without_its_text() {
+        // The shell reads the command after the wait for Claude has ended.
+        if Path::new(ZSH.0).exists() {
+            let (desk, session) = Desk::with(ZSH, &after_the_prompt("zselect -t 300"), &[]);
+            let patience = Patience {
+                back_at_prompt: Duration::from_millis(500),
+                ..PATIENCE
+            };
+            let outcome = desk.start_with(&session, TEXT, patience);
+            assert_eq!(code(outcome), "JIRA_START_UNCONFIRMED");
+            assert_eq!(desk.waiting(), [] as [PathBuf; 0]);
+            desk.expect_no_claude();
+        }
+
+        // Somebody else has removed the text before.
+        for shell in shells() {
+            let (desk, session) = Desk::with(shell, "", &[]);
+            session.wait_for_prompt(true);
+            let before = session.typed();
+            let process = session.program_in_front().unwrap();
+            signal(process, libc::SIGSTOP);
+            let outcome = std::thread::scope(|scope| {
+                let start = scope.spawn(|| desk.start(&session));
+                wait_for("command", || (session.typed() != before).then_some(()));
+                fs::remove_file(desk.waiting().pop().unwrap()).unwrap();
+                signal(process, libc::SIGCONT);
+                start.join().unwrap()
+            });
+            assert_eq!(code(outcome), "JIRA_START_UNCONFIRMED", "{shell:?}");
+            desk.expect_no_claude();
+        }
+    }
+
+    #[test]
+    fn waits_longer_for_claude_than_it_keeps_the_text() {
+        // The user thinks about whether to trust the folder.
+        let (desk, session) = Desk::with(USUAL, "", &[("JIRA_CLI_DELAY", "6000")]);
+        let patience = Patience {
+            text: Duration::from_secs(1),
+            ..PATIENCE
+        };
+        let expected = untrusted();
+        std::thread::scope(|scope| {
+            let start = scope.spawn(|| desk.start_with(&session, &expected, patience));
+            let (_, argv) = wait_for("claude", || desk.given());
+            wait_for("end of the text", || {
+                desk.waiting().is_empty().then_some(())
+            });
+            // Another issue does not have to wait for that.
+            let other = desk.open_as("other", USUAL, "", &[]);
+            desk.start(&other).unwrap();
+            assert!(!start.is_finished());
+            let uuid = start.join().unwrap().unwrap();
+            assert!(argv == ["--session-id", &uuid, "--", &expected]);
+        });
+        assert_eq!(desk.waiting(), [] as [PathBuf; 0]);
+    }
+
+    #[test]
+    fn tries_again_when_a_program_comes_right_after_the_first_prompt() {
+        let open = |busy: &str| {
+            // It takes so long for its version that the program is there by then.
+            let set = [
+                ("JIRA_CLI_FISH", "fish, version 4.0.0"),
+                ("JIRA_CLI_DELAY", "600"),
+                ("JIRA_CLI_BUSY", busy),
+            ];
+            Desk::with(("fish", &[]), "", &set)
+        };
+        let (desk, session) = open("1500");
+        let uuid = desk.start(&session).unwrap();
+        assert_eq!(desk.given().unwrap().1, ["--session-id", &uuid, "--", TEXT]);
+
+        let (desk, session) = open("60000");
+        let patience = Patience {
+            prompt: Duration::from_secs(2),
+            ..PATIENCE
+        };
+        let started = Instant::now();
+        let outcome = desk.start_with(&session, TEXT, patience);
+        assert_eq!(code(outcome), "JIRA_START_BUSY");
+        assert!(started.elapsed() >= patience.prompt);
+        desk.expect_nothing_done();
+
+        let (desk, session) = open("60000");
+        let started = Instant::now();
+        let typed_meanwhile = std::thread::scope(|scope| {
+            let start = scope.spawn(|| desk.start(&session));
+            std::thread::sleep(Duration::from_millis(1500));
+            desk.press("l");
+            start.join().unwrap()
+        });
+        assert_eq!(code(typed_meanwhile), "JIRA_START_INPUT");
+        assert!(started.elapsed() < PATIENCE.prompt / 2);
+        desk.expect_nothing_done();
+
+        // Many short ones, wherever each of them comes.
+        if Path::new(ZSH.0).exists() {
+            let work = "repeat 40; do /bin/sleep 0.02; zselect -t 2; done";
+            let (desk, session) = Desk::with(ZSH, &after_the_prompt(work), &[]);
+            let uuid = desk.start(&session).unwrap();
+            assert_eq!(desk.given().unwrap().1, ["--session-id", &uuid, "--", TEXT]);
+            desk.expect_one_command();
+        }
+    }
+
+    #[test]
     fn takes_no_text_that_claude_would_take_for_something_else() {
-        let is_taken = |text: &str| match check(KEY, text) {
+        let is_taken = |text: &str| match check_key_and_text(KEY, text) {
             Ok(()) => true,
             Err(error) => {
                 assert_eq!(error.code, "JIRA_START_TEXT");
@@ -692,7 +913,11 @@ mod tests {
         assert!(!is_taken(&("ğ".repeat(MAX_TEXT_BYTES / 2) + "x")));
 
         for key in ["", "abc-1", "ABC-", "ABC-1 ", "ABC-1\n", "--help"] {
-            assert_eq!(check(key, TEXT).unwrap_err().code, "JIRA_KEY", "{key:?}");
+            assert_eq!(
+                check_key_and_text(key, TEXT).unwrap_err().code,
+                "JIRA_KEY",
+                "{key:?}"
+            );
         }
 
         let (desk, session) = Desk::with(USUAL, "", &[]);
@@ -746,8 +971,7 @@ mod tests {
         assert_eq!(outcomes.iter().flatten().count(), 1, "{outcomes:?}");
         assert_eq!(code(desk.start(&session)), "JIRA_START_INPUT");
         assert_eq!(desk.waiting(), [] as [PathBuf; 0]);
-        let said = desk.said.lock().unwrap();
-        assert_eq!(said.matches("--session-id").count(), 1, "{said:?}");
+        desk.expect_one_command();
     }
 
     #[test]
@@ -856,14 +1080,18 @@ mod tests {
 
     #[test]
     fn observes_only_its_uuid() {
+        let patience = Patience {
+            claude: Duration::from_secs(3),
+            ..PATIENCE
+        };
         // Another session is open in front.
         let other = Uuid::new_v4().to_string();
         let (desk, session) = Desk::with(USUAL, "", &[("JIRA_CLI_SESSION", &other)]);
-        let outcome = desk.start_with(&session, TEXT, SHORT);
+        let outcome = desk.start_with(&session, TEXT, patience);
         assert_eq!(code(outcome), "JIRA_START_UNCONFIRMED");
-        assert!(desk.given().is_some());
         assert_eq!(desk.waiting(), [] as [PathBuf; 0]);
-        assert!(session.is_running());
+        // It is still there for the user.
+        assert_eq!(name_in_front(&session).as_deref(), Some("claude"));
 
         // The right one is open, but in a program behind the one in front.
         let desk = Desk::new();
@@ -873,7 +1101,7 @@ mod tests {
             claude.display()
         );
         let session = desk.open(USUAL, &startup, &[]);
-        let outcome = desk.start_with(&session, TEXT, SHORT);
+        let outcome = desk.start_with(&session, TEXT, patience);
         assert_eq!(code(outcome), "JIRA_START_UNCONFIRMED");
         let sessions = fs::read_dir(desk.place("claude/sessions")).unwrap();
         assert_eq!(sessions.count(), 1);
@@ -885,7 +1113,7 @@ mod tests {
         let (desk, session) = Desk::with(USUAL, "", &[("PATH", "/usr/bin:/bin")]);
         let started = Instant::now();
         assert_eq!(code(desk.start(&session)), "JIRA_START_UNCONFIRMED");
-        assert!(started.elapsed() < PATIENCE / 2);
+        assert!(started.elapsed() < SOON);
         assert_eq!(desk.waiting(), [] as [PathBuf; 0]);
         // The user can see there what the shell has said.
         assert!(session.is_running());
@@ -894,18 +1122,25 @@ mod tests {
 
     #[test]
     fn a_terminal_that_is_closed_ends_the_wait() {
-        let (desk, session) = Desk::with(USUAL, "", &[("JIRA_CLI_DELAY", "60000")]);
-        let started = Instant::now();
-        let closed = std::thread::scope(|scope| {
-            let start = scope.spawn(|| desk.start(&session));
-            wait_for("claude", || desk.given());
-            assert_eq!(desk.waiting().len(), 1);
-            desk.state.sessions().close(ID).unwrap();
-            start.join().unwrap()
-        });
-        assert_eq!(code(closed), "JIRA_START_UNCONFIRMED");
-        assert!(started.elapsed() < PATIENCE / 2);
-        assert_eq!(desk.waiting(), [] as [PathBuf; 0]);
+        // Also when the text is gone already.
+        for (text, waiting) in [(PATIENCE.text, 1), (Duration::from_secs(2), 0)] {
+            let (desk, session) = Desk::with(USUAL, "", &[("JIRA_CLI_DELAY", "60000")]);
+            let patience = Patience { text, ..PATIENCE };
+            let started = Instant::now();
+            let closed = std::thread::scope(|scope| {
+                let start = scope.spawn(|| desk.start_with(&session, TEXT, patience));
+                wait_for("claude", || desk.given());
+                wait_for("state of the text", || {
+                    (desk.waiting().len() == waiting).then_some(())
+                });
+                assert!(!start.is_finished());
+                desk.state.sessions().close(ID).unwrap();
+                start.join().unwrap()
+            });
+            assert_eq!(code(closed), "JIRA_START_UNCONFIRMED");
+            assert!(started.elapsed() < SOON);
+            assert_eq!(desk.waiting(), [] as [PathBuf; 0]);
+        }
     }
 
     #[test]
@@ -917,8 +1152,10 @@ mod tests {
             let prompt = desk.waiting().pop().unwrap();
             desk.state.jira().close();
             assert!(!prompt.exists());
+            let closed = Instant::now();
+            assert_eq!(code(start.join().unwrap()), "JIRA_START_UNCONFIRMED");
+            assert!(closed.elapsed() < SOON);
             desk.state.sessions().close(ID).unwrap();
-            start.join().unwrap().unwrap_err();
         });
         // One that comes just now makes no new one.
         fs::remove_file(desk.place("notes/claude")).unwrap();
@@ -984,7 +1221,8 @@ mod tests {
         assert_eq!(
             typed("/Application Support/it's/a.txt").unwrap(),
             format!(
-                "claude --session-id {id} -- \
+                "test -r '/Application Support/it'\\''s/a.txt' && \
+                 claude --session-id {id} -- \
                  \"$(command cat '/Application Support/it'\\''s/a.txt')\""
             )
         );

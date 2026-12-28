@@ -31,10 +31,13 @@
 //! - `JIRA_CLI_HOLD`: it ends only when a file with this name is in the folder
 //!   for the notes.
 //! - `JIRA_CLI_DELAY`: it ends only after so many milliseconds more. As `claude`
-//!   it waits so long before it says that it runs.
+//!   it waits so long before it says that it runs, as the real one does while it
+//!   asks whether to trust a folder. As `fish` it takes so long for its version.
 //! - `JIRA_CLI_SESSION`: as `claude`, the session that it says it has open. It is
 //!   the one that it was told to open without this.
 //! - `JIRA_CLI_FISH`: as `fish`, what it says about its version.
+//! - `JIRA_CLI_BUSY`: as `fish`, for how many milliseconds a program has the
+//!   terminal soon after the first prompt.
 
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -72,9 +75,7 @@ fn main() -> ExitCode {
     if let Some(name) = variable("HOLD") {
         hold(&name);
     }
-    if let Some(delay) = variable("DELAY") {
-        std::thread::sleep(Duration::from_millis(delay.parse().unwrap()));
-    }
+    pause("DELAY");
     note("ended", std::process::id(), &args);
     code
 }
@@ -92,9 +93,7 @@ fn claude(args: &[String]) -> ExitCode {
         std::fs::write(folder.join("claude.new"), given).unwrap();
         std::fs::rename(folder.join("claude.new"), folder.join("claude")).unwrap();
     }
-    if let Some(delay) = variable("DELAY") {
-        std::thread::sleep(Duration::from_millis(delay.parse().unwrap()));
-    }
+    pause("DELAY");
     let told = args
         .windows(2)
         .find(|pair| ["--session-id", "--resume"].contains(&pair[0].as_str()))
@@ -116,24 +115,41 @@ fn claude(args: &[String]) -> ExitCode {
 }
 
 /// Says its version, or asks for one command with the terminal set as fish does,
-/// and becomes that.
+/// and becomes the Claude in it.
 #[cfg(unix)]
 fn fish(args: &[String]) -> ExitCode {
     use std::io::Read;
     use std::os::unix::process::CommandExt;
 
     if args == ["--version"] {
+        pause("DELAY");
         println!("{}", variable("FISH").unwrap_or_default());
         return ExitCode::SUCCESS;
     }
     let set = |modes: &[&str]| assert!(Command::new("stty").args(modes).status().unwrap().success());
-    set(&["-icanon", "-echo", "-icrnl", "isig", "opost"]);
+    let edit_a_line = || set(&["-icanon", "-echo", "-icrnl", "isig", "opost"]);
+    edit_a_line();
+    if variable("BUSY").is_some() {
+        std::thread::sleep(Duration::from_millis(200));
+        set(&["sane"]);
+        pause("BUSY");
+        edit_a_line();
+    }
     let keys = std::io::stdin().bytes().map(Result::unwrap);
     let command: Vec<u8> = keys.take_while(|key| *key != b'\r').collect();
     set(&["sane"]);
-    let command = format!("exec {}", String::from_utf8(command).unwrap());
+    // Without a shell in front of it, which fish itself is not then, either.
+    let command = String::from_utf8(command).unwrap();
+    let command = format!("claude() {{ exec claude \"$@\"; }}; {command}");
     let error = Command::new("/bin/sh").args(["-c", &command]).exec();
     panic!("{error}");
+}
+
+/// For the milliseconds of a variable.
+fn pause(name: &str) {
+    if let Some(time) = variable(name) {
+        std::thread::sleep(Duration::from_millis(time.parse().unwrap()));
+    }
 }
 
 fn variable(name: &str) -> Option<String> {

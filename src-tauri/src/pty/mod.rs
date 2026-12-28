@@ -23,6 +23,9 @@ pub use profile::{
     ResolvedProfile,
 };
 pub use prompt::TypedInput;
-pub use session::{CommandRun, EventSink, PromptState, PtySession, SessionInfo, SessionLifecycle};
+pub use session::{
+    CommandRun, EventSink, PromptState, PtySession, SessionInfo, SessionLifecycle,
+    UNASKED_PROMPT_WAIT,
+};
 #[cfg(windows)]
 pub(crate) use windows_processes::forget_processes;

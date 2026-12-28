@@ -70,8 +70,9 @@ pub async fn jira_cancel(
 
 /// Starts Claude with `text`, for the issue `key`, in the terminal `session_id`
 /// that was just opened in the project `project_id`. Gives the id of its session
-/// once it runs, which can take more than a minute. Nothing is typed when the user
-/// has begun to use the terminal.
+/// once it runs, which can take more than ten minutes: it can ask the user
+/// something there first. Nothing is typed when the user has begun to use the
+/// terminal.
 #[tauri::command]
 pub async fn jira_start(
     state: State<'_, SharedAppState>,

@@ -46,7 +46,7 @@ const PROMPT_SETTLE: Duration = Duration::from_millis(100);
 /// On Windows a Linux inside it is asked, which can have to start before that.
 const PROMPT_WAIT: Duration = Duration::from_secs(if cfg!(windows) { 5 } else { 2 });
 /// Start-up files can take long, and nobody waits for the command.
-const UNASKED_PROMPT_WAIT: Duration = Duration::from_secs(if cfg!(windows) { 20 } else { 15 });
+pub const UNASKED_PROMPT_WAIT: Duration = Duration::from_secs(if cfg!(windows) { 20 } else { 15 });
 /// Tenths of a second that Linux waits for the prompt before it answers.
 #[cfg(windows)]
 const LOOKS_IN_LINUX: u32 = 10;
@@ -396,12 +396,16 @@ impl PtySession {
     /// `unasked`: the user did not ask for it now, so any key of theirs, also
     /// one from before, calls it off.
     pub fn wait_for_prompt(&self, unasked: bool) -> PromptState {
-        let deadline = Instant::now()
-            + if unasked {
-                UNASKED_PROMPT_WAIT
-            } else {
-                PROMPT_WAIT
-            };
+        let patience = if unasked {
+            UNASKED_PROMPT_WAIT
+        } else {
+            PROMPT_WAIT
+        };
+        self.wait_for_prompt_until(unasked, Instant::now() + patience)
+    }
+
+    /// The same, for those who may have to wait for another one after it.
+    pub fn wait_for_prompt_until(&self, unasked: bool, deadline: Instant) -> PromptState {
         loop {
             let input = *self.input.lock().expect("input");
             if input.unfinished || (unasked && input.count > 0) {

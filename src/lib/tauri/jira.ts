@@ -77,12 +77,14 @@ export interface JiraApi {
   cancel(through: number): Promise<void>;
   /**
    * Starts Claude with exactly this text in a terminal that was just opened in the
-   * folder of the project. Gives the id of its session once it runs, which can
-   * take more than a minute. `cancel` does not end that; closing the terminal
-   * does. The terminal stays open whatever comes of it.
+   * folder of the project. Gives the id of its session once it runs. That can
+   * take more than ten minutes: in a folder that it does not know, Claude asks the
+   * user first whether they trust it. `cancel` does not end that; closing the
+   * terminal does. The terminal stays open whatever comes of it.
    *
    * After `JIRA_START_UNCONFIRMED` the command was typed, but Claude was not seen;
-   * it can still come up. After any other error nothing was typed:
+   * it can still come up. After `JIRA_PROCESS` nobody knows whether it was typed.
+   * After any other error nothing was typed:
    * - `JIRA_START_INPUT`: the user has typed something there.
    * - `JIRA_START_BUSY`: it came to no prompt, or was closed or restarted.
    * - `JIRA_START_SHELL`: it has no sh, bash, zsh, or fish from 3.4 on.

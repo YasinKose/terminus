@@ -29,6 +29,7 @@ export function Footer({
   covers,
   givesFromHere,
   hasIssues,
+  canDrag,
   isCarrying,
 }: {
   place: Place;
@@ -38,13 +39,15 @@ export function Footer({
   givesFromHere: boolean;
   /** Some are in sight, or would be without the issue over them. */
   hasIssues: boolean;
-  /** A card is on its way to another column. */
+  /** There is a card that can be put into another column. */
+  canDrag: boolean;
+  /** One is on its way there. */
   isCarrying: boolean;
 }) {
   const { t } = useTranslation();
   const board = useJiraStore((s) => s.board);
   const hasDetail = useJiraStore((s) => s.selected !== null);
-  /** From wherever they are, Escape goes there first. */
+  /** Escape goes there first, unless it closes what the user is in. */
   const isAsked = useJiraStore((s) => s.asked !== null && !isAskedSent(s));
   const page = useJiraStore((s) => s.pages[s.tab]);
   // Over the others, only its own age counts.
@@ -68,9 +71,7 @@ export function Footer({
       ...give,
       find,
       ["Esc", t(hasDetail ? "jira.keys.closeIssue" : "jira.keys.close")],
-      ...(board && hasIssues
-        ? [[t("jira.keys.drag"), t("jira.keys.changeStatus")]]
-        : []),
+      ...(canDrag ? [[t("jira.keys.drag"), t("jira.keys.changeStatus")]] : []),
     ],
     search: [
       ...(hasIssues
@@ -102,7 +103,9 @@ export function Footer({
   const ofPlace = covers && !isOwn ? keys.note : keys[place];
   const shown = isCarrying
     ? [cancel]
-    : ofPlace.map((one) => (isAsked && one[0] === "Esc" ? cancel : one));
+    : ofPlace.map((one) =>
+        isAsked && !isOwn && one[0] === "Esc" ? cancel : one,
+      );
 
   return (
     <footer className="flex h-7 shrink-0 items-center gap-4 overflow-hidden border-t border-border/50 bg-chrome px-4 text-[12px] whitespace-nowrap text-(--jira-dim)">

@@ -19,7 +19,7 @@ import { groupIssues } from "./groupIssues";
 import { IssueBoard } from "./IssueBoard";
 import { IssuePane } from "./IssueDetail";
 import { IssueList } from "./IssueList";
-import { isAskedSent, useJiraStore } from "./jiraStore";
+import { canCarry, isAskedSent, useJiraStore } from "./jiraStore";
 import { Notices } from "./Notices";
 import {
   firstIssue,
@@ -74,6 +74,11 @@ export function JiraView({
   const [isAtBox, setAtBox] = useState(true);
   const [isBoxReady, setBoxReady] = useState(false);
   const [isCarrying, setCarrying] = useState(false);
+  const canDrag = useJiraStore(
+    (s) =>
+      s.board &&
+      groups.some((group) => group.rows.some(({ key }) => canCarry(s, key))),
+  );
 
   useEffect(() => {
     void useJiraStore.getState().open(target);
@@ -257,6 +262,7 @@ export function JiraView({
             covers={covers}
             givesFromHere={isAtBox && isBoxReady}
             hasIssues={groups.length > 0}
+            canDrag={canDrag}
             isCarrying={isCarrying}
           />
         </>

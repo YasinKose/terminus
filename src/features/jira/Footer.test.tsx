@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import * as detection from "@/platform/detection";
 import { Footer, type Place } from "./Footer";
-import { resetJiraStoreForTests } from "./jiraStore";
+import { resetJiraStoreForTests, useJiraStore } from "./jiraStore";
 
 afterEach(() => {
   resetJiraStoreForTests();
@@ -24,6 +24,7 @@ it.each<[detection.DesktopPlatform, Place, string]>([
       covers={false}
       givesFromHere={givesFromHere}
       hasIssues
+      canDrag={false}
       isCarrying={false}
     />
   );
@@ -33,4 +34,30 @@ it.each<[detection.DesktopPlatform, Place, string]>([
   rerender(footer(false));
   expect(hints).not.toHaveTextContent("↵ give");
   expect(hints).not.toHaveTextContent("copy the text");
+});
+
+it("says what Escape does at a question, but not in the open text", () => {
+  useJiraStore.setState({
+    asked: {
+      key: "ABC-1",
+      from: "Open",
+      to: { name: "Done", category: "done" },
+    },
+  });
+  const footer = (place: Place) => (
+    <Footer
+      place={place}
+      covers={false}
+      givesFromHere={false}
+      hasIssues
+      canDrag
+      isCarrying={false}
+    />
+  );
+  const { rerender } = render(footer("beside"));
+  const hints = screen.getByTestId("jira-hints");
+  expect(hints).toHaveTextContent(/Esc cancel$/);
+  // There, Escape closes the text first.
+  rerender(footer("text"));
+  expect(hints).toHaveTextContent("Esc back to the short form");
 });

@@ -78,9 +78,11 @@ export const giveKeys = (): string =>
 
 /**
  * Whether these keys are for the box of an issue at this place: in the box, at
- * the row of the issue, and where nothing else has a use for them.
+ * the row of the issue, and where nothing else has a use for them. Never at the
+ * question of a card, which is about another issue or something else.
  */
 export function isForBox(at: Element, issueKey: string | null): boolean {
+  if (at.closest("[data-jira-question]")) return false;
   const control = at.closest<HTMLElement>("a, button, input, textarea");
   if (!control || control.closest("[data-jira-box]")) return true;
   return issueKey !== null && control.dataset.issue === issueKey;

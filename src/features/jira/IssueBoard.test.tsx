@@ -755,6 +755,25 @@ describe("a card that was dropped", () => {
     );
   });
 
+  it("does not promise to drag what can not be dragged", async () => {
+    let come!: (statuses: JiraStatus[]) => void;
+    api.statuses.mockImplementationOnce(
+      () => new Promise((done) => (come = done)),
+    );
+    await show();
+    const hints = screen.getByTestId("jira-hints");
+    expect(hints).not.toHaveTextContent("Drag");
+    await act(async () => come(ALL));
+    expect(hints).toHaveTextContent("Drag change the status");
+    // Of what the search finds, too.
+    act(() => jira().setQuery("nothing"));
+    expect(hints).not.toHaveTextContent("Drag");
+    act(() => jira().setQuery(""));
+    api.check.mockRejectedValueOnce(jiraError("JIRA_AUTH"));
+    await act(() => jira().refresh(true));
+    expect(hints).not.toHaveTextContent("Drag");
+  });
+
   it("says what Escape does", async () => {
     await show();
     const hints = () => screen.getByTestId("jira-hints").textContent;

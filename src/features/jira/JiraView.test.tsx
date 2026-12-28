@@ -41,6 +41,7 @@ import {
   jiraRow,
   OTHER_SITE,
   SITE,
+  STATUSES,
   teamPage,
 } from "@/test/jiraApi";
 import * as detection from "@/platform/detection";
@@ -1469,6 +1470,33 @@ describe("an issue that Claude works on", () => {
       expect.stringContaining("Hello"),
       null,
     );
+  });
+
+  it("is not given from the question of another card", async () => {
+    const { user } = await show();
+    act(() => jira().setBoard(true));
+    await user.click(row("ABC-1"));
+    await user.type(note(), "Hello");
+    act(() => {
+      jira().setDraft("ABC-1", {
+        ...jira().drafts["ABC-1"]!,
+        projectId: "shop",
+      });
+    });
+    api.move.mockReturnValueOnce(new Promise(() => undefined));
+    const give = () => user.keyboard("{Meta>}{Enter}{/Meta}");
+    act(() => jira().putCard("ABC-2", STATUSES[1]));
+    await user.click(
+      within(place("ABC-2")).getByRole("button", { name: "Change" }),
+    );
+    expect(within(place("ABC-2")).getByRole("status")).toHaveFocus();
+    await give();
+    expect(launchIssue).not.toHaveBeenCalled();
+    expect(screen.getByTestId("jira-hints")).not.toHaveTextContent("Claude");
+    // From the issue itself, it is.
+    act(() => row("ABC-1").focus());
+    await give();
+    expect(launchIssue).toHaveBeenCalledOnce();
   });
 
   it("is given once while Claude starts, wherever one looks", async () => {

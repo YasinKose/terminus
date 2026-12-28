@@ -1405,6 +1405,8 @@
       "starting": "Claude başlıyor",
       "startingText": "Metin, yeni terminalde Claude'a gidiyor.",
       "mayAsk": "Claude terminalde bir şey soruyor olabilir.",
+      "stopWaiting": "Beklemeyi bırak",
+      "goesOn": "Terminal açık kalır. Claude orada yine de başlarsa iş o terminale bağlanır.",
       "openIssue": "İşi aç: {{key}} {{title}}"
     },
     "setup": {

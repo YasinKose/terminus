@@ -109,10 +109,13 @@ export function StartingTerminal({
   start: { terminal, since },
   compact,
   isStop,
+  onGiveUp,
 }: {
   start: JiraStart;
   compact: boolean;
   isStop?: boolean;
+  /** The user does not want to wait for it any more. */
+  onGiveUp?: () => void;
 }) {
   const { t } = useTranslation();
   const isLong = useIsLong(since, !compact);
@@ -142,6 +145,18 @@ export function StartingTerminal({
       }
     >
       <GoButton sessionId={terminal} variant={isLong ? "default" : "outline"} />
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        className={ACTION}
+        disabled={terminal === null}
+        aria-description={t("jira.work.goesOn")}
+        title={t("jira.work.goesOn")}
+        onClick={onGiveUp}
+      >
+        {t("jira.work.stopWaiting")}
+      </Button>
     </Frame>
   );
 }

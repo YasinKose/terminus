@@ -51,7 +51,7 @@ import {
   setJiraApi,
   useJiraStore,
 } from "./jiraStore";
-import { launchIssue } from "./launch";
+import { launchIssue, stopWaiting } from "./launch";
 import { NEW_DRAFT } from "./prompt";
 
 const link: JiraLink = { site: SITE, key: "ABC-1", title: "Refund twice" };
@@ -662,6 +662,71 @@ describe("while Claude starts", () => {
     );
     expect(jira().failed).toEqual({});
     warning.mockRestore();
+  });
+
+  describe("and the user does not wait for it any more", () => {
+    /** The first start, given up once its terminal is open. */
+    const giveUp = async () => {
+      const start = startLater();
+      const launched = launch();
+      await settle();
+      const id = await runShell();
+      stopWaiting(link);
+      expect(jira().starting).toEqual({});
+      expect(jira().drafts["ABC-1"]?.note).toBe("Mind the tests");
+      expect(leaves("w1").map((leaf) => leaf.id)).toContain(id);
+      return { start, launched, id };
+    };
+
+    it("still links the issue when Claude runs after all", async () => {
+      const { start, launched, id } = await giveUp();
+      await start.answer();
+      expect(launched).toEqual({ isDone: true });
+      expect(memory().entries[id]?.jira).toEqual(link);
+      expect(jira().drafts["ABC-1"]).toBeUndefined();
+    });
+
+    it("keeps what they have written since", async () => {
+      const { start, id } = await giveUp();
+      const since = { ...NEW_DRAFT, note: "Something else" };
+      jira().setDraft("ABC-1", since);
+      await start.answer();
+      expect(memory().entries[id]?.jira).toEqual(link);
+      expect(jira().drafts["ABC-1"]).toEqual(since);
+    });
+
+    it("leaves the issue to the terminal that has got it since", async () => {
+      const warning = vi.spyOn(toast, "warning");
+      const { start, id } = await giveUp();
+      const second = launch();
+      await settle();
+      const next = await runShell();
+      expect(memory().entries[next]?.jira).toEqual(link);
+      expect(second).toEqual({ isDone: true });
+
+      await start.answer();
+      expect(memory().entries[next]?.jira).toEqual(link);
+      expect(memory().entries[id]?.jira).toBeUndefined();
+      expect(warning).toHaveBeenCalledExactlyOnceWith(
+        "ABC-1 could not be linked to its terminal",
+        expect.anything(),
+      );
+      warning.mockRestore();
+    });
+
+    it("says nothing when it fails, also not at the next start", async () => {
+      const { start, launched } = await giveUp();
+      const again = startLater();
+      launch();
+      await settle();
+      const next = await runShell();
+      await start.fail(jiraError("JIRA_START_UNCONFIRMED"));
+      expect(launched).toEqual({ isDone: true });
+      expect(jira().failed).toEqual({});
+      expect(jira().starting[issueId(link)]).toMatchObject({ terminal: next });
+      await again.answer();
+      expect(memory().entries[next]?.jira).toEqual(link);
+    });
   });
 
   it("waits with the link until it is known whether Terminus quits", async () => {

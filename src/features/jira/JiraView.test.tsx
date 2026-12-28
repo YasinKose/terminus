@@ -1477,6 +1477,47 @@ describe("an issue that Claude works on", () => {
     expect(box()).toBeVisible();
   });
 
+  it("is given again by who does not wait for the start any more", async () => {
+    const { user } = await show();
+    const stopWaiting = () =>
+      within(work()!).getByRole("button", { name: "Stop waiting" });
+    await user.click(row("ABC-1"));
+    await user.type(note(), "Hello");
+    // There is nothing yet that could go on without them.
+    starts("ABC-1", null);
+    expect(stopWaiting()).toBeDisabled();
+    starts("ABC-1", "t1");
+    expect(stopWaiting()).toHaveAccessibleDescription(/stays open/);
+    await user.click(stopWaiting());
+    expect(work()).toBeNull();
+    expect(note()).toHaveValue("Hello");
+    expect(note()).toHaveFocus();
+    expect(jira().starting).toEqual({});
+
+    // Also when another terminal has it, in which nothing runs any more.
+    link("ABC-1");
+    starts("ABC-1", "t2");
+    await user.click(stopWaiting());
+    expect(note()).toHaveValue("Hello");
+    expect(note()).toHaveFocus();
+    await user.click(within(box()!).getByRole("button", { name: "Cancel" }));
+    expect(work()).toHaveTextContent("Refunds");
+  });
+
+  it("does not lose the keyboard when it cannot be given again", async () => {
+    const { user } = await show();
+    await user.click(row("ABC-1"));
+    starts("ABC-1", "t1");
+    api.issue.mockResolvedValue(jiraIssue("ABC-1", { status: DONE }));
+    await act(() => jira().refresh(true));
+    await user.click(
+      within(work()!).getByRole("button", { name: "Stop waiting" }),
+    );
+    expect(work()).toBeNull();
+    expect(box()).toBeNull();
+    expect(screen.getByRole("group", { name: "ABC-1" })).toHaveFocus();
+  });
+
   it("says after a while that Claude may be asking something", async () => {
     await show();
     await act(() => jira().select("ABC-1"));

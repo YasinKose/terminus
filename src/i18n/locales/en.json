@@ -1408,6 +1408,8 @@
       "starting": "Claude is starting",
       "startingText": "The text goes to Claude in the new terminal.",
       "mayAsk": "Claude may be asking something in the terminal.",
+      "stopWaiting": "Stop waiting",
+      "goesOn": "The terminal stays open. If Claude still starts there, the issue is linked to it.",
       "openIssue": "Open the issue: {{key}} {{title}}"
     },
     "setup": {

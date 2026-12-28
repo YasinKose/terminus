@@ -33,7 +33,7 @@ import { IssueMark } from "./IssueMarks";
 import { IssueText } from "./IssueText";
 import { neededStep, rowOf, useJiraStore } from "./jiraStore";
 import { JiraButton } from "./JiraButton";
-import { launchIssue } from "./launch";
+import { launchIssue, stopWaiting } from "./launch";
 import { LinkedTerminal, StartingTerminal } from "./LinkedTerminal";
 import { Failure } from "./Notices";
 import { PersonMark } from "./PersonMark";
@@ -265,6 +265,11 @@ function Work({
     // The box takes the keyboard.
     useJiraStore.setState({ giving: issueKey });
   };
+  const giveUp = () => {
+    onLeave();
+    if (site !== null) stopWaiting({ site, key: issueKey });
+    if (canStart) giveAgain();
+  };
 
   return (
     <>
@@ -276,7 +281,12 @@ function Work({
           : null}
       </p>
       {start ? (
-        <StartingTerminal key={start.since} start={start} compact={false} />
+        <StartingTerminal
+          key={start.since}
+          start={start}
+          compact={false}
+          onGiveUp={giveUp}
+        />
       ) : isBox ? (
         <ClaudeBox
           issue={issue}

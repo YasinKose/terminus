@@ -71,40 +71,63 @@ fn told(reason: &str) -> Option<String> {
     says_something.then(|| reason.chars().take(MAX_REASON_CHARS).collect())
 }
 
-/// `acli` says that Jira has not changed a status.
-#[derive(Debug, PartialEq)]
-pub(super) struct Refusal {
-    /// The sentence of Jira, in the language of the account. What `acli` itself
-    /// says is English for everybody, and tells the user nothing.
-    pub why: Option<String>,
-}
-
-/// Its report is described nowhere, and an error can come after the change has
-/// worked. So this only gives a reason: what has changed, the issue itself says.
-pub(super) fn refusal(output: &Output) -> Option<Refusal> {
+/// The sentence with which Jira has refused to change a status, in the language of
+/// the account. None when only `acli` says that something went wrong: Jira can have
+/// heard of the change all the same. Its report is described nowhere, and an error
+/// can come after the change has worked, so what has changed only the issue itself
+/// says.
+pub(super) fn refusal(output: &Output) -> Option<String> {
     let report: Option<Value> = serde_json::from_slice(&output.stdout).ok();
     let failure = report.as_ref().and_then(failure_in);
-    let has_ended_well = output.status.success();
-    if has_ended_well && failure.is_none() {
-        return None;
-    }
-    let mut reasons = vec![failure.flatten().map(|why| plain(why.as_bytes()))];
-    if !has_ended_well {
-        let reason = reason(&output.stderr);
-        // The sentence of Jira is elsewhere then.
-        let is_of_acli = reason == "command execution failed" || known_cause(&reason).is_some();
+    let mut reasons = vec![failure.map(|why| plain(why.as_bytes()))];
+    if !output.status.success() {
         let said = plain(&output.stdout);
         let mut lines = said.lines().map(str::trim);
         let marked = lines.find_map(|line| line.strip_prefix('✗'));
-        let marked = marked.map(str::to_owned);
-        reasons.extend([(!is_of_acli).then_some(reason), marked]);
+        reasons.extend([Some(reason(&output.stderr)), marked.map(str::to_owned)]);
     }
-    let why = reasons.into_iter().flatten().find_map(|why| told(&why));
-    Some(Refusal { why })
+    let reasons = reasons.into_iter().flatten();
+    reasons
+        .filter(|reason| !is_of_acli(reason))
+        .find_map(|reason| told(&reason))
 }
 
-/// Whether a report says that nothing has changed, and the reason if it has one.
-fn failure_in(report: &Value) -> Option<Option<&str>> {
+/// Whether `acli` says this itself, or what it is written with (Go): that it could
+/// not reach Jira, for example, or that it has crashed. In English for everybody.
+fn is_of_acli(reason: &str) -> bool {
+    const SIGNS: [&str; 20] = [
+        "command execution failed",
+        "request failed with status",
+        // Before the address that did not answer.
+        "Get \"http",
+        "Post \"http",
+        "Put \"http",
+        "dial tcp",
+        "read tcp",
+        "write tcp",
+        "net/http",
+        "http2:",
+        "tls:",
+        "x509:",
+        "i/o timeout",
+        "deadline exceeded",
+        "context canceled",
+        "connection reset",
+        "connection refused",
+        "broken pipe",
+        "no such host",
+        "network is unreachable",
+    ];
+    let reason = reason.trim();
+    known_cause(reason).is_some()
+        || SIGNS.iter().any(|sign| reason.contains(sign))
+        || reason.ends_with("EOF")
+        || reason.starts_with("panic:")
+        || reason.starts_with("fatal error:")
+}
+
+/// Why a report says that nothing has changed.
+fn failure_in(report: &Value) -> Option<&str> {
     const ERRORS: [&str; 3] = ["error", "errors", "errorMessages"];
     let results = report.get("results").unwrap_or(report);
     let results = results
@@ -118,13 +141,9 @@ fn failure_in(report: &Value) -> Option<Option<&str>> {
     let has_failed = |result: &&Value| {
         result["status"] == "FAILURE" || ERRORS.iter().any(|name| says_something(&result[name]))
     };
-    if let Some(result) = results().find(has_failed) {
-        let mut reasons = ["message"].iter().chain(&ERRORS);
-        return Some(reasons.find_map(|name| sentence_in(&result[name])));
-    }
-    let count = |name: &str| report[name].as_u64();
-    let is_none_of_some = count("successCount") == Some(0) && count("totalCount") > Some(0);
-    is_none_of_some.then_some(None)
+    let result = results().find(has_failed)?;
+    let mut reasons = ["message"].iter().chain(&ERRORS);
+    reasons.find_map(|name| sentence_in(&result[name]))
 }
 
 fn says_something(value: &Value) -> bool {
@@ -882,9 +901,9 @@ mod tests {
 
     #[test]
     fn knows_a_change_that_was_refused() {
-        let told = |output: Output| refusal(&output).map(|refusal| refusal.why);
-        // Without a sentence there is none to show.
-        let refused = |sentence: &str| Some(Some(sentence.to_owned()).filter(|it| !it.is_empty()));
+        let told = |output: Output| refusal(&output);
+        // Without a sentence of Jira nobody knows what it has done.
+        let refused = |sentence: &str| Some(sentence.to_owned()).filter(|it| !it.is_empty());
         const NO_REASON: &str = "";
         for (report, sentence) in [
             (
@@ -960,6 +979,36 @@ mod tests {
                 "Not so.",
             ),
             ("✗ {\"key\":\"ABC-1\"}", GENERIC, NO_REASON),
+            // The change can have come to Jira before that.
+            (
+                "",
+                r#"✗ Error: Post "https://example.org/rest": dial tcp: no such host"#,
+                NO_REASON,
+            ),
+            ("", "✗ Error: could not send: unexpected EOF", NO_REASON),
+            ("", "✗ Error: context deadline exceeded", NO_REASON),
+            (
+                "",
+                "✗ Error: read tcp 10.0.0.1:1: connection reset by peer",
+                NO_REASON,
+            ),
+            ("", "✗ Error: request failed with status 502", NO_REASON),
+            (
+                "",
+                "panic: runtime error: index out of range\n\ngoroutine 1:",
+                NO_REASON,
+            ),
+            (
+                r#"{"results":[{"status":"FAILURE","message":"net/http: TLS handshake timeout"}]}"#,
+                GENERIC,
+                NO_REASON,
+            ),
+            // Words of Jira can be like those.
+            (
+                "",
+                "✗ Error: The field 'Timeout' of the network is required.",
+                "The field 'Timeout' of the network is required.",
+            ),
         ] {
             let output = ended(false, stdout, stderr);
             assert_eq!(told(output), refused(sentence), "{stdout} {stderr}");

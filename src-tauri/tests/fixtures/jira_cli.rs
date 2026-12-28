@@ -35,6 +35,8 @@
 //!     - Refused: it ends with an error (`refused`, or `unnamed` with its sentence
 //!       only among what it says), or well with a report of a `failure` or with
 //!       `counts` of none. With `works` it has changed all the same.
+//!     - Nobody knows: it finds no way to Jira (`offline`), `crashes`, or only
+//!       says that it was `vague`ly wrong. Nothing has changed without `works`.
 //!     - It works, but the report is `empty`, `strange` or `broken`, or the issue
 //!       is `lost` afterwards: it cannot be read.
 //!     - `nothing` changes, whatever it says.
@@ -426,9 +428,11 @@ fn change(key: &str, status: &str) -> Answer {
             r#"{{"results":[{{"id":"{key}","status":"{result}","message":"{message}"}}],"totalCount":1,"successCount":{worked}}}"#
         )
     };
-    let is_refused = ["refused", "unnamed", "failure", "counts"]
-        .into_iter()
-        .any(moves);
+    let is_refused = [
+        "refused", "unnamed", "failure", "counts", "offline", "crashes", "vague",
+    ]
+    .into_iter()
+    .any(moves);
     let works = !moves("nothing") && (!is_refused || moves("works"));
     if let Some(folder) = notes().filter(|_| works) {
         std::fs::write(folder.join(format!("status-{key}")), status).unwrap();
@@ -442,6 +446,17 @@ fn change(key: &str, status: &str) -> Answer {
     }
     if moves("failure") {
         return Ok(report("FAILURE", &why, 0));
+    }
+    if moves("offline") {
+        let address = format!("https://{}/rest/api/3/issue/{key}/transitions", site());
+        return Err(format!(r#"Post "{address}": dial tcp: lookup example: no such host"#));
+    }
+    if moves("crashes") {
+        eprintln!("panic: runtime error: invalid memory address\n\ngoroutine 1 [running]:");
+        std::process::exit(2);
+    }
+    if moves("vague") {
+        return Err("command execution failed".into());
     }
     if moves("counts") {
         return Ok(r#"{"totalCount":1,"successCount":0}"#.into());

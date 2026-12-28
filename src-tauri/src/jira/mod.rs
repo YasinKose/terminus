@@ -423,9 +423,9 @@ impl Jira {
     /// Gives an issue another status, which the user has confirmed. It is sent at
     /// most once. After that the issue itself decides, and only three things come
     /// back: the status that it has now, `JIRA_REFUSED` when it has another one and
-    /// `acli` says so, too, or else `JIRA_UNCONFIRMED`. The sentence of Jira is in
-    /// the details of both, if there is one. Closing the view does not end it, but
-    /// then the issue is not looked at any more.
+    /// Jira has said why, or else `JIRA_UNCONFIRMED`. That sentence of Jira is in the
+    /// details, also when the issue could not be read. Closing the view does not end
+    /// it, but then the issue is not looked at any more.
     pub fn change(
         &self,
         env: &LoginEnvironment,
@@ -459,9 +459,7 @@ impl Jira {
             ),
         };
         Err(ErrorPayload {
-            details: refusal
-                .and_then(|refusal| refusal.why)
-                .map(serde_json::Value::from),
+            details: refusal.map(serde_json::Value::from),
             ..error(code, message)
         })
     }
@@ -1328,6 +1326,9 @@ mod tests {
             "unnamed,works",
             "failure,works",
             "counts,works",
+            "offline,works",
+            "crashes,works",
+            "vague,works",
         ];
         for how in [&["", "empty", "strange", "broken"][..], &refusals].concat() {
             let stage = Stage::new();
@@ -1363,8 +1364,11 @@ mod tests {
         const REFUSED: &str = "JIRA_REFUSED";
         for (how, code, sentence) in [
             ("failure", REFUSED, SENTENCE),
-            // That is not a sentence of Jira.
-            ("counts", REFUSED, None),
+            // Jira has said nothing, and could still do it.
+            ("counts", "JIRA_UNCONFIRMED", None),
+            ("offline", "JIRA_UNCONFIRMED", None),
+            ("crashes", "JIRA_UNCONFIRMED", None),
+            ("vague", "JIRA_UNCONFIRMED", None),
             ("refused", REFUSED, SENTENCE),
             ("unnamed", REFUSED, SENTENCE),
             // It says so, but the issue does not.
@@ -1567,9 +1571,8 @@ mod tests {
             quit.join().unwrap();
             assert_eq!(code(change.join().unwrap()), "JIRA_UNCONFIRMED");
         });
-        let has_ended = |note: &stand_in::Note| {
-            !note.has_started && note.args == transition("ABC-1", "Done")
-        };
+        let has_ended =
+            |note: &stand_in::Note| !note.has_started && note.args == transition("ABC-1", "Done");
         assert!(stage.notes().iter().any(has_ended));
         // Whose Jira it is, and the change. Nobody is there for the rest.
         assert_eq!(calls(&stage).len() - before, 2);

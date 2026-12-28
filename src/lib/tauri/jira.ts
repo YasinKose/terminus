@@ -91,13 +91,13 @@ export interface JiraApi {
    * `cancel` does not end it, but then nobody looks whether it has worked. That is
    * not known after `JIRA_UNCONFIRMED`, and after `JIRA_PROCESS`. After any other
    * error nothing has changed:
-   * - `JIRA_REFUSED`: acli says so, and the issue has another status.
+   * - `JIRA_REFUSED`: Jira has said why, and the issue has another status.
    * - `JIRA_CONTEXT`: acli is logged in to another account by now.
    * - `JIRA_STATUS`: Rust sends no such name, for example one that begins with "-".
    * - `JIRA_BUSY`: another change still goes on.
    *
-   * The details of `JIRA_REFUSED` and `JIRA_UNCONFIRMED` are the sentence of Jira,
-   * if it gave one.
+   * The details of `JIRA_REFUSED` are that sentence of Jira. `JIRA_UNCONFIRMED`
+   * has it, too, when Jira gave one and only the issue could not be read.
    */
   move(
     context: JiraContext,

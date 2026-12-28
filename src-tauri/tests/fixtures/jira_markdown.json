@@ -157,6 +157,36 @@
       "adf": {"type": "doc", "version": 1, "content": [{"type": "paragraph", "content": [{"type": "text", "text": "a"}]}, {"type": "rule"}, {"type": "paragraph", "content": [{"type": "text", "text": "---"}]}, {"type": "paragraph", "content": [{"type": "text", "text": "| a |"}, {"type": "hardBreak"}, {"type": "text", "text": "| --- |"}]}]},
       "markdown": "a\n\n---\n\n\\---\n\n| a |\n\\| --- |",
       "drawn": [{"kind": "paragraph", "children": ["a"]}, {"kind": "rule"}, {"kind": "paragraph", "children": ["---"]}, {"kind": "paragraph", "children": ["| a |", {"kind": "break"}, "| --- |"]}]
+    },
+    {
+      "name": "a block of code in several parts",
+      "adf": {"type": "doc", "version": 1, "content": [{"type": "codeBlock", "content": [{"type": "text", "text": "if a:"}, {"type": "text", "text": "\n"}, {"type": "text", "text": "    "}, {"type": "text", "text": "b"}, {"type": "hardBreak"}, {"type": "text", "text": "c\r\n"}, {"type": "text", "text": "d"}]}, {"type": "codeBlock", "content": [{"type": "text", "text": "\n"}, {"type": "text", "text": "  "}]}]},
+      "markdown": "```\nif a:\n    b\nc\nd\n```",
+      "drawn": [{"kind": "code", "text": "if a:\n    b\nc\nd"}]
+    },
+    {
+      "name": "addresses with characters that nobody sees or that turn the others around",
+      "adf": {"type": "doc", "version": 1, "content": [{"type": "paragraph", "content": [{"type": "text", "text": "a", "marks": [{"type": "link", "attrs": {"href": "https://\u202e@example.org/=x?nigol/ten.elpmaxe"}}]}]}, {"type": "paragraph", "content": [{"type": "text", "text": "b", "marks": [{"type": "link", "attrs": {"href": "https://example.org/c\u200bd"}}]}]}, {"type": "paragraph", "content": [{"type": "text", "text": "c", "marks": [{"type": "link", "attrs": {"href": "https://exam\u200bple.org/"}}]}]}]},
+      "markdown": "[a](https://%E2%80%AE@example.org/=x?nigol/ten.elpmaxe)\n\n[b](https://example.org/c%E2%80%8Bd)\n\n[c](https://example.org/)",
+      "drawn": [{"kind": "paragraph", "children": [{"kind": "link", "url": "https://%E2%80%AE@example.org/=x?nigol/ten.elpmaxe", "children": ["a"]}]}, {"kind": "paragraph", "children": [{"kind": "link", "url": "https://example.org/c%E2%80%8Bd", "children": ["b"]}]}, {"kind": "paragraph", "children": [{"kind": "link", "url": "https://example.org/", "children": ["c"]}]}]
+    },
+    {
+      "name": "a row without cells, below ones that are as high as two",
+      "adf": {"type": "doc", "version": 1, "content": [{"type": "table", "content": [{"type": "tableRow", "content": [{"type": "tableCell", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "a"}]}]}, {"type": "tableCell", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "b"}]}]}]}, {"type": "tableRow", "content": [{"type": "tableCell", "attrs": {"rowspan": 2}, "content": [{"type": "paragraph", "content": [{"type": "text", "text": "c"}]}]}, {"type": "tableCell", "attrs": {"rowspan": 2}, "content": [{"type": "paragraph", "content": [{"type": "text", "text": "d"}]}]}]}, {"type": "tableRow", "content": []}, {"type": "tableRow", "content": [{"type": "tableCell", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "e"}]}]}, {"type": "tableCell", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "f"}]}]}]}]}]},
+      "markdown": "| a | b |\n| --- | --- |\n| c | d |\n|  |\n| e | f |",
+      "drawn": [{"kind": "table", "head": [["a"], ["b"]], "rows": [[["c"], ["d"]], [[]], [["e"], ["f"]]]}]
+    },
+    {
+      "name": "null for what a node does not have",
+      "adf": {"type": "doc", "version": 1, "content": [{"type": "paragraph", "attrs": null, "marks": null, "content": [{"type": "text", "text": "a", "marks": null, "attrs": null, "content": null}]}, {"type": "paragraph", "content": null}, {"type": "rule", "text": null}]},
+      "markdown": "a\n\n---",
+      "drawn": [{"kind": "paragraph", "children": ["a"]}, {"kind": "rule"}]
+    },
+    {
+      "name": "two lists with numbers and nothing between them",
+      "adf": {"type": "doc", "version": 1, "content": [{"type": "orderedList", "attrs": {"order": 1}, "content": [{"type": "listItem", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "a"}]}]}, {"type": "listItem", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "b"}]}]}]}, {"type": "paragraph", "content": []}, {"type": "orderedList", "attrs": {"order": 1}, "content": [{"type": "listItem", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "c"}]}]}]}]},
+      "markdown": "1. a\n2. b\n\n1. c",
+      "drawn": [{"kind": "list", "start": 1, "items": [[{"kind": "paragraph", "children": ["a"]}], [{"kind": "paragraph", "children": ["b"]}]]}, {"kind": "list", "start": 1, "items": [[{"kind": "paragraph", "children": ["c"]}]]}]
     }
   ]
 }

@@ -10,7 +10,8 @@ use serde_json::Value;
 use super::adf::markdown;
 use super::run::valid_key;
 use super::{
-    dates, error, JiraCategory, JiraComment, JiraIssue, JiraRef, JiraRow, JiraStatus, JiraSubtask,
+    dates, error, or_nothing, JiraCategory, JiraComment, JiraIssue, JiraRef, JiraRow, JiraStatus,
+    JiraSubtask,
 };
 use crate::ErrorPayload;
 
@@ -46,15 +47,27 @@ pub(super) fn said(output: Output) -> Result<Vec<u8>, ErrorPayload> {
     if NO_NETWORK.contains(&reason) {
         return Err(error("JIRA_NETWORK", "acli could not reach Jira"));
     }
-    let reason = without_secrets(reason);
+    let reason = without_secrets(before_json(reason));
     Err(error(
         "JIRA_RESPONSE",
-        if reason.is_empty() || reason.starts_with(['{', '[']) {
-            "acli ended with an error".to_owned()
-        } else {
+        if reason.contains(char::is_alphanumeric) {
             reason.chars().take(MAX_REASON_CHARS).collect()
+        } else {
+            "acli ended with an error".to_owned()
         },
     ))
+}
+
+/// Raw answers hold texts of issues. Sentences have quotes and brackets, too,
+/// but not like this.
+fn before_json(line: &str) -> &str {
+    let begins = ["{", "[{", "[\""]
+        .into_iter()
+        .filter_map(|it| line.find(it));
+    match begins.min() {
+        Some(begin) => line[..begin].trim_end_matches([' ', ':', '[']),
+        None => line,
+    }
 }
 
 /// Whether a query was refused because this Jira knows no sprints. Its sentence
@@ -86,13 +99,15 @@ fn plain(said: &[u8]) -> String {
     text
 }
 
-fn is_invisible(char: char) -> bool {
+/// Or turns the characters around it.
+pub(super) fn is_invisible(char: char) -> bool {
     char.is_control()
+        || matches!(char, '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{feff}')
         || matches!(char, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}')
-        || matches!(char, '\u{2060}'..='\u{2069}' | '\u{feff}')
+        || matches!(char, '\u{2060}'..='\u{206f}' | '\u{e0000}'..='\u{e007f}')
 }
 
-/// Keys, passwords and addresses of accounts, as far as they look like it.
+/// Keys, passwords and addresses, as far as they look like it.
 fn without_secrets(line: &str) -> String {
     const NAMES: [&str; 6] = [
         "token",
@@ -102,23 +117,66 @@ fn without_secrets(line: &str) -> String {
         "apikey",
         "bearer",
     ];
-    let mut is_next = false;
-    let words = line.split_whitespace().map(|word| {
-        let name = word.to_lowercase().replace(['-', '_'], "");
+    let line = without_urls(line);
+    let mut words = Vec::new();
+    let mut is_secret = false;
+    let mut is_after_basic = false;
+    for word in line.split_whitespace() {
+        let lower = word.to_lowercase();
+        let name = lower.replace(['-', '_'], "");
         let is_named = NAMES.iter().any(|one| name.contains(one));
         let value = word.split_once([':', '=']).map(|(_, value)| value);
-        let has_value = is_named && value.is_some_and(|value| !value.is_empty());
-        let is_value = std::mem::replace(
-            &mut is_next,
-            is_named && (value == Some("") || name.ends_with("bearer")),
-        );
-        if is_value || has_value || is_address(word) || has_key(word) {
-            "…"
-        } else {
-            word
-        }
-    });
-    words.collect::<Vec<_>>().join(" ")
+        let is_hidden = is_secret
+            || is_named && value.is_some_and(|value| !value.is_empty())
+            || is_after_basic && looks_encoded(word)
+            || is_address(word)
+            || has_query(word)
+            || has_key(word);
+        // How somebody logs in stands before their password.
+        let scheme = lower.rsplit([':', '=']).next().unwrap_or_default();
+        is_after_basic = scheme == "basic";
+        is_secret = is_named && value == Some("")
+            || scheme.ends_with("bearer")
+            || is_after_basic && is_hidden;
+        words.push(if is_hidden { "…" } else { word });
+    }
+    words.join(" ")
+}
+
+/// Addresses can hold the whole query. In quotes one goes up to the last quote,
+/// also with spaces in it.
+fn without_urls(line: &str) -> String {
+    // As long as the line itself, so that places in it are the same.
+    let lower = line.to_ascii_lowercase();
+    let next = |from: usize| {
+        let begins = ["http://", "https://"].map(|it| lower[from..].find(it));
+        begins.into_iter().flatten().min().map(|at| from + at)
+    };
+    let mut text = String::new();
+    let mut from = 0;
+    while let Some(begin) = next(from) {
+        text.push_str(&line[from..begin]);
+        let quote = text.chars().last();
+        let quote = quote.filter(|char| ['"', '\''].contains(char));
+        text.push('…');
+        let end = line[begin..].find(|char: char| match quote {
+            Some(quote) => char == quote,
+            None => char.is_whitespace(),
+        });
+        from = end.map_or(line.len(), |end| begin + end);
+    }
+    text + &line[from..]
+}
+
+/// "Basic" is also a word of sentences, such as "Basic authentication".
+fn looks_encoded(word: &str) -> bool {
+    let is_strange = |char: char| char.is_ascii_uppercase() || char.is_ascii_digit() || char == '=';
+    word.chars().skip(1).any(is_strange)
+}
+
+fn has_query(word: &str) -> bool {
+    let query = word.split_once('?');
+    query.is_some_and(|(_, query)| query.contains('='))
 }
 
 fn is_address(word: &str) -> bool {
@@ -316,9 +374,12 @@ pub(super) fn issue(said: &[u8], key: &str) -> Result<Read, ErrorPayload> {
         updated: Option<String>,
         #[serde(default)]
         description: Value,
-        // Without these it would look as if there were none.
+        // A Jira can have these switched off.
+        #[serde(default, deserialize_with = "or_nothing")]
         subtasks: Vec<Record<Part>>,
+        #[serde(default, deserialize_with = "or_nothing")]
         attachment: Vec<Attachment>,
+        #[serde(default, deserialize_with = "or_nothing")]
         comment: Comments,
     }
     #[derive(Deserialize)]
@@ -334,7 +395,7 @@ pub(super) fn issue(said: &[u8], key: &str) -> Result<Read, ErrorPayload> {
     struct Attachment {
         filename: String,
     }
-    #[derive(Deserialize)]
+    #[derive(Default, Deserialize)]
     struct Comments {
         comments: Vec<Comment>,
         total: usize,
@@ -542,12 +603,11 @@ mod tests {
         for (path, other) in [
             // Another issue than the one that was asked for.
             ("/key", Some(json!("ABC-2"))),
-            // Missing is not empty.
-            ("/fields/subtasks", None),
-            ("/fields/attachment", None),
-            ("/fields/comment", None),
             ("/fields/comment/comments", None),
             ("/fields/comment/total", None),
+            ("/fields/subtasks", Some(json!({}))),
+            ("/fields/attachment", Some(json!("plan.pdf"))),
+            ("/fields/comment", Some(json!([]))),
             ("/fields/parent", Some(linked("ABC-1 or not"))),
             ("/fields/subtasks", Some(json!([linked("ABC-3")]))),
             ("/fields/description", Some(json!({ "type": "paragraph" }))),
@@ -562,6 +622,20 @@ mod tests {
         }
         for path in ["/fields/description", "/fields/parent", "/fields/updated"] {
             assert!(read_issue(&with(whole_issue(), path, None)).is_ok());
+        }
+    }
+
+    /// A Jira in which they are switched off.
+    #[test]
+    fn opens_an_issue_without_subtasks_attachments_and_comments() {
+        for other in [None, Some(Value::Null)] {
+            let mut issue = whole_issue();
+            for name in ["subtasks", "attachment", "comment"] {
+                issue = with(issue, &format!("/fields/{name}"), other.clone());
+            }
+            let read = read_issue(&issue).unwrap();
+            assert!(read.issue.subtasks.is_empty() && read.issue.attachments.is_empty());
+            assert!(read.issue.comments.is_empty() && !read.lacks_comments);
         }
     }
 
@@ -696,6 +770,36 @@ mod tests {
                 "\u{1b}[31m✗\u{1b}[0m Error: \u{1b}[1;32ma\u{202e}b\tc\u{0}\u{1b}",
                 "ab c",
             ),
+            (
+                r#"✗ Error: failed to parse JQL query: "sprint" alanı mevcut değil (ya da [gizli])."#,
+                r#"failed to parse JQL query: "sprint" alanı mevcut değil (ya da [gizli])."#,
+            ),
+            (
+                "✗ Error: Basic authentication with passwords is deprecated.",
+                "Basic authentication with passwords is deprecated.",
+            ),
+            (
+                r#"✗ Error: request failed with status 400: {"errorMessages":["Title of ABC-1"]}"#,
+                "request failed with status 400",
+            ),
+            (
+                r#"✗ Error: unexpected response: [{"key":"ABC-1"}]"#,
+                "unexpected response",
+            ),
+            (r#"✗ Error: unexpected ["Title of ABC-1"]"#, "unexpected"),
+            (
+                r#"✗ Error: Get "https://example.atlassian.net/rest/api/3/search?jql=assignee = currentUser()": dial tcp: no such host"#,
+                r#"Get "…": dial tcp: no such host"#,
+            ),
+            (
+                "✗ Error: no answer of HTTPS://example.atlassian.net/a?b=c today",
+                "no answer of … today",
+            ),
+            (
+                "✗ Error: no answer of /rest/api/3/search?jql=assignee today",
+                "no answer of … today",
+            ),
+            ("✗ Error: https://example.org/a", "acli ended with an error"),
             ("", "acli ended with an error"),
             ("✗ Error: {\"key\": \"ABC-1\"}", "acli ended with an error"),
         ] {
@@ -721,6 +825,13 @@ mod tests {
             ("token=abc api_key: abc, password:abc", "… api_key: … …"),
             ("key ATATT3xFfGF0abcdefghijk9 is old", "key … is old"),
             ("https://ada:abc@example.org/a", "…"),
+            (
+                "Authorization: Basic abc failed",
+                "Authorization: … … failed",
+            ),
+            ("Authorization:Basic abc failed", "… … failed"),
+            ("Authorization=Bearer abc failed", "… … failed"),
+            ("sent Basic YTpi to it", "sent Basic … to it"),
             (
                 "Field 'customfield_10020' @ada ABC-12345",
                 "Field 'customfield_10020' @ada ABC-12345",

@@ -6,8 +6,8 @@
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use super::answers::unreadable;
-use super::dates;
+use super::answers::{is_invisible, unreadable};
+use super::{dates, or_nothing};
 use crate::ErrorPayload;
 
 /// Alone in its line, for what only Jira can show.
@@ -38,13 +38,13 @@ pub(super) fn markdown(value: &Value) -> Result<String, ErrorPayload> {
 struct Node {
     #[serde(rename = "type")]
     kind: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_nothing")]
     text: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_nothing")]
     attrs: Map<String, Value>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_nothing")]
     marks: Vec<Node>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_nothing")]
     content: Vec<Node>,
 }
 
@@ -59,6 +59,15 @@ impl Node {
 
     fn is_list(&self) -> bool {
         ["bulletList", "orderedList", "taskList", "decisionList"].contains(&self.kind.as_str())
+    }
+
+    /// Its part of a block of code, in which spaces and breaks count as well.
+    fn code(&self) -> Option<String> {
+        match self.kind.as_str() {
+            "text" => Some(self.text.clone()),
+            "hardBreak" => Some("\n".to_owned()),
+            _ => self.words(),
+        }
     }
 
     /// What one sees of a node without others in it, such as a name or a date.
@@ -164,8 +173,9 @@ impl Text {
             }
             "codeBlock" => {
                 self.end();
-                let text: String = node.content.iter().filter_map(Node::words).collect();
-                if !text.is_empty() {
+                let parts = node.content.iter().filter_map(Node::code);
+                let text = parts.collect::<String>();
+                if !text.trim().is_empty() {
                     let language = node.attr("language");
                     let is_name =
                         |char: char| char.is_ascii_alphanumeric() || "+-#._".contains(char);
@@ -411,8 +421,9 @@ fn web_url(address: &str) -> Option<String> {
     if !matches!(url.scheme(), "http" | "https") || !url.has_host() {
         return None;
     }
-    // As somebody wrote it, that is easier to read.
-    let is_strange = |char: char| char.is_whitespace() || char.is_control() || char == '\u{feff}';
+    // As somebody wrote it, that is easier to read. But not with characters that
+    // make it look like another one.
+    let is_strange = |char: char| char.is_whitespace() || is_invisible(char);
     let has_host = address.split_once("://").is_some_and(|(_, rest)| {
         !rest.starts_with(['/', '?', '#', '\\']) && !address.contains(is_strange)
     });
@@ -491,12 +502,17 @@ fn written_table(rows: &[Vec<Line>]) -> String {
     let mut lines = Vec::new();
     for (index, row) in rows.iter().enumerate() {
         let mut line = "|".to_owned();
+        // Larger ones above can leave no cell to it, and a line without one would
+        // end the table.
+        if row.is_empty() {
+            line.push_str("  |");
+        }
         for cell in row {
             let cell = escaped(&with_marks(std::slice::from_ref(cell)), false);
             line.push_str(&format!(" {} |", cell.replace('|', "\\|")));
         }
         if index == 0 {
-            line.push_str(&"  |".repeat(width - row.len()));
+            line.push_str(&"  |".repeat(width - row.len().max(1)));
         }
         lines.push(line);
         if index == 0 {

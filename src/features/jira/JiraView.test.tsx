@@ -555,11 +555,12 @@ describe("an issue", () => {
     const table = screen.getByRole("table");
     const heads = within(table).getAllByRole("columnheader");
     expect(heads.map((head) => head.textContent)).toEqual(["Field", "Kind"]);
-    const cells = within(table)
-      .getAllByRole("cell")
-      .map((cell) => cell.textContent);
-    // A row that is too short gets the rest of its cells.
-    expect(cells).toEqual(["", "name", "a | b", "page", "short", "", ""]);
+    const cells = within(table).getAllByRole("cell");
+    expect(cells.map((cell) => cell.textContent)).toEqual(
+      ["", "name", "a | b", "page", "short", ""],
+    );
+    // One takes the place of all that a row does not have.
+    expect(cells.at(-1)).toHaveAttribute("colspan", "2");
     expect(within(table).getByText("name").tagName).toBe("STRONG");
     expect(within(table).getByText("a | b").tagName).toBe("CODE");
     expect(container.querySelector("hr")).toBeInTheDocument();
@@ -570,6 +571,17 @@ describe("an issue", () => {
     expect(box).toContainElement(table);
     await userEvent.tab();
     expect(within(table).getByRole("link", { name: "page" })).toHaveFocus();
+  });
+
+  it("draws no more cells of a table than it has", () => {
+    const line = (cells: number, words: string) =>
+      `|${` ${words} |`.repeat(cells)}`;
+    const { container } = withText(
+      [line(500, "a"), line(500, "---"), ...Array(300).fill("| b |")].join(
+        "\n",
+      ),
+    );
+    expect(container.querySelectorAll("th, td")).toHaveLength(500 + 2 * 300);
   });
 
   it("draws lists that are far too deep", () => {

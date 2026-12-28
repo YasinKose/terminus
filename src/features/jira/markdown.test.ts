@@ -162,7 +162,7 @@ describe("blocks", () => {
           "  - f",
           "  ```",
           "",
-          "3. g",
+          "9. g",
           "10. h",
           "    - i",
         ].join("\n"),
@@ -185,7 +185,7 @@ describe("blocks", () => {
       },
       {
         kind: "list",
-        start: 3,
+        start: 9,
         items: [
           [paragraph("g")],
           [
@@ -266,6 +266,20 @@ describe("blocks", () => {
       },
       paragraph(marker),
       paragraph(`in ${marker}`),
+    ]);
+  });
+
+  it("begins another list where the numbers do not go on", () => {
+    const list = (start: number, ...items: string[]) => ({
+      kind: "list",
+      start,
+      items: items.map((item) => [paragraph(item)]),
+    });
+    expect(parseMarkdown("2. a\n3. b\n7. c\n1. d\n1. e")).toEqual([
+      list(2, "a", "b"),
+      list(7, "c"),
+      list(1, "d"),
+      list(1, "e"),
     ]);
   });
 

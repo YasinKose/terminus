@@ -7,7 +7,7 @@ mod dates;
 mod run;
 
 use parking_lot::{Mutex, MutexGuard};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::pty::LoginEnvironment;
 use crate::ErrorPayload;
@@ -364,6 +364,13 @@ fn error(code: &'static str, message: impl Into<String>) -> ErrorPayload {
         details: None,
         recoverable: true,
     }
+}
+
+/// Null says the same as nothing at all.
+fn or_nothing<'de, D: Deserializer<'de>, T: Deserialize<'de> + Default>(
+    value: D,
+) -> Result<T, D::Error> {
+    Ok(Option::deserialize(value)?.unwrap_or_default())
 }
 
 /// The program of `tests/fixtures/jira_cli.rs` in the place of `acli`. What it

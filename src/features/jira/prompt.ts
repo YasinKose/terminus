@@ -72,6 +72,26 @@ const imported = (text: string): string =>
     .replace(MODE_WORD, "$& ")
     .trim();
 
+/** What can stand before the words of a line: items, and what is in them. */
+const PLACE_IN_LISTS = /^(?: |[-*+] +|\d{1,9}\. +)*/;
+
+/** With `note` where only Jira can show something. In code it is only code. */
+function withNotes(text: string, note: string): string {
+  let fence = "";
+  const lines = withLineFeeds(text).split("\n").map((line) => {
+    if (fence) {
+      const isEnd = /^ *(`+) *$/.exec(line);
+      if (isEnd && isEnd[1].length >= fence.length) fence = "";
+      return line;
+    }
+    const words = line.replace(PLACE_IN_LISTS, "");
+    fence = /^(`{3,})[^`]*$/.exec(words)?.[1] ?? "";
+    if (words.trimEnd() !== UNSUPPORTED) return line;
+    return line.slice(0, line.length - words.length) + note;
+  });
+  return lines.join("\n");
+}
+
 const inOneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 
 const encoder = new TextEncoder();
@@ -100,21 +120,22 @@ export function prepare(
   if (edited !== null) return finished(key, edited, 0);
 
   const t = i18n.getFixedT(language);
-  const withNotes = (text: string) =>
-    imported(text.replaceAll(UNSUPPORTED, t("jira.give.unsupported")));
+  const unsupported = t("jira.give.unsupported");
   const names = attachments.map((name) => `- ${inOneLine(name)}`);
   const parts = [
     t(`jira.give.modes.${mode}.request`),
     withLineFeeds(note).trim(),
     imported(`${key}: ${inOneLine(title)}`),
-    withNotes(issue.description),
+    imported(withNotes(issue.description, unsupported)),
     names.length > 0
       ? `${t("jira.give.attachments")}\n${imported(names.join("\n"))}`
       : "",
   ].filter(Boolean);
   const comments = issue.comments
     .filter(({ body }) => body.trim())
-    .map(({ author, body }) => withNotes(`${inOneLine(author)}: ${body}`));
+    .map(({ author, body }) =>
+      imported(`${inOneLine(author)}: ${withNotes(body, unsupported)}`),
+    );
 
   const all = [...parts, t("jira.give.comments"), ...comments];
   let bytes = bytesOf(all.join(BETWEEN));

@@ -139,15 +139,20 @@ const MAX_SHORT_CELL = 24;
 /** As wide as it needs to be: what does not fit is scrolled to in its box. */
 function Table({ head, rows }: { head: Inline[][]; rows: Inline[][][] }) {
   const { t } = useTranslation();
-  const width = Math.max(...[head, ...rows].map((row) => row.length));
-  const cells = (row: Inline[][], isHead: boolean) =>
-    Array.from({ length: width }, (_, column) => {
-      const words = row[column] ?? [];
+  const width = [head, ...rows].reduce(
+    (widest, row) => Math.max(widest, row.length),
+    0,
+  );
+  const cells = (row: Inline[][], isHead: boolean) => {
+    // A few letters can ask for a table with very many cells that are not there.
+    const missing = width - row.length;
+    return (missing > 0 ? [...row, []] : row).map((words, column) => {
       const Cell = isHead && words.length > 0 ? "th" : "td";
       return (
         <Cell
           key={column}
           scope={Cell === "th" ? "col" : undefined}
+          colSpan={column === row.length ? missing : undefined}
           className={cn(
             "border-l border-border/50 px-2.5 py-1.5 text-left align-top first:border-l-0",
             isHead
@@ -167,6 +172,7 @@ function Table({ head, rows }: { head: Inline[][]; rows: Inline[][][] }) {
         </Cell>
       );
     });
+  };
   return (
     <div
       role="group"

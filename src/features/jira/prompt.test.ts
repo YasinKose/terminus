@@ -74,6 +74,22 @@ describe("the text for Claude", () => {
     expect(text).not.toContain("jira:unsupported");
     expect(text).toMatch(/- \(.*only Jira.*\)$/);
   });
+
+  it("says it only where something is, not where someone writes about it", () => {
+    const marker = "[[jira:unsupported]]";
+    const code = `\`\`\`\`\n${marker}\n\`\`\`\n${marker}\n\`\`\`\``;
+    const inList = `- \`\`\`js\n  ${marker}\n  \`\`\`\n\n  ${marker}`;
+    const text = textOf({
+      description: `See \`${marker}\`.\n\n${code}\n\n${inList}\n\n1. - ${marker}`,
+      comments: [comment(marker, "Ada")],
+    });
+    const note =
+      "(Here is something that only Jira can show, such as a picture.)";
+    expect(text).toContain(
+      `See \`${marker}\`.\n\n${code}\n\n- \`\`\`js\n  ${marker}\n  \`\`\`\n\n  ${note}\n\n1. - ${note}`,
+    );
+    expect(text).toMatch(/Ada: \(Here is something .*\)$/);
+  });
 });
 
 describe("words of others", () => {

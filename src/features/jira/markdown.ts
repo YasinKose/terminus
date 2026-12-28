@@ -116,9 +116,13 @@ function parseBlocks(lines: string[], depth: number): Block[] {
     } else if (depth < MAX_DEPTH && ITEM.test(line)) {
       const number = ITEM.exec(line)?.[1];
       const items: Block[][] = [];
+      let expected = Number(number);
       while (at < lines.length) {
         const item = ITEM.exec(lines[at]);
         if (!item || (item[1] === undefined) !== (number === undefined)) break;
+        // Another list right after it: its numbers are drawn as they are.
+        if (number !== undefined && Number(item[1]) !== expected) break;
+        expected += 1;
         const first = lines[at].slice(item[0].length);
         at += 1;
         // What else is in it stands below its first word.

@@ -24,6 +24,7 @@ it.each<[detection.DesktopPlatform, Place, string]>([
       covers={false}
       givesFromHere={givesFromHere}
       hasIssues
+      isCarrying={false}
     />
   );
   const { rerender } = render(footer(true));

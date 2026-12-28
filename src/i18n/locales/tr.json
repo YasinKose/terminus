@@ -1245,6 +1245,11 @@
       "first": "İlk {{limit}} iş gösteriliyor",
       "readAt": "Jira'dan {{when}} okundu"
     },
+    "board": {
+      "empty": "0 iş",
+      "emptyNamed": "{{status}}: 0 iş",
+      "unread": "Boş sütunlar okunamadı."
+    },
     "empty": {
       "assigned": "Size atanmış açık iş yok.",
       "toTeam": {
@@ -1281,7 +1286,10 @@
       "choose": "seç",
       "stepBack": "geri dön",
       "give": "Claude'a ver",
-      "copyText": "metni kopyala"
+      "copyText": "metni kopyala",
+      "cancel": "vazgeç",
+      "drag": "Sürükle",
+      "changeStatus": "durumu değiştir"
     },
     "detail": {
       "status": "Durum",

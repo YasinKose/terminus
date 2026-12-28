@@ -59,8 +59,8 @@ export const useIsReading = () =>
 
 /**
  * The status of an issue, as a button that changes it: first to choose one, and
- * then to confirm it in the same place. Only `Question` sends something to Jira,
- * and only when its button is pressed.
+ * then to confirm it in the same place. Only the button of `Question` sends
+ * something to Jira, as that of `CardQuestion` on the board.
  */
 export function StatusMenu({
   issue,
@@ -338,7 +338,7 @@ function Item({ className, ...props }: ComponentProps<"button">) {
   );
 }
 
-/** The only place from which a status is changed. */
+/** Only its button changes the status. */
 function Question({
   first,
   issueKey,

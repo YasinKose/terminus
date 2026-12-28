@@ -431,8 +431,9 @@ html[data-active-pane-highlight="on"]
   }
 }
 
-/* A row of the session list is being dragged. */
-[data-session-drag] * {
+/* A row of the session list, or a card of the Jira board, is being dragged. */
+[data-session-drag] *,
+[data-card-drag] * {
   cursor: grabbing !important;
   user-select: none;
 }

@@ -19,7 +19,7 @@ import { groupIssues } from "./groupIssues";
 import { IssueBoard } from "./IssueBoard";
 import { IssuePane } from "./IssueDetail";
 import { IssueList } from "./IssueList";
-import { useJiraStore } from "./jiraStore";
+import { isAskedSent, useJiraStore } from "./jiraStore";
 import { Notices } from "./Notices";
 import {
   firstIssue,
@@ -73,6 +73,7 @@ export function JiraView({
   const [place, setPlace] = useState<Place>("issues");
   const [isAtBox, setAtBox] = useState(true);
   const [isBoxReady, setBoxReady] = useState(false);
+  const [isCarrying, setCarrying] = useState(false);
 
   useEffect(() => {
     void useJiraStore.getState().open(target);
@@ -98,6 +99,11 @@ export function JiraView({
     }
   }, [groups, board]);
 
+  // A question that cannot be seen would still get the next Escape.
+  useLayoutEffect(() => {
+    if (covers) useJiraStore.getState().putBack();
+  }, [covers]);
+
   const closeIssue = () => {
     const closed = selected;
     // Drawn at once: what is covered can get no keyboard.
@@ -121,7 +127,12 @@ export function JiraView({
       if (key === "Escape") {
         // Held down, it would leave one after the other.
         if (event.repeat) return true;
-        if (isSearch) {
+        const state = useJiraStore.getState();
+        if (state.asked && !isAskedSent(state)) {
+          state.putBack();
+        } else if (at.closest("[data-jira-question]")) {
+          // It is on its way to Jira, and nothing takes that back.
+        } else if (isSearch) {
           flushSync(() => useJiraStore.getState().setQuery(""));
           focusIssue(view, issueElement(view));
         } else if (selected !== null && hasRead) {
@@ -171,6 +182,7 @@ export function JiraView({
     const box = at.closest<HTMLElement>("[data-jira-box]")?.dataset.jiraBox;
     if (at === searchRef.current) setPlace("search");
     else if (at.closest("[data-jira-status]")) setPlace("status");
+    else if (at.closest("[data-jira-question]")) setPlace("question");
     else if (box === "text") setPlace("text");
     else if (box && isInField(at)) setPlace("note");
     else if (at.closest("[data-jira-detail]")) setPlace("beside");
@@ -220,7 +232,7 @@ export function JiraView({
                 {groups.length === 0 ? (
                   <EmptyList page={page} isReading={isReading} />
                 ) : board ? (
-                  <IssueBoard key={tab} groups={groups} />
+                  <IssueBoard key={tab} rows={rows} onCarry={setCarrying} />
                 ) : (
                   <IssueList key={tab} groups={groups} />
                 )}
@@ -241,6 +253,7 @@ export function JiraView({
             covers={covers}
             givesFromHere={isAtBox && isBoxReady}
             hasIssues={groups.length > 0}
+            isCarrying={isCarrying}
           />
         </>
       ) : (

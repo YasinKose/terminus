@@ -1,7 +1,7 @@
 import { Fragment } from "react";
 import { useTranslation } from "react-i18next";
 import { detectDesktopPlatform } from "@/platform/detection";
-import { useJiraStore } from "./jiraStore";
+import { isAskedSent, useJiraStore } from "./jiraStore";
 import { giveKeys } from "./places";
 import { useWhen } from "./When";
 
@@ -18,6 +18,8 @@ export type Place =
   | "text"
   /** In the menu with the statuses of the issue. */
   | "status"
+  /** At the question of a card that stands in another column. */
+  | "question"
   /** On a button or a tab, which has its own Enter. */
   | "button";
 
@@ -27,6 +29,7 @@ export function Footer({
   covers,
   givesFromHere,
   hasIssues,
+  isCarrying,
 }: {
   place: Place;
   /** The open issue is over the others. */
@@ -35,15 +38,20 @@ export function Footer({
   givesFromHere: boolean;
   /** Some are in sight, or would be without the issue over them. */
   hasIssues: boolean;
+  /** A card is on its way to another column. */
+  isCarrying: boolean;
 }) {
   const { t } = useTranslation();
   const board = useJiraStore((s) => s.board);
   const hasDetail = useJiraStore((s) => s.selected !== null);
+  /** From wherever they are, Escape goes there first. */
+  const isAsked = useJiraStore((s) => s.asked !== null && !isAskedSent(s));
   const page = useJiraStore((s) => s.pages[s.tab]);
   // Over the others, only its own age counts.
   const issueAt = useJiraStore((s) => s.detail?.at);
   const at = covers ? issueAt : page?.at;
 
+  const cancel = ["Esc", t("jira.keys.cancel")];
   const move = [board ? "↑↓←→" : "↑↓", t("jira.keys.move")];
   const find = ["/", t("jira.keys.search")];
   const isCopied = detectDesktopPlatform() === "windows";
@@ -60,6 +68,9 @@ export function Footer({
       ...give,
       find,
       ["Esc", t(hasDetail ? "jira.keys.closeIssue" : "jira.keys.close")],
+      ...(board && hasIssues
+        ? [[t("jira.keys.drag"), t("jira.keys.changeStatus")]]
+        : []),
     ],
     search: [
       ...(hasIssues
@@ -78,6 +89,7 @@ export function Footer({
       ["↵", t("jira.keys.choose")],
       ["Esc", t("jira.keys.stepBack")],
     ],
+    question: isAsked ? [cancel] : [],
     button: [
       ...(hasIssues ? [move] : []),
       find,
@@ -87,13 +99,17 @@ export function Footer({
 
   // Behind the issue, none of the others can be reached.
   const isOwn = place === "text" || place === "status";
-  const shown = covers && !isOwn ? keys.note : keys[place];
+  const ofPlace = covers && !isOwn ? keys.note : keys[place];
+  const shown = isCarrying
+    ? [cancel]
+    : ofPlace.map((one) => (isAsked && one[0] === "Esc" ? cancel : one));
 
   return (
     <footer className="flex h-7 shrink-0 items-center gap-4 overflow-hidden border-t border-border/50 bg-chrome px-4 text-[12px] whitespace-nowrap text-(--jira-dim)">
       <p
         data-testid="jira-hints"
-        className="flex min-w-0 flex-1 gap-4 overflow-hidden"
+        // What finds no room goes to another line, which is not seen, and is not cut.
+        className="flex h-[1lh] min-w-0 flex-1 flex-wrap gap-x-4 gap-y-1 overflow-hidden"
       >
         {shown.map(([key, does], index) => (
           <Fragment key={key}>

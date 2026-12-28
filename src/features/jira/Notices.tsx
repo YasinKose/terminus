@@ -26,7 +26,10 @@ export function Notices() {
 export function Failure({ error }: { error: ErrorPayload }) {
   const { t } = useTranslation();
   const refresh = useJiraStore((s) => s.refresh);
-  const isAsking = useJiraStore((s) => Object.keys(s.pending).length > 0);
+  // Those for the columns of the board can take long, and are of no use here.
+  const isAsking = useJiraStore((s) =>
+    Object.keys(s.pending).some((lane) => lane !== "statuses"),
+  );
   const step = neededStep(error);
   return (
     <Notice>

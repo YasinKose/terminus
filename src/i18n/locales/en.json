@@ -1247,6 +1247,11 @@
       "first": "Showing the first {{limit}} issues",
       "readAt": "Read from Jira {{when}}"
     },
+    "board": {
+      "empty": "0 issues",
+      "emptyNamed": "{{status}}: 0 issues",
+      "unread": "The empty columns could not be read."
+    },
     "empty": {
       "assigned": "No open issues are assigned to you.",
       "toTeam": {
@@ -1283,7 +1288,10 @@
       "choose": "choose",
       "stepBack": "back",
       "give": "give to Claude",
-      "copyText": "copy the text"
+      "copyText": "copy the text",
+      "cancel": "cancel",
+      "drag": "Drag",
+      "changeStatus": "change the status"
     },
     "detail": {
       "status": "Status",

@@ -48,20 +48,26 @@
   the folder. **Start** opens a new terminal there with Claude Code. The issue then
   shows that terminal, what Claude does in it, and whether it waits for you; the
   terminal has a button that leads back to the issue.
-- Change the status of an issue: choose the new one, then confirm it with
-  **Change**. Terminus says that it has changed only when the issue itself has the
-  new status in Jira. When Jira says why it refuses, you see that; when it is not
-  known whether it has worked, Terminus says so and does not send it again by
-  itself. Quitting waits for a change that is being sent, for up to five seconds.
+- The board has a column for every status of your projects. One without issues is a
+  thin strip.
+- Change the status of an issue: choose the new one, or drag its card to another
+  column of the board, then confirm it with **Change**. Until then nothing is sent,
+  and **Cancel** or Escape puts the card back. Terminus says that it has changed
+  only when the issue itself has the new status in Jira. When Jira says why it
+  refuses, you see that; when it is not known whether it has worked, Terminus says
+  so and does not send it again by itself. Quitting waits for a change that is being
+  sent, for up to five seconds.
 - Only a status that you confirm changes something in Jira, and nothing is read from
   Jira while its view is closed. Claude starts only with **Start** or its keys.
   Terminus adds no option that skips permissions; what you have set up for `claude`
   yourself holds there as well.
 - Limits:
   - A list shows up to 200 issues, and an issue its 20 newest comments.
-  - The menu of the status has only those that the 100 issues of the project that
-    changed last have. Jira may refuse some of them for an issue. Everything else is
-    changed in Jira, where **Open in Jira** leads.
+  - The board and the menu of the status have only those that the 100 issues of the
+    project that changed last have. Jira may refuse some of them for an issue.
+    Everything else is changed in Jira, where **Open in Jira** leads.
+  - The board reads the statuses of up to five projects, one after the other. Until
+    those of its project are read, a card cannot be dragged.
   - The lists of Jira can be behind for a while. For two minutes after you have
     changed a status they show yours, so what somebody else gives the issue in that
     time can be seen in them only later.

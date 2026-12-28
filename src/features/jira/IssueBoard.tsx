@@ -1,126 +1,320 @@
-import { memo, useId } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
+import { createPortal } from "react-dom";
+import { useTranslation } from "react-i18next";
+import { Button } from "@/components/ui/button";
 import type { JiraRow, JiraStatus } from "@/lib/tauri/jira";
 import { cn } from "@/lib/utils/cn";
-import { canGive, GiveButton } from "./GiveButton";
-import type { IssueGroup } from "./groupIssues";
+import {
+  columnsOf,
+  projectOf,
+  projectsOf,
+  takes,
+  type BoardColumn,
+} from "./boardColumns";
+import { findIssues, statusId } from "./groupIssues";
+import { CarriedCard, IssueCard } from "./IssueCard";
 import { IssueMark } from "./IssueMarks";
-import { IssueWork } from "./IssueWork";
-import { useJiraStore } from "./jiraStore";
-import { PersonMark } from "./PersonMark";
-import { focusIssue } from "./places";
-import { useIssueWork } from "./useIssueWork";
+import { canCarry, useJiraStore } from "./jiraStore";
+import { reasonNotMoved } from "./moveNews";
+import { focusIssue, isKeyboardFree, issueElement } from "./places";
+import { useCardDrag } from "./useCardDrag";
 import { useRoving } from "./useRoving";
 
-/** Work goes from the left to the right, unlike in the list. */
-const CATEGORIES: JiraStatus["category"][] = ["new", "indeterminate", "done"];
+/** The line above a column, as the signs of the statuses. */
+const COLORS: Record<JiraStatus["category"], string> = {
+  new: "var(--muted-foreground)",
+  indeterminate: "var(--terminal-blue)",
+  done: "var(--status-success)",
+};
 
-/** The same issues in a column for each status. Nothing is moved by dragging. */
-export function IssueBoard({ groups }: { groups: IssueGroup[] }) {
-  const columns = CATEGORIES.flatMap((category) =>
-    groups.filter(({ status }) => status.category === category),
+/** What the columns are made of. */
+type Content = {
+  query: string;
+  /** The issues that the search finds. */
+  found: JiraRow[];
+  statuses: JiraStatus[];
+};
+
+function useContent(rows: JiraRow[]): Content {
+  const query = useJiraStore((s) => s.query);
+  const known = useJiraStore((s) => s.projectStatuses);
+  return useMemo(
+    () => ({
+      query,
+      found: findIssues(rows, query),
+      statuses: [
+        ...projectsOf(rows).flatMap((project) => known[project] ?? []),
+        // Those of the issues in any case, also of the ones that are not found.
+        ...rows.map(({ status }) => status),
+      ],
+    }),
+    [rows, query, known],
+  );
+}
+
+/**
+ * The same issues in a column for each status, also for those that no issue has.
+ * A card can be carried to another column, and asks there whether its issue is to
+ * have that status.
+ */
+export function IssueBoard({
+  rows,
+  onCarry,
+}: {
+  rows: JiraRow[];
+  /** Hears when a card is taken up and when that is over. */
+  onCarry: (isCarrying: boolean) => void;
+}) {
+  const { i18n } = useTranslation();
+  const asked = useJiraStore((s) => s.asked);
+  const content = useContent(rows);
+  /**
+   * From when a card was taken up. What comes meanwhile would move the columns
+   * under the pointer, or away from the question.
+   */
+  const [held, setHeld] = useState<Content | null>(null);
+  const shown = held ?? content;
+  const columns = useMemo(
+    () =>
+      columnsOf(
+        shown.found.map((row) =>
+          row.key === asked?.key ? { ...row, status: asked.to } : row,
+        ),
+        shown.statuses,
+        i18n.language,
+      ),
+    [shown, asked, i18n.language],
   );
   const { container, stop, onFocus, onKeyDown } = useRoving(
-    columns.map(({ rows }) => rows.map(({ key }) => key)),
+    columns
+      .map(({ rows }) => rows.map(({ key }) => key))
+      .filter((keys) => keys.length > 0),
   );
 
+  const rowOf = (key: string) => content.found.find((row) => row.key === key);
+  const columnOf = (id: string) => columns.find((column) => column.id === id);
+  const canTake = (id: string, key: string): boolean => {
+    const row = rowOf(key);
+    const status = columnOf(id)?.status;
+    const { projectStatuses } = useJiraStore.getState();
+    if (!row || !status) return false;
+    return takes(status, row, projectStatuses[projectOf(key)]);
+  };
+  const { carried, over, image, onPointerDown, cancel } = useCardDrag(
+    container,
+    {
+      canStart: (key) => canCarry(useJiraStore.getState(), key),
+      takes: canTake,
+      onStart: () => {
+        useJiraStore.getState().putBack();
+        setHeld(content);
+      },
+      onDrop: (id, key) => {
+        const status = columnOf(id)?.status;
+        if (status) useJiraStore.getState().putCard(key, status);
+      },
+    },
+  );
+  const isBusy = carried !== null || asked !== null;
+  if (held && !(isBusy && held.query === content.query)) setHeld(null);
+
+  const taken = carried ? rowOf(carried.key) : undefined;
+  const isGone = carried !== null && !taken;
+  useLayoutEffect(() => {
+    if (isGone) cancel();
+  }, [isGone, cancel]);
+  const isCarrying = carried !== null;
+  useEffect(() => {
+    onCarry(isCarrying);
+    return () => onCarry(false);
+  }, [isCarrying, onCarry]);
+
+  const lastAsked = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const before = lastAsked.current;
+    lastAsked.current = asked?.key ?? null;
+    const board = container.current;
+    if (before === null || asked || isCarrying || !board) return;
+    // The question had the keyboard, or a click on it has given it to what is
+    // around: in WebKit, no button gets it that way.
+    const now = document.activeElement;
+    const isAround =
+      now !== null && (now.contains(board) || now.matches("[data-column] ul"));
+    if (isKeyboardFree() || isAround) {
+      focusIssue(board, issueElement(board, before));
+    }
+  }, [asked, isCarrying, container]);
+
   return (
-    <div
-      ref={container}
-      className="grid min-h-0 min-w-0 flex-1 auto-cols-[minmax(230px,340px)] grid-flow-col overflow-auto overscroll-contain px-1.5"
-      onFocus={onFocus}
-      onKeyDown={onKeyDown}
-    >
-      {columns.map(({ status, rows }) => (
-        <section
-          key={`${status.category} ${status.name}`}
-          className="min-w-0 border-border/25 px-1.5 pb-3.5 not-first:border-l"
-        >
-          <h3 className="sticky top-0 z-10 flex h-10 items-center gap-2 bg-background px-1.5 font-medium">
-            <IssueMark
-              kind="status"
-              name={status.name}
-              category={status.category}
-              isNamedBeside
-            />
-            <bdi className="truncate" title={status.name}>
-              {status.name}
-            </bdi>{" "}
-            <span className="font-normal text-(--jira-dim) tabular-nums">
-              {rows.length}
-            </span>
-          </h3>
-          <ul>
-            {rows.map((row) => (
-              <Card key={row.key} row={row} isStop={row.key === stop} />
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div
+        ref={container}
+        data-jira-board
+        className="flex min-h-0 flex-1 gap-2.5 overflow-x-auto overflow-y-hidden overscroll-contain p-3 select-none"
+        onFocus={onFocus}
+        onKeyDown={onKeyDown}
+        onPointerDown={onPointerDown}
+      >
+        {columns.map((column) => (
+          <Column
+            key={column.id}
+            column={column}
+            isCarrying={isCarrying}
+            isOver={over === column.id}
+            isOff={
+              carried !== null &&
+              taken !== undefined &&
+              column.id !== statusId(taken.status) &&
+              !canTake(column.id, carried.key)
+            }
+          >
+            {column.rows.map((row) => (
+              <IssueCard
+                key={row.key}
+                row={row}
+                isStop={row.key === stop}
+                isCarried={row.key === carried?.key}
+                isAsked={row.key === asked?.key}
+              />
             ))}
-          </ul>
-        </section>
-      ))}
+          </Column>
+        ))}
+      </div>
+      <Unread rows={rows} />
+      {carried && taken
+        ? createPortal(
+            <CarriedCard ref={image} row={taken} width={carried.width} />,
+            document.body,
+          )
+        : null}
     </div>
   );
 }
 
-const Card = memo(function Card({
-  row,
-  isStop,
+/** Thin when it has no card, and wider while one can be put into it. */
+function Column({
+  column: { id, status, rows },
+  isCarrying,
+  isOver,
+  isOff,
+  children,
 }: {
-  row: JiraRow;
-  /** Tab goes to this one. */
-  isStop: boolean;
+  column: BoardColumn;
+  isCarrying: boolean;
+  /** The card would come here. */
+  isOver: boolean;
+  /** It does not take the card. */
+  isOff: boolean;
+  children: ReactNode;
 }) {
-  const { key, title, priority, issueType, assignee } = row;
-  const id = useId();
-  const isSelected = useJiraStore((s) => s.selected === key);
-  const work = useIssueWork(key);
-  const hasTerminal = Boolean(work.start ?? work.terminal);
+  const { t } = useTranslation();
+  const isStrip = rows.length === 0;
   return (
-    <li
+    <section
+      data-column={id}
+      data-over={isOver || undefined}
+      data-faded={isOff || undefined}
+      style={{ "--column": COLORS[status.category] } as CSSProperties}
       className={cn(
-        "group/issue @container/card relative mb-[7px] rounded-[8px] border bg-card transition-colors duration-150",
-        isSelected ? "border-primary" : "border-border/60 hover:border-border",
+        "flex min-h-0 flex-col overflow-hidden rounded-[10px] border border-transparent bg-[color-mix(in_oklab,var(--card)_58%,var(--background))] data-faded:opacity-40 data-over:border-(--column) data-over:bg-[color-mix(in_oklab,var(--column)_13%,var(--background))]",
+        // Afterwards all of it stands at once, or the question would still move.
+        isCarrying &&
+          "transition-[flex-basis,min-width,background-color,border-color,opacity] duration-150 ease-out",
+        !isStrip
+          ? "max-w-[360px] min-w-[196px] flex-[1_1_0px]"
+          : isCarrying
+            ? "min-w-[124px] flex-[0_0_124px]"
+            : "min-w-[42px] flex-[0_0_42px]",
       )}
     >
-      <button
+      <h3
+        title={
+          isStrip
+            ? t("jira.board.emptyNamed", { status: status.name })
+            : status.name
+        }
+        className={cn(
+          "flex items-center font-semibold shadow-[inset_0_2px_0_var(--column)]",
+          isStrip
+            ? "min-h-0 flex-1 flex-col gap-2.5 py-3"
+            : "h-10 shrink-0 gap-2 px-3",
+        )}
+      >
+        <IssueMark
+          kind="status"
+          name={status.name}
+          category={status.category}
+          isNamedBeside
+        />
+        <bdi
+          className={cn(
+            "min-w-0",
+            !isStrip
+              ? "truncate"
+              : isCarrying
+                ? "line-clamp-4 w-full px-2 text-center font-medium break-words"
+                : "min-h-0 truncate font-medium text-muted-foreground [writing-mode:vertical-rl]",
+          )}
+        >
+          {status.name}
+        </bdi>{" "}
+        {isStrip ? (
+          <span className="sr-only">{t("jira.board.empty")}</span>
+        ) : (
+          <span className="ml-auto min-w-5 shrink-0 rounded-full bg-accent px-1.5 text-center text-[12px] font-medium text-muted-foreground tabular-nums">
+            {rows.length}
+          </span>
+        )}
+      </h3>
+      {isStrip ? null : (
+        <ul
+          // By itself, Chromium would make a stop of it once it can be scrolled.
+          tabIndex={-1}
+          className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain px-2 pt-0.5 pb-2.5 outline-none in-data-card-drag:*:pointer-events-none"
+        >
+          {children}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/** Below the columns, where it moves none of them when it comes. */
+function Unread({ rows }: { rows: JiraRow[] }) {
+  const { t } = useTranslation();
+  const errors = useJiraStore((s) => s.projectErrors);
+  const isReading = useJiraStore((s) => s.pending.statuses !== undefined);
+  const readAgain = useJiraStore((s) => s.readStatusesAgain);
+  const error = projectsOf(rows)
+    .map((project) => errors[project])
+    .find(Boolean);
+  if (!error) return null;
+  const text = [t("jira.board.unread"), reasonNotMoved(error, t)].join(" ");
+  return (
+    <div className="flex h-8 shrink-0 items-center gap-3 px-4 pb-2 text-[12.5px] text-muted-foreground">
+      <p role="status" title={text} className="min-w-0 truncate">
+        {text}
+      </p>
+      <Button
         type="button"
-        id={id}
-        data-issue={key}
-        tabIndex={isStop ? 0 : -1}
-        aria-current={isSelected || undefined}
-        className="block w-full scroll-m-10 rounded-[7px] px-[11px] pt-2.5 pb-[9px] text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
-        onClick={({ currentTarget }) => {
-          // WebKit gives the keyboard to no button that is clicked.
-          focusIssue(currentTarget, currentTarget);
-          void useJiraStore.getState().select(key);
+        size="xs"
+        variant="ghost"
+        className="text-foreground aria-disabled:opacity-50"
+        aria-disabled={isReading || undefined}
+        onClick={() => {
+          if (!isReading) void readAgain();
         }}
       >
-        <span
-          title={title}
-          className="line-clamp-4 leading-[1.4] text-pretty break-words"
-        >
-          {title}
-        </span>{" "}
-        <span className="mt-2 flex min-h-5 items-center gap-2 text-[12.5px] text-muted-foreground">
-          <IssueMark kind="type" name={issueType} />{" "}
-          <span translate="no" className="truncate">
-            {key}
-          </span>{" "}
-          <IssueMark kind="priority" name={priority} />{" "}
-          {assignee ? <PersonMark name={assignee} className="ml-auto" /> : null}
-        </span>
-      </button>
-      {canGive(row, null, hasTerminal) && !isSelected ? (
-        <GiveButton
-          issueKey={key}
-          describedBy={id}
-          isStop={isStop}
-          className="absolute right-1.5 bottom-1.5 @max-[250px]/card:px-[6px]"
-        />
-      ) : null}
-      <IssueWork
-        {...work}
-        isStop={isStop}
-        className="h-[30px] rounded-b-[7px] border-t border-border/50 *:px-[11px]"
-      />
-    </li>
+        {t("common.actions.retry")}
+      </Button>
+    </div>
   );
-});
+}

@@ -46,14 +46,16 @@ struct Requests {
     newest: HashMap<Lane, Arc<Run>>,
     /// Cancelled up to here, also ones that have not begun yet.
     cancelled: u64,
+    /// The app quits.
+    closed: bool,
 }
 
-/// One request, which can call `acli` more than once at the same time.
+/// One request. It can call `acli` more than once, one call after the other.
 #[derive(Default)]
 pub(crate) struct Run {
     number: u64,
-    /// Each keeps its place here, also when it has ended.
-    calls: Mutex<Vec<Option<ChildGroup>>>,
+    /// The call that runs now.
+    call: Mutex<Option<ChildGroup>>,
     cancelled: AtomicBool,
 }
 
@@ -77,11 +79,16 @@ impl JiraRuns {
         let mut requests = self.requests.lock();
         let newest = requests.newest.get(&lane);
         let is_late = newest.is_some_and(|newest| newest.number > number);
-        if is_late || number <= requests.cancelled {
+        let before = if is_late || requests.closed || number <= requests.cancelled {
             run.cancel();
-        } else if let Some(before) = requests.newest.insert(lane, Arc::clone(&run)) {
-            self.end(&before);
-        }
+            None
+        } else {
+            requests.newest.insert(lane, Arc::clone(&run))
+        };
+        // Not held any more: the end of a call that is just being started has to
+        // wait for that, and the other lanes should not.
+        drop(requests);
+        before.iter().for_each(|before| self.end(before));
         run
     }
 
@@ -89,18 +96,22 @@ impl JiraRuns {
     pub(crate) fn cancel(&self, through: u64) {
         let mut requests = self.requests.lock();
         requests.cancelled = requests.cancelled.max(through);
-        for run in requests.newest.values() {
-            if run.number <= through {
-                self.end(run);
-            }
-        }
+        let newest = requests.newest.values();
+        let ended: Vec<_> = newest
+            .filter(|run| run.number <= through)
+            .cloned()
+            .collect();
+        drop(requests);
+        ended.iter().for_each(|run| self.end(run));
     }
 
-    /// Before the app quits.
-    pub(crate) fn cancel_all(&self) {
-        for run in self.requests.lock().newest.values() {
-            self.end(run);
-        }
+    /// Before the app quits: ends all requests, and lets none begin any more.
+    pub(crate) fn close(&self) {
+        let mut requests = self.requests.lock();
+        requests.closed = true;
+        let ended: Vec<_> = requests.newest.values().cloned().collect();
+        drop(requests);
+        ended.iter().for_each(|run| self.end(run));
     }
 
     fn end(&self, run: &Run) {
@@ -163,7 +174,7 @@ impl JiraRuns {
 impl Run {
     fn cancel(&self) {
         self.cancelled.store(true, Ordering::SeqCst);
-        for call in self.calls.lock().iter_mut().flatten() {
+        if let Some(call) = self.call.lock().as_mut() {
             call.end_all();
         }
     }
@@ -174,39 +185,37 @@ impl Run {
 
     fn start(&self, command: &mut Command) -> Result<(Call<'_>, Pipes), ErrorPayload> {
         // Held until the child is known, so that a cancel cannot miss it.
-        let mut calls = self.calls.lock();
+        let mut call = self.call.lock();
         if self.is_cancelled() {
             return Err(cancelled());
         }
         let mut child = command.spawn().map_err(failed)?;
         let pipes = (child.stdout.take(), child.stderr.take());
-        let index = calls.len();
-        calls.push(Some(ChildGroup::new(child)));
-        Ok((Call { run: self, index }, pipes))
+        *call = Some(ChildGroup::new(child));
+        Ok((Call(self), pipes))
     }
 }
 
 type Pipes = (Option<ChildStdout>, Option<ChildStderr>);
 
 /// A running `acli`. It ends when this is dropped, with all that it started.
-struct Call<'a> {
-    run: &'a Run,
-    index: usize,
-}
+struct Call<'a>(&'a Run);
 
 impl Call<'_> {
     /// How it ended, when it has. What it left behind ends then: that would keep
     /// the pipes open.
     fn ended(&self) -> std::io::Result<Option<ExitStatus>> {
-        let place = &mut self.run.calls.lock()[self.index];
-        let Some(group) = place else {
+        let mut call = self.0.call.lock();
+        let Some(group) = call.as_mut() else {
             return Ok(None);
         };
+        // Once this has said how it ended, its number can be that of another
+        // process. So the rest of the group ends at once, and then nobody can
+        // find it here any more.
         let status = group.child.try_wait()?;
         if status.is_some() {
             group.end_all();
-            // From now on its number can be that of another process.
-            *place = None;
+            *call = None;
         }
         Ok(status)
     }
@@ -214,10 +223,15 @@ impl Call<'_> {
 
 impl Drop for Call<'_> {
     fn drop(&mut self) {
-        // Not held while it waits: a cancel would wait, too.
-        let group = self.run.calls.lock()[self.index].take();
-        if let Some(mut group) = group {
+        let mut call = self.0.call.lock();
+        // Killed while a cancel can still find it: the app may quit just now.
+        if let Some(group) = call.as_mut() {
             group.end_all();
+        }
+        let group = call.take();
+        // Not held while it waits: a cancel would wait, too.
+        drop(call);
+        if let Some(mut group) = group {
             let _ = group.child.wait();
         }
     }
@@ -326,6 +340,9 @@ mod tests {
 
     const LANES: [Lane; 4] = [Lane::Connection, Lane::List, Lane::Detail, Lane::Status];
 
+    /// For what takes no time, also on a loaded computer.
+    const SOON: Duration = Duration::from_secs(20);
+
     /// Nobody releases what is held by this.
     const FOREVER: (&str, &str) = ("JIRA_CLI_HOLD", "forever");
 
@@ -341,8 +358,7 @@ mod tests {
     fn two_slots_and_independent_lanes() {
         let stage = Stage::new();
         let runs = &JiraRuns::default();
-        let [check, list, detail] = [(Lane::Connection, 1), (Lane::List, 2), (Lane::Detail, 3)]
-            .map(|(lane, number)| runs.begin(lane, number));
+        let [check, list, detail, status] = LANES.map(|lane| runs.begin(lane, 1));
         std::thread::scope(|scope| {
             let call = |run: &Arc<Run>, name: &'static str| {
                 let run = Arc::clone(run);
@@ -355,9 +371,9 @@ mod tests {
             stage.wait_for_start("list");
             calls.push(call(&detail, "view"));
             stage.wait_for_start("view");
-            calls.push(call(&detail, "comments"));
+            calls.push(call(&status, "statuses"));
             calls.push(call(&check, "check"));
-            for name in ["comments", "check", "view", "list"] {
+            for name in ["statuses", "check", "view", "list"] {
                 stage.release(name);
             }
             for call in calls {
@@ -408,9 +424,13 @@ mod tests {
         assert_eq!(code(late(&runs.begin(Lane::List, 8))), "JIRA_CANCELLED");
 
         let last = LANES.map(|lane| runs.begin(lane, 9));
-        runs.cancel_all();
+        runs.close();
         for run in &last {
             assert_eq!(code(late(run)), "JIRA_CANCELLED");
+        }
+        // The app quits, and nobody would end it.
+        for lane in LANES {
+            assert_eq!(code(late(&runs.begin(lane, 10))), "JIRA_CANCELLED");
         }
         let late_spawn_count = stage.starts("late");
         assert_eq!(late_spawn_count, 0);
@@ -421,11 +441,12 @@ mod tests {
     fn does_not_start_what_is_cancelled_while_it_waits_for_a_place() {
         let stage = Stage::new();
         let runs = &JiraRuns::default();
-        let detail = &runs.begin(Lane::Detail, 1);
-        let held = &stage.env(&[("JIRA_CLI_HOLD", "detail")]);
+        let held = &stage.env(&[("JIRA_CLI_HOLD", "others")]);
         std::thread::scope(|scope| {
-            let detail = ["view", "comments"].map(|name| {
-                let call = scope.spawn(move || runs.execute(detail, held, &[name]));
+            let others = [(Lane::Detail, "view"), (Lane::Status, "statuses")];
+            let others = others.map(|(lane, name)| {
+                let run = runs.begin(lane, 1);
+                let call = scope.spawn(move || runs.execute(&run, held, &[name]));
                 stage.wait_for_start(name);
                 call
             });
@@ -436,8 +457,8 @@ mod tests {
             runs.begin(Lane::List, 3);
             // Both places are still taken.
             assert_eq!(code(ended(waiting)), "JIRA_CANCELLED");
-            stage.release("detail");
-            for call in detail {
+            stage.release("others");
+            for call in others {
                 ended(call).unwrap();
             }
         });
@@ -454,32 +475,87 @@ mod tests {
             run.start(&mut command).err().unwrap().code,
             "JIRA_CANCELLED"
         );
-        assert!(run.calls.lock().is_empty());
+        assert!(run.call.lock().is_none());
         assert_eq!(stage.starts("late"), 0);
     }
 
     #[test]
-    fn a_newer_detail_ends_both_calls_of_the_older_one() {
+    fn a_newer_request_ends_the_older_one_of_its_lane() {
         let stage = Stage::new();
         let runs = &JiraRuns::default();
         let old = &runs.begin(Lane::Detail, 1);
         let list = &runs.begin(Lane::List, 2);
         let held = &stage.env(&[FOREVER]);
         std::thread::scope(|scope| {
-            let calls = ["view", "comments"].map(|name| {
-                let call = scope.spawn(move || runs.execute(old, held, &[name]));
-                stage.wait_for_start(name);
-                call
-            });
+            let call = scope.spawn(move || runs.execute(old, held, &["view"]));
+            stage.wait_for_start("view");
             let new = runs.begin(Lane::Detail, 3);
-            for call in calls {
-                assert_eq!(code(ended(call)), "JIRA_CANCELLED");
-            }
+            assert_eq!(code(ended(call)), "JIRA_CANCELLED");
             let env = stage.env(&[]);
             runs.execute(&new, &env, &["view"]).unwrap();
             runs.execute(list, &env, &["list"]).unwrap();
         });
         stage.wait_for_the_end();
+    }
+
+    #[test]
+    fn a_slow_start_keeps_only_those_waiting_that_end_it() {
+        let runs = &JiraRuns::default();
+        let slow = runs.begin(Lane::List, 1);
+        let is_waiting = |call: &ScopedJoinHandle<'_, ()>| {
+            // It could still be on its way there, which proves nothing wrong.
+            std::thread::sleep(Duration::from_millis(50));
+            !call.is_finished()
+        };
+        std::thread::scope(|scope| {
+            // As while the system starts its process.
+            let starting = slow.call.lock();
+            let cancel = scope.spawn(|| runs.cancel(1));
+            assert!(is_waiting(&cancel));
+            let newer = scope.spawn(|| drop(runs.begin(Lane::List, 2)));
+            assert!(is_waiting(&newer));
+            let others = scope.spawn(|| {
+                assert!(!runs.begin(Lane::Detail, 3).is_cancelled());
+                runs.cancel(0);
+            });
+            let since = Instant::now();
+            while !others.is_finished() && since.elapsed() < SOON {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            let is_free = others.is_finished();
+            // Before it can fail: the others would wait without an end.
+            drop(starting);
+            assert!(is_free);
+        });
+        assert!(slow.is_cancelled());
+    }
+
+    #[test]
+    fn a_call_that_panics_gives_its_place_back() {
+        let places = Arc::new(Places::default());
+        let take = |then: fn(Arc<Places>) -> bool| {
+            let places = Arc::clone(&places);
+            std::thread::spawn(move || then(places))
+        };
+        for _ in 0..MAX_CALLS {
+            let call = take(|places| {
+                let _place = places.take(&Run::default());
+                panic!("this one is on purpose");
+            });
+            assert!(call.join().is_err());
+        }
+        let all = take(|places| {
+            let run = Run::default();
+            let all: Vec<_> = (0..MAX_CALLS).map(|_| places.take(&run)).collect();
+            all.iter().all(Result::is_ok)
+        });
+        let since = Instant::now();
+        while !all.is_finished() {
+            // Else a missing place would only show as a test without an end.
+            assert!(since.elapsed() < SOON);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(all.join().unwrap());
     }
 
     #[test]
@@ -526,14 +602,14 @@ mod tests {
         let runs = &JiraRuns::default();
         let ends: [fn(&JiraRuns); 3] = [
             |runs| runs.cancel(1),
-            |runs| runs.cancel_all(),
-            |runs| drop(runs.begin(Lane::List, 4)),
+            |runs| drop(runs.begin(Lane::List, 3)),
+            |runs| runs.close(),
         ];
-        for (number, end) in (1..).zip(ends) {
+        for (so_far, (number, end)) in (1..).zip([1, 2, 4].into_iter().zip(ends)) {
             let run = runs.begin(Lane::List, number);
             std::thread::scope(|scope| {
                 let call = scope.spawn(|| runs.execute(&run, env, &["list"]));
-                stage.wait_until("both", || stage.starts("descendant") == number as usize);
+                stage.wait_until("both", || stage.starts("descendant") == so_far);
                 end(runs);
                 assert_eq!(code(ended(call)), "JIRA_CANCELLED");
             });
@@ -547,7 +623,8 @@ mod tests {
 
         // One that is left behind keeps the pipes open. All that was said counts.
         let env = stage.env(&[LEAVES, ("JIRA_CLI_FILLS", "300000,0")]);
-        let run = runs.begin(Lane::List, 5);
+        let runs = JiraRuns::default();
+        let run = runs.begin(Lane::List, 1);
         let output = runs.execute(&run, &env, &["list"]).unwrap();
         assert_eq!(output.stdout.len(), 300_000);
         stage.wait_for_the_end();
@@ -564,7 +641,7 @@ mod tests {
         let (call, _pipes) = run.start(&mut command).unwrap();
         stage.wait_for_start("descendant");
         assert!(call.ended().unwrap().is_none());
-        runs.cancel_all();
+        runs.close();
         let descendant = stage.notes().last().unwrap().process;
         stage.wait_until("its end", || process_started_at(descendant).is_none());
         stage.wait_until("the end", || call.ended().unwrap().is_some());

@@ -9,7 +9,8 @@
 //! well.
 //!
 //! - `JIRA_CLI_NOTES`: a folder. In its file `calls` each call notes when it
-//!   starts and when it ends by itself, with its process and its arguments.
+//!   starts and when it ends by itself, with its process, the milliseconds since
+//!   1970, and its arguments.
 //! - `JIRA_CLI_LEAVES`: it starts another program, noted as `descendant`, which
 //!   keeps the pipes open: `inside` its process group, or `outside` of it.
 //! - `JIRA_CLI_ANSWER`: what it says: something `malformed`, that the login is
@@ -23,7 +24,7 @@ use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, ExitCode};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const DESCENDANT: &str = "descendant";
 /// When everybody has forgotten it.
@@ -68,7 +69,8 @@ fn note(what: &str, process: u32, args: &[String]) {
     let mut open = OpenOptions::new();
     let calls = open.create(true).append(true).open(folder.join("calls"));
     // In one piece: others write there at the same time.
-    let line = format!("{what} {process} {args:?}\n");
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    let line = format!("{what} {process} {} {args:?}\n", now.as_millis());
     // The folder can be gone already.
     let _ = calls.and_then(|mut calls| calls.write_all(line.as_bytes()));
 }

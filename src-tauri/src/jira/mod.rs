@@ -11,7 +11,7 @@ mod stand_in {
     use std::path::Path;
     use std::process::Command;
     use std::sync::OnceLock;
-    use std::time::{Duration, Instant};
+    use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
     use tempfile::TempDir;
 
@@ -44,6 +44,7 @@ mod stand_in {
     pub struct Note {
         pub has_started: bool,
         pub process: i32,
+        at: SystemTime,
         /// As `{:?}` writes them.
         pub args: String,
     }
@@ -52,6 +53,15 @@ mod stand_in {
     /// wait end when it is dropped.
     pub struct Stage {
         folder: TempDir,
+    }
+
+    impl Note {
+        /// Another program can get the number of one that has ended.
+        fn is_running(&self) -> bool {
+            // Not every system knows it better than to the second.
+            let latest = self.at + Duration::from_secs(1);
+            process_started_at(self.process).is_some_and(|began| began <= latest)
+        }
     }
 
     impl Stage {
@@ -94,11 +104,12 @@ mod stand_in {
                 // The last one can be on its way.
                 .filter_map(|line| line.strip_suffix('\n'))
                 .map(|line| {
-                    let mut parts = line.splitn(3, ' ');
+                    let mut parts = line.splitn(4, ' ');
                     let mut next = || parts.next().unwrap();
                     Note {
                         has_started: next() == "started",
                         process: next().parse().unwrap(),
+                        at: UNIX_EPOCH + Duration::from_millis(next().parse().unwrap()),
                         args: next().to_owned(),
                     }
                 })
@@ -118,10 +129,7 @@ mod stand_in {
 
         /// Of all that were started here, and of what they started.
         pub fn wait_for_the_end(&self) {
-            self.wait_until("the end", || {
-                let mut notes = self.notes().into_iter();
-                notes.all(|note| process_started_at(note.process).is_none())
-            });
+            self.wait_until("the end", || !self.notes().iter().any(Note::is_running));
         }
 
         pub fn wait_until(&self, what: &str, is_so: impl Fn() -> bool) {

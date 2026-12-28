@@ -525,6 +525,37 @@ describe("an issue", () => {
     expect(openWebUrl).toHaveBeenCalledTimes(2);
   });
 
+  it("draws tables, which can be scrolled with the keyboard too", async () => {
+    const { container } = withText(
+      [
+        "| Field | Kind | |",
+        "| --- | --- | --- |",
+        "| **name** | `a \\| b` | [page](https://example.org/page) |",
+        "| short |",
+        "",
+        "---",
+      ].join("\n"),
+    );
+    const table = screen.getByRole("table");
+    const heads = within(table).getAllByRole("columnheader");
+    expect(heads.map((head) => head.textContent)).toEqual(["Field", "Kind"]);
+    const cells = within(table)
+      .getAllByRole("cell")
+      .map((cell) => cell.textContent);
+    // A row that is too short gets the rest of its cells.
+    expect(cells).toEqual(["", "name", "a | b", "page", "short", "", ""]);
+    expect(within(table).getByText("name").tagName).toBe("STRONG");
+    expect(within(table).getByText("a | b").tagName).toBe("CODE");
+    expect(container.querySelector("hr")).toBeInTheDocument();
+
+    await userEvent.tab();
+    const box = screen.getByRole("group", { name: "Table" });
+    expect(box).toHaveFocus();
+    expect(box).toContainElement(table);
+    await userEvent.tab();
+    expect(within(table).getByRole("link", { name: "page" })).toHaveFocus();
+  });
+
   it("draws lists that are far too deep", () => {
     const deep = Array.from(
       { length: 1_000 },

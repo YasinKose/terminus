@@ -107,6 +107,8 @@ function BlockOf({ block, issueUrl }: { block: Block; issueUrl: string }) {
       </p>
     );
   }
+  if (block.kind === "rule") return <hr className="my-3 border-border/60" />;
+  if (block.kind === "table") return <Table {...block} />;
   const items = block.items.map((item, index) => (
     <li
       key={index}
@@ -130,6 +132,70 @@ function BlockOf({ block, issueUrl }: { block: Block; issueUrl: string }) {
     </ol>
   );
 }
+
+/** With more letters than this, a cell gets several lines. */
+const MAX_SHORT_CELL = 24;
+
+/** As wide as it needs to be: what does not fit is scrolled to in its box. */
+function Table({ head, rows }: { head: Inline[][]; rows: Inline[][][] }) {
+  const { t } = useTranslation();
+  const width = Math.max(...[head, ...rows].map((row) => row.length));
+  const cells = (row: Inline[][], isHead: boolean) =>
+    Array.from({ length: width }, (_, column) => {
+      const words = row[column] ?? [];
+      const Cell = isHead && words.length > 0 ? "th" : "td";
+      return (
+        <Cell
+          key={column}
+          scope={Cell === "th" ? "col" : undefined}
+          className={cn(
+            "border-l border-border/50 px-2.5 py-1.5 text-left align-top first:border-l-0",
+            isHead
+              ? "bg-surface-sunken font-semibold text-foreground"
+              : "border-t",
+          )}
+        >
+          <div
+            className={
+              lengthOf(words) > MAX_SHORT_CELL
+                ? "min-w-44 max-w-80"
+                : "whitespace-nowrap"
+            }
+          >
+            {inline(words)}
+          </div>
+        </Cell>
+      );
+    });
+  return (
+    <div
+      role="group"
+      aria-label={t("jira.detail.table")}
+      tabIndex={0}
+      // Broken anywhere, words would make each column as narrow as a letter.
+      className="w-fit max-w-full overflow-x-auto overscroll-x-contain rounded-[7px] border border-border/50 text-[12.5px] leading-[1.5] [overflow-wrap:break-word] outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+    >
+      <table className="border-separate border-spacing-0">
+        <thead>
+          <tr>{cells(head, true)}</tr>
+        </thead>
+        <tbody>
+          {rows.map((row, index) => (
+            <tr key={index}>{cells(row, false)}</tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+const lengthOf = (parts: Inline[]): number =>
+  parts.reduce((sum, part) => {
+    if (typeof part === "string") return sum + part.length;
+    if (part.kind === "break") return sum;
+    if (part.kind === "code") return sum + part.text.length;
+    return sum + lengthOf(part.children);
+  }, 0);
 
 const inline = (parts: Inline[]): ReactNode =>
   parts.map((part, index) => {

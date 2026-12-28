@@ -16,6 +16,9 @@ export type Block =
   | { kind: "code"; text: string }
   /** `start` is the first number, null for a list without numbers. */
   | { kind: "list"; start: number | null; items: Block[][] }
+  /** A row can have more or fewer cells than the head. */
+  | { kind: "table"; head: Inline[][]; rows: Inline[][][] }
+  | { kind: "rule" }
   /** Here is something that only Jira can show. */
   | { kind: "unsupported" };
 
@@ -24,6 +27,12 @@ export const UNSUPPORTED = "[[jira:unsupported]]";
 const HEADING = /^(#{1,6}) +(.*)$/s;
 const FENCE = /^(`{3,})[^`]*$/;
 const ITEM = /^(?:[-*+]|(\d{1,9})\.)(?: +|$)/;
+const RULE = "---";
+const ROW = /^\|.*\|\s*$/s;
+/** The second line of a table, which says that it is one. */
+const BELOW_HEAD = /^\|(?: *:?-+:? *\|)+\s*$/;
+/** Between two cells. One with a backslash is a part of the words. */
+const CELL_END = /(?<!\\)\|/;
 
 const PLAIN = /[^\\\n`*[\]]+/y;
 const PUNCTUATION = /[!-/:-@[-`{-~]/;
@@ -43,8 +52,20 @@ export function parseMarkdown(text: string): Block[] {
 
 const isBlank = (line: string) => line.trim() === "";
 
+/** The words of its cells, without the bars at both ends. */
+const cellsOf = (row: string) =>
+  row.trimEnd().slice(1, -1).split(CELL_END).map(inCell);
+
+const inCell = (words: string) => words.trim().replaceAll("\\|", "|");
+
+function beginsTable(line: string, next = ""): boolean {
+  if (!ROW.test(line) || !BELOW_HEAD.test(next)) return false;
+  return cellsOf(line).length === cellsOf(next).length;
+}
+
 const beginsBlock = (line: string) =>
   line.trim() === UNSUPPORTED ||
+  line.trimEnd() === RULE ||
   [HEADING, FENCE, ITEM].some((pattern) => pattern.test(line));
 
 function parseBlocks(lines: string[], depth: number): Block[] {
@@ -82,6 +103,16 @@ function parseBlocks(lines: string[], depth: number): Block[] {
         level: heading[1].length,
         children: parseInline(heading[2].trimEnd()),
       });
+    } else if (line.trimEnd() === RULE) {
+      at += 1;
+      blocks.push({ kind: "rule" });
+    } else if (beginsTable(line, lines[at + 1])) {
+      at += 2;
+      const rows = take((next) => ROW.test(next));
+      const [head, ...others] = [line, ...rows].map((row) =>
+        cellsOf(row).map(parseInline),
+      );
+      blocks.push({ kind: "table", head, rows: others });
     } else if (depth < MAX_DEPTH && ITEM.test(line)) {
       const number = ITEM.exec(line)?.[1];
       const items: Block[][] = [];

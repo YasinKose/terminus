@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import pairs from "../../../src-tauri/tests/fixtures/jira_markdown.json";
 import { parseInline, parseMarkdown, type Inline } from "./markdown";
 
 const paragraph = (...children: ReturnType<typeof parseInline>) => ({
@@ -268,7 +269,72 @@ describe("blocks", () => {
     ]);
   });
 
+  it("knows tables", () => {
+    const table = (head: string[], ...rows: string[][]) => {
+      const cells = (texts: string[]) =>
+        texts.map((text) => (text ? [text] : []));
+      return { kind: "table", head: cells(head), rows: rows.map(cells) };
+    };
+    expect(
+      parseMarkdown(
+        "|a|  b | \n|:--|--:|\n| c \\| d | |\n| e | f | g |\n|h|\ntext\n\n- | i |\n  | --- |",
+      ),
+    ).toEqual([
+      // A row can be longer or shorter than the first one.
+      table(["a", "b"], ["c | d", ""], ["e", "f", "g"], ["h"]),
+      paragraph("text"),
+      { kind: "list", start: null, items: [[table(["i"])]] },
+    ]);
+  });
+
+  it.each([
+    ["has no second line", "| a | b |"],
+    ["has no line below its head", "| a | b |\n| c | d |"],
+    ["has another number of columns there", "| a | b |\n| --- |"],
+    ["does not end its lines", "| a | b\n| --- | --- |"],
+    ["begins without a line", "a | b\n--- | ---"],
+    ["stands in a paragraph", "text\n| a |\n| --- |"],
+  ])("leaves a table as text that %s", (_, text) => {
+    const [first, ...others] = text.split("\n");
+    expect(parseMarkdown(text)).toEqual([
+      paragraph(
+        first,
+        ...others.flatMap((line) => [{ kind: "break" } as const, line]),
+      ),
+    ]);
+  });
+
+  it("does not take long for a table that is none", () => {
+    const began = performance.now();
+    for (const part of ["|", "| ", "|-", "|:-", "| - ", "\\|"]) {
+      const line = part.repeat(30_000);
+      parseMarkdown(`${line}|\n${line}`);
+      parseMarkdown(`${line}|\n${line}|\n${line}|x`);
+    }
+    parseMarkdown("| a |\n".repeat(30_000));
+    expect(performance.now() - began).toBeLessThan(2_000);
+  });
+
   it("has nothing for nothing", () => {
     expect(parseMarkdown(" \n\n")).toEqual([]);
+  });
+});
+
+/** The other half of the test of the same file in `src-tauri/src/jira/adf.rs`. */
+describe("what Rust writes", () => {
+  it.each(pairs.texts)("draws $text as it was", ({ text, markdown }) => {
+    const lines = parseMarkdown(markdown).flatMap((block) => {
+      if (block.kind !== "paragraph") return [block.kind];
+      const words = block.children.map((part) => {
+        if (typeof part === "string") return part;
+        return part.kind === "break" ? "\n" : part.kind;
+      });
+      return words.join("");
+    });
+    expect(lines).toEqual([text]);
+  });
+
+  it.each(pairs.documents)("draws $name", ({ markdown, drawn }) => {
+    expect(parseMarkdown(markdown)).toEqual(drawn);
   });
 });

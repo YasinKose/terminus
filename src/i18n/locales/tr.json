@@ -1288,7 +1288,8 @@
       "back": "Listeye dön",
       "reading": "İş okunuyor…",
       "unread": "Bu iş henüz okunmadı.",
-      "unsupported": "Buradaki bir içerik, örneğin bir resim ya da tablo, gösterilemiyor."
+      "unsupported": "Buradaki bir içerik, örneğin bir resim, gösterilemiyor.",
+      "table": "Tablo"
     },
     "give": {
       "give": "Claude'a ver",
@@ -1309,7 +1310,7 @@
       },
       "attachments": "Ekler (yalnızca adları):",
       "comments": "Yorumlar:",
-      "unsupported": "(Burada yalnızca Jira'nın gösterebildiği bir içerik var, örneğin bir resim ya da tablo.)",
+      "unsupported": "(Burada yalnızca Jira'nın gösterebildiği bir içerik var, örneğin bir resim.)",
       "note": "Claude'a not",
       "notePlaceholder": "Not ekleyin, isterseniz boş bırakın",
       "text": "Claude'a gidecek metin",

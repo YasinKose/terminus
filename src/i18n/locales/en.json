@@ -1290,7 +1290,8 @@
       "back": "Back to the list",
       "reading": "Reading the issue…",
       "unread": "This issue has not been read yet.",
-      "unsupported": "Something here, such as a picture or a table, cannot be shown here."
+      "unsupported": "Something here, such as a picture, cannot be shown here.",
+      "table": "Table"
     },
     "give": {
       "give": "Give to Claude",
@@ -1311,7 +1312,7 @@
       },
       "attachments": "Attachments (names only):",
       "comments": "Comments:",
-      "unsupported": "(Here is something that only Jira can show, such as a picture or a table.)",
+      "unsupported": "(Here is something that only Jira can show, such as a picture.)",
       "note": "Note to Claude",
       "notePlaceholder": "Add a note, or leave it empty",
       "text": "Text for Claude",

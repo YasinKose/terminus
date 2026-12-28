@@ -573,6 +573,32 @@ describe("an issue", () => {
     expect(within(table).getByRole("link", { name: "page" })).toHaveFocus();
   });
 
+  it("has a scroll bar only below a table that is too wide", () => {
+    const observers: (() => void)[] = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          observers.push(callback);
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const table = vi.spyOn(HTMLElement.prototype, "scrollWidth", "get");
+    const room = vi.spyOn(HTMLElement.prototype, "clientWidth", "get");
+    table.mockReturnValue(700);
+    room.mockReturnValue(400);
+    withText("| a |\n| --- |\n| b |");
+    const box = screen.getByRole("group", { name: "Table" });
+    expect(box).toHaveClass("overflow-x-scroll");
+
+    // Both are rounded, not always to the same side.
+    room.mockReturnValue(699);
+    act(() => observers.forEach((measure) => measure()));
+    expect(box).toHaveClass("overflow-x-hidden");
+  });
+
   it("draws no more cells of a table than it has", () => {
     const line = (cells: number, words: string) =>
       `|${` ${words} |`.repeat(cells)}`;

@@ -1,4 +1,11 @@
-import { useMemo, type ReactNode } from "react";
+import {
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { useTranslation } from "react-i18next";
 import {
   Tooltip,
@@ -136,9 +143,35 @@ function BlockOf({ block, issueUrl }: { block: Block; issueUrl: string }) {
 /** With more letters than this, a cell gets several lines. */
 const MAX_SHORT_CELL = 24;
 
+/**
+ * Whether a box has to scroll sideways. With `overflow-x: auto`, WebKit adds the
+ * scroll bar only after all around the box is in its place: the bar then covers
+ * the gap to what comes next.
+ */
+function useIsTooWide(box: RefObject<HTMLElement | null>): boolean {
+  const [isTooWide, setTooWide] = useState(false);
+  useLayoutEffect(() => {
+    const element = box.current;
+    const inside = element?.firstElementChild;
+    if (!element || !inside) return;
+    // Both widths are rounded, not always to the same side.
+    const measure = () =>
+      setTooWide(element.scrollWidth > element.clientWidth + 1);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    observer.observe(inside);
+    return () => observer.disconnect();
+  }, [box]);
+  return isTooWide;
+}
+
 /** As wide as it needs to be: what does not fit is scrolled to in its box. */
 function Table({ head, rows }: { head: Inline[][]; rows: Inline[][][] }) {
   const { t } = useTranslation();
+  const box = useRef<HTMLDivElement>(null);
+  const isTooWide = useIsTooWide(box);
   const width = [head, ...rows].reduce(
     (widest, row) => Math.max(widest, row.length),
     0,
@@ -175,11 +208,15 @@ function Table({ head, rows }: { head: Inline[][]; rows: Inline[][][] }) {
   };
   return (
     <div
+      ref={box}
       role="group"
       aria-label={t("jira.detail.table")}
       tabIndex={0}
       // Broken anywhere, words would make each column as narrow as a letter.
-      className="w-fit max-w-full overflow-x-auto overscroll-x-contain rounded-[7px] border border-border/50 text-[12.5px] leading-[1.5] [overflow-wrap:break-word] outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+      className={cn(
+        "w-fit max-w-full overscroll-x-contain rounded-[7px] border border-border/50 text-[12.5px] leading-[1.5] [overflow-wrap:break-word] outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
+        isTooWide ? "overflow-x-scroll" : "overflow-x-hidden",
+      )}
     >
       <table className="border-separate border-spacing-0">
         <thead>

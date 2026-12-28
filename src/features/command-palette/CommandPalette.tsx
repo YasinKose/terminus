@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
 import {
   Dialog,
   DialogContent,
@@ -17,6 +18,7 @@ import {
   formatChord,
   type ShortcutMap,
 } from "@/features/settings/shortcutModel";
+import { terminalCover } from "@/features/ui/uiStore";
 import { dropHeldKey } from "@/lib/utils/dropHeldKey";
 import { detectDesktopPlatform } from "@/platform/detection";
 import { useTranslation } from "react-i18next";
@@ -64,6 +66,10 @@ export function CommandPalette({
     const cmd = filtered[index];
     if (!cmd) return;
     onOpenChange(false);
+    if (cmd.needsTerminal && terminalCover() === "jira") {
+      toast.info(t("commandPalette.behindJira"));
+      return;
+    }
     await cmd.run();
   };
 

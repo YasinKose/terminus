@@ -62,8 +62,8 @@
     "hideGit": "Hide git panel",
     "showSnippets": "Show snippets",
     "hideSnippets": "Hide snippets",
-    "showTasks": "Show tasks",
-    "hideTasks": "Hide tasks",
+    "showJira": "Show Jira",
+    "hideJira": "Hide Jira",
     "showTmux": "Show tmux",
     "hideTmux": "Hide tmux",
     "commandPalette": "Command palette",
@@ -219,7 +219,7 @@
         "splitHorizontal": "Does the same as “New terminal”: opens another one to the right.",
         "splitVertical": "Opens a new terminal below the one you are in, in the same folder.",
         "hidePane": "Takes the terminal off the screen; what runs in it goes on. The list on the left brings it back.",
-        "closePane": "Closes the terminal and ends what runs in it; what runs in tmux goes on. Asks first if confirmation is on. In the editor, or when that covers the terminals, it closes the open file instead, or the editor when no file is open.",
+        "closePane": "Closes the terminal and ends what runs in it; what runs in tmux goes on. Asks first if confirmation is on. In the editor, or when that covers the terminals, it closes the open file instead, or the editor when no file is open. While Jira is open, it closes only that.",
         "switchTerminal": "A short press goes to the terminal you used last. Keep all but the last key held for a list of all terminals, press the last one to move on, and let go on the one you want. Shift goes backwards.",
         "previousTerminal": "After the list, a notification or a search took you elsewhere, goes back to the terminal you came from. Press again for the one before that.",
         "focusPaneLeft": "Goes to the terminal on the left of the screen. From the editor it goes back to the terminal beside it.",
@@ -243,6 +243,7 @@
         "commandPalette": "Opens a list of commands to search. It also takes you to projects and to the workspaces of the open one.",
         "openSettings": "Opens this window.",
         "toggleEditor": "Opens the editor beside the terminals and goes to its file. Press again to close it; its files stay open for the next time.",
+        "toggleJira": "Shows your Jira issues in place of the terminals, which go on behind them. Press again to go back to where you were.",
         "toggleSidebar": "Hides or shows the list on the left. The project icons stay.",
         "toggleZen": "Hides the list on the left together with the project icons. Press again to bring them back."
       }
@@ -309,6 +310,7 @@
     "toggleFocus": "Focus pane",
     "toggleZen": "Toggle zen mode",
     "toggleEditor": "Toggle editor",
+    "toggleJira": "Toggle Jira",
     "toggleGitPanel": "Toggle git panel",
     "toggleSnippetsPanel": "Toggle snippets panel",
     "toggleTasksPanel": "Toggle tasks panel",
@@ -352,7 +354,8 @@
     "count_one": "{{count}} command",
     "count_other": "{{count}} commands",
     "navigate": "↑↓ Navigate",
-    "run": "Run"
+    "run": "Run",
+    "behindJira": "Close Jira first: the terminals are behind it."
   },
   "projects": {
     "title": "Projects",

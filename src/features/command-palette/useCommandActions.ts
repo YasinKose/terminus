@@ -71,6 +71,7 @@ export function useCommandActions(options: {
   const setFinderOpen = useUiStore((s) => s.setFinderOpen);
   const openQuestions = useUiStore((s) => s.openQuestions);
   const closeTerminalSearch = useUiStore((s) => s.closeTerminalSearch);
+  const toggleJira = useUiStore((s) => s.toggleJira);
   const toggleGitPanel = useUiStore((s) => s.toggleGitPanel);
   const toggleSnippetsPanel = useUiStore((s) => s.toggleSnippetsPanel);
   const toggleTasksPanel = useUiStore((s) => s.toggleTasksPanel);
@@ -276,6 +277,7 @@ export function useCommandActions(options: {
       },
       toggleZen: toggleZenMode,
       toggleEditor,
+      toggleJira,
       toggleGitPanel,
       toggleSnippetsPanel,
       toggleTasksPanel,
@@ -354,6 +356,7 @@ export function useCommandActions(options: {
       terminalChoices,
       toggleFocusPane,
       toggleZenMode,
+      toggleJira,
       toggleGitPanel,
       toggleSnippetsPanel,
       toggleTasksPanel,

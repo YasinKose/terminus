@@ -5,6 +5,10 @@ import { isComposing } from "@/lib/utils/isComposing";
 const ISSUE = "[data-issue]";
 const FIELD = "input, textarea, select, [contenteditable='true']";
 
+/** The view with its place, also while something else is drawn there. */
+export const isInJira = (element: Element | null): boolean =>
+  Boolean(element?.closest("[data-jira-area]"));
+
 export const isInField = (target: Element) => target.closest(FIELD) !== null;
 
 export const isIssue = (element: Element | null) =>

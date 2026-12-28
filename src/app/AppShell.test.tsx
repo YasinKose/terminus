@@ -1742,13 +1742,164 @@ describe("App shell", () => {
           await openJira();
           expect(isCovered(panel)).toBe(true);
           await userEvent.click(
-            screen.getByRole("button", { name: "Hide git panel" }),
+            screen.getByRole("button", { name: "Show git panel" }),
           );
           expect(ui()).toMatchObject({ jira: null, sidePanel: "git" });
           expect(gitPanel()).toBe(panel);
           expect(isInSight(panel)).toBe(true);
           expect(terminals()).toHaveFocus();
         });
+      });
+
+      describe("its button, command, and shortcut", () => {
+        const button = () => screen.getByTestId("titlebar-jira");
+        const context = () => screen.getByTestId("titlebar-context");
+        const inMenu = async (name: string) => {
+          fireEvent.pointerDown(screen.getByTestId("titlebar-overflow-menu"), {
+            button: 0,
+            ctrlKey: false,
+          });
+          await userEvent.click(await screen.findByRole("menuitem", { name }));
+        };
+        const inPalette = async (name: string) => {
+          fireEvent.keyDown(window, { key: "k", metaKey: true });
+          const field = await screen.findByRole("textbox", {
+            name: "Search commands",
+          });
+          await userEvent.type(field, `${name}{Enter}`);
+        };
+
+        it.each([
+          ["the button", () => userEvent.click(button())],
+          [
+            "the menu of a narrow window",
+            () => inMenu(ui().jira ? "Hide Jira" : "Show Jira"),
+          ],
+          ["the palette", () => inPalette("jira")],
+          ["the shortcut", () => keys("{Meta>}j{/Meta}")],
+        ])("all Jira entry points toggle the same view: %s", async (_, toggle) => {
+          await showShell(1400);
+          await openFile();
+          await waitFor(() => expect(code()).toHaveFocus());
+          // The first time it has to be loaded, then it is there at once.
+          for (const _again of [1, 2]) {
+            expect(button()).toHaveAttribute("aria-pressed", "false");
+            expect(button()).toHaveAccessibleName("Show Jira (⌘J)");
+            expect(context()).toHaveTextContent("aOne");
+
+            await toggle();
+            await waitFor(() => expect(issue("ABC-1")).not.toBeNull());
+            await settle();
+            expect(terminalCover()).toBe("jira");
+            expect(button()).toHaveAttribute("aria-pressed", "true");
+            expect(button()).toHaveAccessibleName("Hide Jira (⌘J)");
+            // It has the issues of all projects.
+            expect(context()).toHaveTextContent(/^Jira$/);
+            expect(jira()).toContainElement(
+              document.activeElement as HTMLElement,
+            );
+
+            await toggle();
+            await settle();
+            expect(ui().jira).toBeNull();
+            expect(code()).toHaveFocus();
+          }
+        });
+
+        it("are there in place of the one for the tasks, which keeps its command", async () => {
+          await showShell(1400);
+          expect(screen.queryByTestId("titlebar-tasks-panel")).toBeNull();
+          fireEvent.pointerDown(screen.getByTestId("titlebar-overflow-menu"), {
+            button: 0,
+            ctrlKey: false,
+          });
+          const entries = await screen.findAllByRole("menuitem");
+          const names = entries.map(({ textContent }) => textContent);
+          expect(names).toContain("Show Jira");
+          expect(names.filter((name) => /tasks/i.test(name!))).toEqual([]);
+          await keys("{Escape}");
+
+          await inPalette("tasks");
+          expect(ui().sidePanel).toBe("tasks");
+          expect(
+            await screen.findByRole("complementary", { name: "Tasks" }),
+          ).toBeVisible();
+        });
+
+        it("the button gives the keyboard back also where a click takes it", async () => {
+          await showShell(1400);
+          await openFile();
+          focusTerminal();
+          await userEvent.click(button());
+          await waitFor(() => expect(issue("ABC-1")).not.toBeNull());
+          await userEvent.click(button());
+          expect(terminals()).toHaveFocus();
+          expect(button()).not.toHaveFocus();
+        });
+
+        it("the button does its work once for a key that is held down", async () => {
+          await showShell(1400);
+          button().focus();
+          await keys("{Enter>}");
+          await waitFor(() => expect(issue("ABC-1")).not.toBeNull());
+          const held = { key: "Enter", code: "Enter", repeat: true };
+          expect(fireEvent.keyDown(document.activeElement!, held)).toBe(false);
+          await keys("{/Enter}");
+          expect(ui().jira).not.toBeNull();
+          expect(useJiraStore.getState().selected).toBeNull();
+        });
+
+        it("the buttons of what is behind Jira say what they do", async () => {
+          await showShell(1400);
+          await openFile();
+          const others = () =>
+            ["titlebar-editor", "titlebar-git-panel"].map((id) => {
+              const other = screen.getByTestId(id);
+              return [
+                other.getAttribute("aria-label"),
+                other.getAttribute("aria-pressed"),
+              ];
+            });
+          const shown = [
+            ["Hide editor (⌘E)", "true"],
+            ["Hide git panel", "true"],
+          ];
+          const behind = [
+            ["Show editor (⌘E)", "false"],
+            ["Show git panel", "false"],
+          ];
+          expect(others()).toEqual(shown);
+          await openJira();
+          expect(others()).toEqual(behind);
+          // A press goes on to bring them in sight.
+          act(() => ui().setPreviewed("t2"));
+          expect(others()).toEqual(behind);
+          expect(context()).toHaveTextContent("aTwo");
+          act(() => ui().setPreviewed(null));
+          await inMenu("Show git panel");
+          expect(ui()).toMatchObject({ jira: null, sidePanel: "git" });
+          expect(others()).toEqual(shown);
+        });
+
+        it.each(["w", "j"])(
+          "Command and %s close Jira from its search field, and nothing else",
+          async (key) => {
+            await showShell(1400);
+            focusTerminal();
+            await openJira();
+            await userEvent.type(search(), "abc");
+            const press = { key, code: `Key${key.toUpperCase()}`, metaKey: true };
+            // Kept from the system, whose menu would ask to quit.
+            expect(fireEvent.keyDown(search(), press)).toBe(false);
+            expect(ui().jira).toBeNull();
+            expect(terminals()).toHaveFocus();
+            expect(
+              fireEvent.keyDown(terminals(), { ...press, repeat: true }),
+            ).toBe(false);
+            expect(ui().jira).toBeNull();
+            expect(closing()).toBeNull();
+          },
+        );
       });
 
       describe("no terminal ends or gets a command by it", () => {
@@ -1953,14 +2104,15 @@ describe("App shell", () => {
     const main = document.querySelectorAll("#workspace-main");
     expect(main).toHaveLength(1);
 
-    act(() => useUiStore.getState().openJira());
+    await userEvent.click(screen.getByTestId("titlebar-jira"));
     expect(await screen.findByText("Title of ABC-1")).toBeVisible();
+    expect(screen.getByTestId("titlebar-context")).toHaveTextContent("Jira");
     expect(terminalCover()).toBe("jira");
     expect(start()).toBeNull();
     expect(document.querySelector("#workspace-main")).toBe(main[0]);
     expect(shownTerminal()).toBeNull();
 
-    act(() => useUiStore.getState().closeJira());
+    await userEvent.click(screen.getByTestId("titlebar-jira"));
     expect(start()).toBeVisible();
 
     act(() => useUiStore.getState().openJira());

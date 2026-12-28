@@ -18,6 +18,7 @@ export type ShortcutCommandId =
   | "toggleZen"
   | "toggleSidebar"
   | "toggleEditor"
+  | "toggleJira"
   | "nextWorkspace"
   | "prevWorkspace"
   | "openSettings"
@@ -69,6 +70,7 @@ export const SHORTCUT_COMMANDS: {
   { id: "toggleZen", label: "Toggle zen mode" },
   { id: "toggleSidebar", label: "Toggle sidebar" },
   { id: "toggleEditor", label: "Toggle editor" },
+  { id: "toggleJira", label: "Toggle Jira" },
   { id: "nextWorkspace", label: "Next workspace" },
   { id: "prevWorkspace", label: "Previous workspace" },
   { id: "openSettings", label: "Open settings" },
@@ -135,6 +137,7 @@ export const SHORTCUT_GROUPS = [
       "commandPalette",
       "openSettings",
       "toggleEditor",
+      "toggleJira",
       "toggleSidebar",
       "toggleZen",
     ],
@@ -161,6 +164,7 @@ export const DEFAULT_SHORTCUTS: ShortcutMap = {
   toggleZen: { key: "z", meta: true, ctrl: false, alt: false, shift: true },
   toggleSidebar: { key: "b", meta: true, ctrl: false, alt: false, shift: false },
   toggleEditor: { key: "e", meta: true, ctrl: false, alt: false, shift: false },
+  toggleJira: { key: "j", meta: true, ctrl: false, alt: false, shift: false },
   nextWorkspace: { key: "]", meta: true, ctrl: false, alt: false, shift: false },
   prevWorkspace: { key: "[", meta: true, ctrl: false, alt: false, shift: false },
   openSettings: { key: ",", meta: true, ctrl: false, alt: false, shift: false },
@@ -279,6 +283,8 @@ export function defaultShortcutsForPlatform(
       shift: true,
     },
     toggleEditor: { key: "e", meta: false, ctrl: true, alt: false, shift: true },
+    // With J it goes to the next terminal that waits.
+    toggleJira: { key: "o", meta: false, ctrl: true, alt: false, shift: true },
     nextWorkspace: {
       key: "pagedown",
       meta: false,

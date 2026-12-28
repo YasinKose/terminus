@@ -21,7 +21,6 @@ export { CaretRightIcon } from "@phosphor-icons/react/dist/csr/CaretRight";
 export { CaretUpIcon } from "@phosphor-icons/react/dist/csr/CaretUp";
 export { CheckCircleIcon } from "@phosphor-icons/react/dist/csr/CheckCircle";
 export { CheckIcon } from "@phosphor-icons/react/dist/csr/Check";
-export { CheckSquareIcon } from "@phosphor-icons/react/dist/csr/CheckSquare";
 export { CircleIcon } from "@phosphor-icons/react/dist/csr/Circle";
 export { CodeIcon } from "@phosphor-icons/react/dist/csr/Code";
 export { CommandIcon } from "@phosphor-icons/react/dist/csr/Command";
@@ -55,6 +54,7 @@ export { SquareSplitVerticalIcon } from "@phosphor-icons/react/dist/csr/SquareSp
 export { StackIcon } from "@phosphor-icons/react/dist/csr/Stack";
 export { TerminalIcon } from "@phosphor-icons/react/dist/csr/Terminal";
 export { TerminalWindowIcon } from "@phosphor-icons/react/dist/csr/TerminalWindow";
+export { TicketIcon } from "@phosphor-icons/react/dist/csr/Ticket";
 export { TrashIcon } from "@phosphor-icons/react/dist/csr/Trash";
 export { TreeViewIcon } from "@phosphor-icons/react/dist/csr/TreeView";
 export { UserIcon } from "@phosphor-icons/react/dist/csr/User";

@@ -8,6 +8,8 @@ export type CommandDefinition = {
   id: ShortcutCommandId | string;
   label: string;
   keywords?: string[];
+  /** It does something to a terminal in sight, and nothing when there is none. */
+  needsTerminal?: true;
   run: () => void | Promise<void>;
 };
 
@@ -17,6 +19,7 @@ export type CommandContext = {
   toggleFocus: () => void;
   toggleZen: () => void;
   toggleEditor: () => void;
+  toggleJira: () => void;
   toggleGitPanel: () => void;
   toggleSnippetsPanel: () => void;
   toggleTasksPanel: () => void;
@@ -75,6 +78,7 @@ export function buildCommands(
     {
       id: "toggleFocus",
       label: t("commands.toggleFocus"),
+      needsTerminal: true,
       run: () => ctx.toggleFocus(),
     },
     {
@@ -88,6 +92,12 @@ export function buildCommands(
       label: t("commands.toggleEditor"),
       keywords: ["file", "code", "edit"],
       run: () => ctx.toggleEditor(),
+    },
+    {
+      id: "toggleJira",
+      label: t("commands.toggleJira"),
+      keywords: ["issues", "tickets", "sprint", "atlassian"],
+      run: () => ctx.toggleJira(),
     },
     {
       id: "toggleGitPanel",
@@ -143,6 +153,7 @@ export function buildCommands(
       id: "findInTerminal",
       label: t("commands.findInTerminal"),
       keywords: ["search"],
+      needsTerminal: true,
       run: () => ctx.findInTerminal(),
     },
     {
@@ -161,36 +172,42 @@ export function buildCommands(
       id: "prevCommand",
       label: t("commands.prevCommand"),
       keywords: ["jump", "prompt", "question"],
+      needsTerminal: true,
       run: () => ctx.goToCommand("previous"),
     },
     {
       id: "nextCommand",
       label: t("commands.nextCommand"),
       keywords: ["jump", "prompt", "question"],
+      needsTerminal: true,
       run: () => ctx.goToCommand("next"),
     },
     {
       id: "focusPaneLeft",
       label: t("commands.focusPaneLeft"),
       keywords: ["pane", "left"],
+      needsTerminal: true,
       run: () => ctx.focusNeighborPane("left"),
     },
     {
       id: "focusPaneRight",
       label: t("commands.focusPaneRight"),
       keywords: ["pane", "right"],
+      needsTerminal: true,
       run: () => ctx.focusNeighborPane("right"),
     },
     {
       id: "focusPaneUp",
       label: t("commands.focusPaneUp"),
       keywords: ["pane", "up"],
+      needsTerminal: true,
       run: () => ctx.focusNeighborPane("top"),
     },
     {
       id: "focusPaneDown",
       label: t("commands.focusPaneDown"),
       keywords: ["pane", "down"],
+      needsTerminal: true,
       run: () => ctx.focusNeighborPane("bottom"),
     },
     {
@@ -202,24 +219,28 @@ export function buildCommands(
       id: "stopTerminal",
       label: t("commands.stopTerminal"),
       keywords: ["pause", "suspend", "memory", "ram", "close"],
+      needsTerminal: true,
       run: () => ctx.stopTerminal(),
     },
     {
       id: "stopWorkspace",
       label: t("commands.stopWorkspace"),
       keywords: ["pause", "suspend", "memory", "ram", "close"],
+      needsTerminal: true,
       run: () => ctx.stopWorkspace(),
     },
     {
       id: "continueTerminal",
       label: t("commands.continueTerminal"),
       keywords: ["resume", "start", "claude", "stopped"],
+      needsTerminal: true,
       run: () => ctx.continueTerminal(),
     },
     {
       id: "hidePane",
       label: t("commands.hidePane"),
       keywords: ["background", "eye"],
+      needsTerminal: true,
       run: () => ctx.hidePane(),
     },
     {

@@ -62,8 +62,8 @@
     "hideGit": "Git panelini gizle",
     "showSnippets": "Kod parçalarını göster",
     "hideSnippets": "Kod parçalarını gizle",
-    "showTasks": "Görevleri göster",
-    "hideTasks": "Görevleri gizle",
+    "showJira": "Jira'yı göster",
+    "hideJira": "Jira'yı gizle",
     "showTmux": "tmux panelini göster",
     "hideTmux": "tmux panelini gizle",
     "commandPalette": "Komut paleti",
@@ -219,7 +219,7 @@
         "splitHorizontal": "“Yeni terminal” ile aynı işi yapar: sağa bir terminal daha açar.",
         "splitVertical": "Bulunduğunuz terminalin altına, aynı klasörde yeni bir terminal açar.",
         "hidePane": "Terminali ekrandan kaldırır, içinde çalışanlar devam eder. Soldaki listeden geri getirirsiniz.",
-        "closePane": "Terminali kapatır, içinde çalışanlar sonlanır; tmux’takiler devam eder. Onay açıksa önce sorar. Düzenleyicideyken veya düzenleyici terminalleri örtüyorsa bunun yerine açık dosyayı, açık dosya yoksa düzenleyiciyi kapatır.",
+        "closePane": "Terminali kapatır, içinde çalışanlar sonlanır; tmux’takiler devam eder. Onay açıksa önce sorar. Düzenleyicideyken veya düzenleyici terminalleri örtüyorsa bunun yerine açık dosyayı, açık dosya yoksa düzenleyiciyi kapatır. Jira açıkken yalnızca Jira'yı kapatır.",
         "switchTerminal": "Kısa basış, son kullandığınız terminale götürür. Son tuş dışındakileri basılı tutarsanız tüm terminaller listelenir; son tuşa her basışta ilerlersiniz, ötekileri bırakınca seçilene geçilir. Shift geriye gider.",
         "previousTerminal": "Listeden, bir bildirimden veya aramadan geçtiyseniz, geldiğiniz terminale döner. Yeniden basınca ondan öncekine gider.",
         "focusPaneLeft": "Ekranda solda duran terminale geçer. Düzenleyiciden yanındaki terminale döner.",
@@ -243,6 +243,7 @@
         "commandPalette": "Aranabilir komut listesini açar. Projelere ve açık projenin çalışma alanlarına da buradan gidersiniz.",
         "openSettings": "Bu pencereyi açar.",
         "toggleEditor": "Terminallerin yanındaki düzenleyiciyi açar ve dosyasına geçer. Yeniden basınca kapatır, dosyalar sonraki açılışa kadar yerinde kalır.",
+        "toggleJira": "Jira'daki işlerinizi terminallerin yerinde gösterir, terminaller arkada çalışmaya devam eder. Yeniden basınca kaldığınız yere döner.",
         "toggleSidebar": "Soldaki listeyi gizler veya gösterir. Proje simgeleri yerinde kalır.",
         "toggleZen": "Soldaki listeyi proje simgeleriyle birlikte gizler. Yeniden basınca geri gelir."
       }
@@ -309,6 +310,7 @@
     "toggleFocus": "Bölmeye odaklan",
     "toggleZen": "Zen modunu aç/kapat",
     "toggleEditor": "Düzenleyiciyi aç/kapat",
+    "toggleJira": "Jira'yı aç/kapat",
     "toggleGitPanel": "Git panelini aç/kapat",
     "toggleSnippetsPanel": "Kod parçaları panelini aç/kapat",
     "toggleTasksPanel": "Görevler panelini aç/kapat",
@@ -352,7 +354,8 @@
     "count_one": "{{count}} komut",
     "count_other": "{{count}} komut",
     "navigate": "↑↓ Gezin",
-    "run": "Çalıştır"
+    "run": "Çalıştır",
+    "behindJira": "Önce Jira'yı kapatın: terminaller onun arkasında."
   },
   "projects": {
     "title": "Projeler",

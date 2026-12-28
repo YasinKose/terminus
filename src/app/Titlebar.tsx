@@ -1,7 +1,6 @@
 import { useRef } from "react";
 import {
   CaretRightIcon,
-  CheckSquareIcon,
   CodeIcon,
   CommandIcon,
   DotsThreeIcon,
@@ -14,6 +13,7 @@ import {
   SquareSplitVerticalIcon,
   StackIcon,
   TerminalIcon,
+  TicketIcon,
 } from "@/components/icons";
 import { ToolbarIconButton } from "@/components/chrome/ToolbarIconButton";
 import { Button } from "@/components/ui/button";
@@ -36,7 +36,7 @@ import {
   type ShortcutMap,
 } from "@/features/settings/shortcutModel";
 import { useUpdateStore } from "@/features/updates/updateStore";
-import { useUiStore } from "@/features/ui/uiStore";
+import { useTerminalCover, useUiStore } from "@/features/ui/uiStore";
 import {
   detectDesktopPlatform,
   isAppleDesktop,
@@ -74,12 +74,16 @@ export function Titlebar({
   const { t } = useTranslation();
   const toggleSidebar = useUiStore((s) => s.toggleSidebar);
   const sidebarCollapsed = useUiStore((s) => s.sidebarCollapsed);
-  const sidePanel = useUiStore((s) => s.sidePanel);
-  const editorOpen = useEditorStore((s) => s.isOpen);
+  const jiraOpen = useUiStore((s) => s.jira !== null);
+  const isInJira = useTerminalCover() === "jira";
+  const jiraLabel = jiraOpen ? t("titlebar.hideJira") : t("titlebar.showJira");
+  // Behind Jira nobody sees them, and their buttons bring them in sight.
+  const sidePanel = useUiStore((s) => (s.jira ? null : s.sidePanel));
+  const editorOpen = useEditorStore((s) => s.isOpen) && !jiraOpen;
   const editorLabel = editorOpen ? t("editor.hide") : t("editor.show");
   const toggleGitPanel = useUiStore((s) => s.toggleGitPanel);
   const toggleSnippetsPanel = useUiStore((s) => s.toggleSnippetsPanel);
-  const toggleTasksPanel = useUiStore((s) => s.toggleTasksPanel);
+  const toggleJira = useUiStore((s) => s.toggleJira);
   const toggleTmuxPanel = useUiStore((s) => s.toggleTmuxPanel);
   const setSettingsOpen = useSettingsStore((s) => s.setSettingsOpen);
   const shortcuts = useSettingsStore((s) => s.shortcuts);
@@ -138,7 +142,15 @@ export function Titlebar({
         className="flex min-w-0 items-center gap-1.5 text-muted-foreground"
         data-tauri-drag-region
       >
-        {projectName ? (
+        {isInJira ? (
+          <span
+            className="truncate text-xs font-medium text-foreground"
+            data-testid="titlebar-context"
+            data-tauri-drag-region
+          >
+            {t("jira.view.label")}
+          </span>
+        ) : projectName ? (
           <div
             className="flex min-w-0 items-center gap-1.5 text-xs"
             data-testid="titlebar-context"
@@ -284,16 +296,17 @@ export function Titlebar({
             <FileCodeIcon aria-hidden className="size-4" />
           </ToolbarIconButton>
           <ToolbarIconButton
-            label={
-              sidePanel === "tasks"
-                ? t("titlebar.hideTasks")
-                : t("titlebar.showTasks")
-            }
-            pressed={sidePanel === "tasks"}
-            onClick={toggleTasksPanel}
-            data-testid="titlebar-tasks-panel"
+            label={jiraLabel}
+            shortcut={chordLabel(shortcuts, "toggleJira")}
+            pressed={jiraOpen}
+            // The code or terminal behind Jira gets the keyboard back later, but
+            // only when a click has not taken it away before Jira is there.
+            onMouseDown={(event) => event.preventDefault()}
+            onKeyDown={dropMenuKey}
+            onClick={toggleJira}
+            data-testid="titlebar-jira"
           >
-            <CheckSquareIcon aria-hidden className="size-4" />
+            <TicketIcon aria-hidden className="size-4" />
           </ToolbarIconButton>
           <ToolbarIconButton
             label={
@@ -412,11 +425,9 @@ export function Titlebar({
                 ? t("titlebar.hideSnippets")
                 : t("titlebar.showSnippets")}
             </DropdownMenuItem>
-            <DropdownMenuItem onSelect={toggleTasksPanel}>
-              <CheckSquareIcon aria-hidden />
-              {sidePanel === "tasks"
-                ? t("titlebar.hideTasks")
-                : t("titlebar.showTasks")}
+            <DropdownMenuItem onSelect={() => openWith(toggleJira)}>
+              <TicketIcon aria-hidden />
+              {jiraLabel}
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={toggleTmuxPanel}>
               <StackIcon aria-hidden />

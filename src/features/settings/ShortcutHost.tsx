@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { useOverlays } from "@/components/ui/overlay-mark";
 import type { CommandContext } from "@/features/command-palette/commandRegistry";
 import { isInCode, ownsChord } from "@/features/editor/keys";
+import { isInJira } from "@/features/jira/places";
 import { isDropped } from "@/lib/utils/dropHeldKey";
 import { detectDesktopPlatform } from "@/platform/detection";
 import {
@@ -13,6 +14,22 @@ import {
   type ShortcutCommandId,
 } from "./shortcutModel";
 import { useSettingsStore } from "./settingsStore";
+
+/** Held down it would close one after the other, or open and close. */
+const ONCE_A_PRESS: ReadonlySet<ShortcutCommandId> = new Set([
+  "closePane",
+  "toggleEditor",
+  "toggleJira",
+]);
+
+/**
+ * Also from a field of Jira. In other fields the system gets the keys, and with
+ * the one that closes a pane its menu would ask to quit Terminus.
+ */
+const CLOSES_JIRA: ReadonlySet<ShortcutCommandId> = new Set([
+  "closePane",
+  "toggleJira",
+]);
 
 function isEditableTarget(target: HTMLElement | null): boolean {
   if (!target) return false;
@@ -82,6 +99,9 @@ function runCommand(id: ShortcutCommandId, ctx: CommandContext): void {
     case "toggleEditor":
       ctx.toggleEditor();
       break;
+    case "toggleJira":
+      ctx.toggleJira();
+      break;
     case "nextWorkspace":
       void ctx.nextWorkspace();
       break;
@@ -147,28 +167,25 @@ export function ShortcutHost({ context }: { context: CommandContext }) {
 
       const target = e.target as HTMLElement | null;
       const hasCode = target instanceof Element && isInCode(target);
-      if (
-        isEditableTarget(target) &&
-        !isTerminalInputTarget(target) &&
-        !hasCode
-      ) {
-        return;
-      }
+      const isInField =
+        isEditableTarget(target) && !isTerminalInputTarget(target) && !hasCode;
+      if (isInField && !isInJira(target)) return;
 
       if (isUnmodifiedTerminalKeystroke(chord)) {
         return;
       }
-      if (hasCode && ownsChord(chord, detectDesktopPlatform())) return;
+      const isWriting = hasCode || isInField;
+      if (isWriting && ownsChord(chord, detectDesktopPlatform())) return;
       if (useOverlays.getState().isNavigating || isDropped(e)) return;
       const id = matchCommand(shortcuts, chord);
       if (!id || id === "switchTerminal") return;
+      if (isInField && !CLOSES_JIRA.has(id)) return;
       e.preventDefault();
       e.stopPropagation();
       last.current = { code, chord };
       // What it would act on is behind a dialog or a menu.
       if (useOverlays.getState().open > 0) return;
-      // Held down it would close one after the other, or open and close.
-      if (e.repeat && (id === "closePane" || id === "toggleEditor")) return;
+      if (e.repeat && ONCE_A_PRESS.has(id)) return;
       runCommand(id, context);
     };
 

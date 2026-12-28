@@ -1,10 +1,14 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { useUiStore } from "@/features/ui/uiStore";
+import i18n from "@/i18n";
 import { CommandPalette } from "./CommandPalette";
 import type { CommandContext } from "./commandRegistry";
 
 const newTerminal = vi.fn();
+const stopTerminal = vi.fn();
 const shown: string[] = [];
 
 beforeEach(() => {
@@ -32,6 +36,7 @@ afterEach(() => {
 function open() {
   const context = {
     newTerminal,
+    stopTerminal,
     newTerminalChoices: ["Ubuntu", "Git Bash", "PowerShell"].map((name) => ({
       profileId: name,
       name,
@@ -53,6 +58,36 @@ it("keeps the chosen command in sight and runs that one", async () => {
   expect(shown.at(-1)).toBe("New terminal: PowerShell");
   await user.keyboard("{Enter}");
   expect(newTerminal).toHaveBeenCalledExactlyOnceWith("PowerShell");
+});
+
+it("says why nothing happens to a terminal behind Jira", async () => {
+  const info = vi.spyOn(toast, "info");
+  open();
+  const user = userEvent.setup();
+  // Its keyword, which is the same in both languages.
+  await user.type(screen.getByRole("textbox"), "suspend");
+  act(() => useUiStore.setState({ jira: {} }));
+  await user.keyboard("{Enter}");
+  expect(stopTerminal).not.toHaveBeenCalled();
+  expect(info).toHaveBeenLastCalledWith(
+    "Close Jira first: the terminals are behind it.",
+  );
+  await act(() => i18n.changeLanguage("tr"));
+  await user.keyboard("{Enter}");
+  expect(info).toHaveBeenLastCalledWith(
+    "Önce Jira'yı kapatın: terminaller onun arkasında.",
+  );
+  await act(() => i18n.changeLanguage("en"));
+
+  // One that is looked at is in front of Jira.
+  act(() => useUiStore.setState({ previewed: "t1" }));
+  await user.keyboard("{Enter}");
+  expect(stopTerminal).toHaveBeenCalledOnce();
+  act(() => useUiStore.setState({ jira: null, previewed: null }));
+  await user.keyboard("{Enter}");
+  expect(stopTerminal).toHaveBeenCalledTimes(2);
+  expect(info).toHaveBeenCalledTimes(2);
+  info.mockRestore();
 });
 
 it("keeps an Enter that still is held down from what it opened", async () => {

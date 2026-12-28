@@ -9,7 +9,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import type { JiraRequest } from "@/features/ui/uiStore";
 import { dropHeldKey, dropMenuKey } from "@/lib/utils/dropHeldKey";
-import { isForView, isKeyboardFree } from "./places";
+import { isForView, isInJira, isKeyboardFree } from "./places";
 
 type Props = {
   /** A new one is another try. */
@@ -48,7 +48,7 @@ function Failed({ onRetry, onClose }: Pick<Props, "onRetry" | "onClose">) {
   const ref = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     // It can break by itself, while the user types beside it.
-    const hadIt = document.activeElement?.closest("[data-jira-area]");
+    const hadIt = isInJira(document.activeElement);
     if (hadIt || isKeyboardFree()) ref.current?.focus();
   }, []);
   useEffect(() => {

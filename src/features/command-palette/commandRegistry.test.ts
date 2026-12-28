@@ -31,6 +31,7 @@ const ctx = {
   toggleTasksPanel: vi.fn(),
   toggleTmuxPanel: vi.fn(),
   toggleEditor: vi.fn(),
+  toggleJira: vi.fn(),
   openPalette: vi.fn(),
   newWorkspace: vi.fn(),
   newTerminal: vi.fn(),
@@ -105,6 +106,40 @@ describe("commandRegistry", () => {
     expect(editor).toMatchObject({ id: "toggleEditor", label: "Toggle editor" });
     await editor?.run();
     expect(ctx.toggleEditor).toHaveBeenCalledOnce();
+  });
+
+  it("has Jira, and still the tasks, which have no button any more", async () => {
+    const commands = buildCommands(ctx);
+    expect(commands.some((c) => c.id === "toggleTasksPanel")).toBe(true);
+    for (const query of ["jira", "issue"]) {
+      const [jira, ...others] = filterCommands(commands, query);
+      expect(others).toEqual([]);
+      expect(jira).toMatchObject({ id: "toggleJira", label: "Toggle Jira" });
+    }
+    await commands.find((c) => c.id === "toggleJira")?.run();
+    expect(ctx.toggleJira).toHaveBeenCalledOnce();
+  });
+
+  it("knows which commands are about a terminal that is in sight", () => {
+    const ids = buildCommands(ctx)
+      .filter((c) => c.needsTerminal)
+      .map((c) => c.id);
+    expect(ids.sort()).toEqual(
+      [
+        "toggleFocus",
+        "findInTerminal",
+        "prevCommand",
+        "nextCommand",
+        "focusPaneLeft",
+        "focusPaneRight",
+        "focusPaneUp",
+        "focusPaneDown",
+        "stopTerminal",
+        "stopWorkspace",
+        "continueTerminal",
+        "hidePane",
+      ].sort(),
+    );
   });
 
   it("runs command functions", async () => {

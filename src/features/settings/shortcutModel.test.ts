@@ -270,6 +270,45 @@ describe("shortcutModel", () => {
     );
   });
 
+  describe("the keys of Jira", () => {
+    const chord = (key: string, more: Partial<ShortcutChord>) => ({
+      key,
+      meta: false,
+      ctrl: false,
+      alt: false,
+      shift: false,
+      ...more,
+    });
+    const mac = defaultShortcutsForPlatform("macos");
+    const other = defaultShortcutsForPlatform("linux");
+
+    it("are Command and J, elsewhere Control, Shift, and O, and are free", () => {
+      expect(mac.toggleJira).toEqual(chord("j", { meta: true }));
+      expect(other.toggleJira).toEqual(chord("o", { ctrl: true, shift: true }));
+      for (const map of [mac, other]) {
+        expect(matchCommand(map, map.toggleJira)).toBe("toggleJira");
+        expect(findConflicts(map)).toEqual([]);
+      }
+      expect(defaultShortcutsForPlatform("windows")).toEqual(other);
+    });
+
+    it.each([
+      ["macos", mac],
+      ["linux", other],
+    ] as const)("existing chords win on upgrade, on %s", (_, defaults) => {
+      const { toggleJira, ...before } = defaults;
+      expect(parseShortcutMap(before, defaults)).toEqual(defaults);
+
+      const saved = { ...before, hidePane: toggleJira };
+      const upgraded = parseShortcutMap(saved, defaults)!;
+      expect(upgraded.toggleJira.key).toBe("");
+      expect(matchCommand(upgraded, toggleJira)).toBe("hidePane");
+      // Nothing else moves.
+      expect(upgraded).toEqual({ ...saved, toggleJira: upgraded.toggleJira });
+      expect(findConflicts(upgraded)).toEqual([]);
+    });
+  });
+
   describe("saved macOS split shortcuts", () => {
     const ctrlD = { key: "d", meta: false, ctrl: true, alt: false, shift: false };
     const legacy: ShortcutMap = {

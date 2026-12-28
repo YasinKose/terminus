@@ -1,7 +1,8 @@
 import { passKeyboardTo, useOverlays } from "@/components/ui/overlay-mark";
 import { useProjectStore } from "@/features/projects/projectStore";
+import { useUiStore } from "@/features/ui/uiStore";
 import { whoHasKeyboard } from "@/lib/utils/keyboardPlace";
-import { areFilesClosing, useEditorStore } from "./editorStore";
+import { areFilesClosing, hidesTerminals, useEditorStore } from "./editorStore";
 import { isInEditor } from "./keys";
 
 type ShownFile = { tabId: string; focus: () => void };
@@ -23,6 +24,20 @@ let wanted: Wanted | null = null;
 
 function want(tabId: string | null): void {
   wanted = { tabId, from: document.activeElement, last: whoHasKeyboard() };
+}
+
+/** How often the user has gone to the editor, by click, key, or command. */
+let visits = 0;
+
+export function noteVisit(): void {
+  visits += 1;
+}
+
+/** Gives whether the user goes to the editor from now on, and stays there. */
+export function watchEditor(): () => boolean {
+  const before = visits;
+  return () =>
+    visits > before && (isInEditor(document.activeElement) || isOnItsWay());
 }
 
 /** The tab that the panel below it is named after. */
@@ -83,6 +98,7 @@ export function focusCode(): void {
 
 /** Until there is code or a tree, the area has the keyboard. */
 export function focusEditor(): void {
+  noteVisit();
   focusArea();
   focusCode();
 }
@@ -99,10 +115,11 @@ export function focusAgain(): void {
 /**
  * For a part of the area that can go while the keyboard is in it. Nobody would
  * have it then, and the next shortcut would mean a terminal. Gives what has to
- * run right before the part goes.
+ * run right before the part goes, so it can be the `ref` of that part.
  */
-export function passOnFrom(part: Element): () => void {
+export function passOnFrom(part: Element | null): () => void {
   return () => {
+    if (!part) return;
     // Also when a click has taken it from there and given it to nobody.
     if (!part.contains(whoHasKeyboard())) return;
     queueMicrotask(() => {
@@ -194,5 +211,11 @@ export function hadKeyboard(): boolean {
  * The keyboard is in the editor, was there before the palette was opened, or is
  * about to go there.
  */
-export const isEditorMeant = (): boolean =>
-  isInEditor(whoHasKeyboard()) || hadKeyboard() || isOnItsWay();
+export function isEditorMeant(): boolean {
+  if (useUiStore.getState().previewed !== null) {
+    // The user looks at that terminal, or has just picked it. Where they were
+    // before says nothing then, only that they write in the editor beside it.
+    return !hidesTerminals() && isInEditor(document.activeElement);
+  }
+  return isInEditor(whoHasKeyboard()) || hadKeyboard() || isOnItsWay();
+}

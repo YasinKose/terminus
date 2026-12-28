@@ -4,6 +4,7 @@ import { DotMark } from "@/components/DotMark";
 import { Button } from "@/components/ui/button";
 import { useOverlays } from "@/components/ui/overlay-mark";
 import type { SessionMemory } from "@/features/sessions/sessionMemory";
+import { mayTakeKeyboard } from "./mayTakeKeyboard";
 import { startAgain } from "./stopped";
 import { useTerminalStore } from "./terminalStore";
 
@@ -29,7 +30,7 @@ export function StoppedTerminal({
   useEffect(() => {
     const isNews = focused && !wasFocused.current;
     wasFocused.current = focused;
-    if (!focused || isEnding) return;
+    if (!focused || isEnding || !mayTakeKeyboard()) return;
     // While its programs ended, the user can have begun to write elsewhere.
     const isFree =
       useOverlays.getState().open === 0 &&

@@ -10,6 +10,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { oneAnswerPerKey } from "@/lib/utils/dropHeldKey";
 
 type CreateAgainDialogProps = {
   name: string;
@@ -32,6 +33,7 @@ export function CreateAgainDialog({
           event.preventDefault();
           createRef.current?.focus();
         }}
+        {...oneAnswerPerKey}
       >
         <AlertDialogHeader>
           <AlertDialogTitle className="min-w-0 break-words">

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   AlertDialog,
@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { useProjectStore } from "@/features/projects/projectStore";
+import { oneAnswerPerKey } from "@/lib/utils/dropHeldKey";
 import { fileName, useEditorStore } from "./editorStore";
 import { saveAll } from "./saveTab";
 
@@ -25,12 +26,6 @@ type UnsavedDialogProps = {
   /** Also when something could not be saved. */
   onCancel: () => void;
 };
-
-/** One that chose in a menu, and is still held down, must not save as well. */
-function dropRepeatedPress(event: KeyboardEvent): void {
-  const presses = event.key === "Enter" || event.key === " ";
-  if (event.repeat && presses) event.preventDefault();
-}
 
 /** Asks before text is lost that is not on the disk. Closes nothing itself. */
 export function UnsavedDialog({
@@ -86,7 +81,7 @@ export function UnsavedDialog({
           event.preventDefault();
           saveRef.current?.focus();
         }}
-        onKeyDownCapture={dropRepeatedPress}
+        {...oneAnswerPerKey}
       >
         <AlertDialogHeader>
           <AlertDialogTitle className="min-w-0 break-words">

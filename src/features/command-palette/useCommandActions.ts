@@ -116,7 +116,7 @@ export function useCommandActions(options: {
   const closePane = useCallback(() => {
     // The terminal beside the editor, or behind it, is not what the user means.
     const isPreview = useUiStore.getState().previewed !== null;
-    if (!isPreview && (hidesTerminals() || isEditorMeant())) {
+    if ((!isPreview && hidesTerminals()) || isEditorMeant()) {
       closeChosenTab();
       return;
     }
@@ -152,10 +152,10 @@ export function useCommandActions(options: {
       await showSession(sessionId);
       return;
     }
-    const here = Object.keys(useAttentionStore.getState().waiting).length > 0;
-    const isPreview = useUiStore.getState().previewed !== null;
+    const { waiting } = useAttentionStore.getState();
+    const here = Object.keys(waiting).length > 0;
     // It waits right beside the code.
-    if (here && !isPreview && isEditorMeant()) leaveEditor();
+    if ((shownTerminal() ?? "") in waiting && isEditorMeant()) leaveEditor();
     else {
       toast.info(t(here ? "sessions.waiting.onlyThis" : "sessions.waiting.empty"));
     }
@@ -191,9 +191,9 @@ export function useCommandActions(options: {
     async (side: Edge) => {
       const isPreview = useUiStore.getState().previewed !== null;
       const { isOpen } = useEditorStore.getState();
-      const covers = hidesTerminals();
+      const covers = !isPreview && hidesTerminals();
       // The editor is on the right of all terminals, or over them.
-      if (!isPreview && (covers || isEditorMeant())) {
+      if (covers || isEditorMeant()) {
         if (side === "left" && !covers) leaveEditor();
         return;
       }

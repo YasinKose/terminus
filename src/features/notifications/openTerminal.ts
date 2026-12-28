@@ -2,6 +2,10 @@ import { revealTerminals } from "@/features/editor/editorStore";
 import { useProjectStore } from "@/features/projects/projectStore";
 import { useSettingsStore } from "@/features/settings/settingsStore";
 import { focusTerminal } from "@/features/terminal/focusTerminal";
+import {
+  mayTakeKeyboard,
+  whileOpening,
+} from "@/features/terminal/mayTakeKeyboard";
 import { useUiStore } from "@/features/ui/uiStore";
 import { parseRoot } from "@/features/panes/parseRoot";
 import { setPaneHidden } from "@/features/panes/tree";
@@ -42,13 +46,18 @@ export function previousTerminal(): string | null {
 
 /**
  * Shows and selects a terminal wherever it is. Gives up when it was closed, or
- * when the user has gone somewhere else meanwhile.
+ * when the user has selected something else meanwhile. In an editor to which
+ * they have gone, they keep the keyboard.
  */
-export async function openTerminal(
+export function openTerminal(
   sessionId: string,
   { goesBack = false } = {},
 ): Promise<void> {
   if (!goesBack) noteWhereFrom(sessionId);
+  return whileOpening(() => open(sessionId));
+}
+
+async function open(sessionId: string): Promise<void> {
   const locate = () => {
     const found = findTerminal(
       useWorkspaceStore.getState().workspaces,
@@ -77,7 +86,7 @@ export async function openTerminal(
     await opened;
     if (superseded()) return;
     if (locate()?.workspace.id === id) {
-      focusTerminal(sessionId);
+      if (mayTakeKeyboard()) focusTerminal(sessionId);
       return;
     }
   }

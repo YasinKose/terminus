@@ -6,12 +6,8 @@ import {
   type StateCommand,
   type Transaction,
 } from "@codemirror/state";
-import {
-  EditorView,
-  keymap,
-  ViewPlugin,
-  type Command,
-} from "@codemirror/view";
+import { EditorView, keymap, type Command } from "@codemirror/view";
+import { menuUndo } from "./menuUndo";
 
 const lock = new Compartment();
 const locked = EditorState.readOnly.of(true);
@@ -48,43 +44,10 @@ const wayBack = keymap.of(
   }),
 );
 
-/**
- * What nobody stops, the web view does to the last typing on the page, wherever
- * that was: a commit message would be gone.
- */
+/** The web view would undo something else on the page: see `menuUndo`. */
 const noKeyPasses = keymap.of(
   historyKeymap.map((binding) => ({ ...binding, run: () => true })),
 );
-
-/** Nobody chooses twice from a menu in that time. */
-const ONE_COMMAND_MS = 50;
-
-/**
- * The same for the menu of macOS. The web view tells only the field in which that
- * typing was, so this listens on the whole page while the user is in the code.
- */
-const guardMenu = (canGoBack: boolean): Extension =>
-  ViewPlugin.define((view) => {
-    const page = view.dom.ownerDocument;
-    let last = { type: "", at: 0 };
-    const listen = (event: InputEvent) => {
-      const isUndo = event.inputType === "historyUndo";
-      if (!isUndo && event.inputType !== "historyRedo") return;
-      if (!view.contentDOM.contains(page.activeElement)) return;
-      event.preventDefault();
-      if (!canGoBack) return;
-      // One command can undo the typing in several fields, with an event for each.
-      const isSame =
-        event.inputType === last.type &&
-        performance.now() - last.at < ONE_COMMAND_MS;
-      if (!isSame) (isUndo ? undoLocked : redoLocked)(view);
-      last = { type: event.inputType, at: performance.now() };
-    };
-    page.addEventListener("beforeinput", listen, true);
-    return {
-      destroy: () => page.removeEventListener("beforeinput", listen, true),
-    };
-  });
 
 /**
  * Code that the user cannot change. `canGoBack`: they have taken a version that
@@ -98,5 +61,5 @@ export const readOnlyCode = (canGoBack: boolean): Extension => [
   EditorView.contentAttributes.of({ tabindex: "0" }),
   canGoBack ? wayBack : [],
   noKeyPasses,
-  guardMenu(canGoBack),
+  menuUndo(canGoBack ? { undo: undoLocked, redo: redoLocked } : null),
 ];

@@ -1,4 +1,4 @@
-import { redo, undo } from "@codemirror/commands";
+import { isolateHistory, redo, undo } from "@codemirror/commands";
 import { getChunks, getOriginalDoc } from "@codemirror/merge";
 import { EditorView } from "@codemirror/view";
 import {
@@ -561,6 +561,46 @@ describe("a draft in another field", () => {
     vi.spyOn(performance, "now").mockReturnValue(performance.now() + 200);
     fireFromMenu("historyUndo", draft());
     expect(text()).not.toBe(MINE);
+  });
+
+  describe("beside code that can be changed", () => {
+    it("stays at the menu, which undoes in the code", async () => {
+      await show(null);
+      for (const insert of ["one\n", "two\n"]) {
+        act(() =>
+          view().dispatch({
+            changes: { from: 0, insert },
+            annotations: isolateHistory.of("full"),
+          }),
+        );
+      }
+      act(() => view().focus());
+      // One command can undo in several fields, with an event for each.
+      for (const at of [draft(), view().contentDOM, draft()]) {
+        expect(fireFromMenu("historyUndo", at)).toBe(false);
+      }
+      expect(text()).toBe(`one\n${TEXT}`);
+      expect(fireFromMenu("historyRedo", draft())).toBe(false);
+      expect(text()).toBe(`two\none\n${TEXT}`);
+      expect(fireFromMenu("insertText", draft())).toBe(true);
+    });
+
+    it("stays also when there is nothing to undo in the code", async () => {
+      await show(null);
+      act(() => view().focus());
+      for (const at of [draft(), view().contentDOM]) {
+        expect(fireFromMenu("historyUndo", at)).toBe(false);
+        expect(fireFromMenu("historyRedo", at)).toBe(false);
+      }
+      expect(text()).toBe(TEXT);
+    });
+
+    it("can be undone in its own field", async () => {
+      await show();
+      act(() => draft().focus());
+      expect(fireFromMenu("historyUndo", draft())).toBe(true);
+      expect(text()).toBe(MINE);
+    });
   });
 
   it("can be undone in its own field", async () => {

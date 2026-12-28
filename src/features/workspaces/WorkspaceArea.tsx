@@ -7,6 +7,7 @@ import { PaneTree } from "@/features/panes/PaneTree";
 import { usePaneDragStore } from "@/features/panes/paneDragStore";
 import type { FoundTerminal } from "@/features/notifications/findTerminal";
 import { previewLayout } from "@/features/terminal-finder/preview";
+import { isQuiet, quietly } from "@/features/terminal/mayTakeKeyboard";
 import { useIsStopped } from "@/features/terminal/stopped";
 import { useTerminalStore } from "@/features/terminal/terminalStore";
 import { useUiStore } from "@/features/ui/uiStore";
@@ -28,18 +29,24 @@ import { useOverlays } from "@/components/ui/overlay-mark";
 import { EyeSlashIcon } from "@/components/icons";
 import { useTranslation } from "react-i18next";
 
-/** The first terminal of an empty workspace, in the project folder. */
+/**
+ * The first terminal of an empty workspace, in the project folder. `isChosen`:
+ * the user asked for it, or for the workspace.
+ */
 function startFirstTerminal(
   workspaceId: string,
   profileId: string | null = null,
+  isChosen = true,
 ): Promise<void> {
   return changeLayout(async () => {
     const workspace = openWorkspace(workspaceId);
     if (!workspace || workspace.rootJson) return;
     const leaf = createTerminalLeaf(crypto.randomUUID(), { profileId });
-    await useWorkspaceStore
-      .getState()
-      .saveWorkspace(toRecord(workspace, leaf, leaf.id));
+    const save = () =>
+      useWorkspaceStore
+        .getState()
+        .saveWorkspace(toRecord(workspace, leaf, leaf.id));
+    await (isChosen ? save() : quietly(save));
   });
 }
 
@@ -98,7 +105,7 @@ export function WorkspaceArea({
   );
   useEffect(() => {
     if (startsShell && activeWorkspaceId) {
-      report(startFirstTerminal(activeWorkspaceId));
+      report(startFirstTerminal(activeWorkspaceId, null, !isQuiet()));
     }
   }, [activeWorkspaceId, report, startsShell]);
 

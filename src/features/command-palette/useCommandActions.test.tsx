@@ -382,13 +382,32 @@ describe("with the editor", () => {
     });
   });
 
-  it("means the terminal while one is looked at", async () => {
+  it("means the terminal that is looked at in place of the code", async () => {
     await open("a.ts");
+    act(() => useEditorStore.setState({ covers: true }));
     useUiStore.setState({ previewed: "t1" });
     goToCode();
     act(commands().closePane);
     expect(request()).toMatchObject({ kind: "terminal", sessionId: "t1" });
     expect(paths()).toEqual(["a.ts"]);
+  });
+
+  it("means the terminal that was just picked until the user is in the code", async () => {
+    await open("a.ts");
+    const { closePane } = commands();
+    goToCode();
+    loseKeyboard();
+    // It is still being opened, beside the code.
+    useUiStore.setState({ previewed: "t1" });
+    act(closePane);
+    expect(request()).toMatchObject({ kind: "terminal", sessionId: "t1" });
+    expect(paths()).toEqual(["a.ts"]);
+
+    act(() => useCloseRequestStore.getState().clear());
+    goToCode();
+    act(closePane);
+    expect(request()).toBeNull();
+    expect(paths()).toEqual([]);
   });
 
   it("opens and closes the area with its tabs, and gives the terminal the keyboard", async () => {
@@ -499,7 +518,7 @@ describe("with the editor", () => {
 
     it.each([
       ["the area covers the terminals", { covers: true }, null],
-      ["a terminal is looked at", { covers: false }, "t1"],
+      ["a terminal is looked at in its place", { covers: true }, "t1"],
       ["the area is closed", { isOpen: false }, null],
     ])("leaves the keyboard where it is while %s", async (_, state, previewed) => {
       await open("a.ts");
@@ -515,6 +534,23 @@ describe("with the editor", () => {
         expect(code()).toHaveFocus();
       }
       expect(focus).not.toHaveBeenCalled();
+    });
+
+    it("goes from the code to a terminal that is still being opened", async () => {
+      await open("a.ts");
+      const { focusNeighborPane, nextWaiting } = commands();
+      useUiStore.setState({ previewed: "t1" });
+      goToCode();
+      for (const side of sides.slice(1)) await focusNeighborPane(side);
+      expect(code()).toHaveFocus();
+      expect(focus).not.toHaveBeenCalled();
+      await focusNeighborPane("left");
+      expect(focus).toHaveBeenCalledOnce();
+
+      useAttentionStore.setState({ waiting: { t1: "blocked" }, since: { t1: 1 } });
+      goToCode();
+      await nextWaiting();
+      expect(focus).toHaveBeenCalledTimes(2);
     });
 
     it("goes to the terminal beside it when only that one waits", async () => {

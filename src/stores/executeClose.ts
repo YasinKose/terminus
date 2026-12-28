@@ -15,6 +15,7 @@ import { getDefaultTerminalRuntimeRegistryIfInitialized } from "@/features/termi
 import { forgetTerminal } from "@/features/notifications/attention";
 import { findTerminal } from "@/features/notifications/findTerminal";
 import { useSessionMemory } from "@/features/sessions/sessionMemory";
+import { beQuiet, quietly } from "@/features/terminal/mayTakeKeyboard";
 import { resolveSplitCwd } from "@/features/terminal/splitCwd";
 import {
   canStop,
@@ -125,7 +126,7 @@ async function closeWorkspaces(
       if (left.some((id) => !ended.includes(id))) return false;
       // The user could go on writing until now.
       if (losesText()) return false;
-      await remove();
+      await quietly(remove);
       return true;
     });
     if (!removed) {
@@ -136,7 +137,9 @@ async function closeWorkspaces(
     ended.forEach(keepEnded);
     throw error;
   } finally {
+    const endQuiet = beQuiet();
     ui.stopClosing(ids);
+    endQuiet();
   }
   ui.clearFocusedPanes(ids);
   for (const id of ended) {
@@ -240,7 +243,8 @@ async function takeOut(sessionId: string): Promise<void> {
     rootJson,
     activePaneId: workspace.activePaneId,
   });
-  await store.saveWorkspace(toRecord(workspace, removed.value, active));
+  const record = toRecord(workspace, removed.value, active);
+  await quietly(() => store.saveWorkspace(record));
 }
 
 /** Ends a terminal and removes it, and gives it back if that fails. */
@@ -334,7 +338,9 @@ async function closeApplication(
   const stay = () => {
     useCloseRequestStore.getState().setAllowExit(false);
     useSessionMemory.getState().thaw();
+    const endQuiet = beQuiet();
     useUiStore.getState().setQuitting(false);
+    endQuiet();
   };
   const ended: string[] = [];
   // No shell starts any more, not even while the last answers come in.

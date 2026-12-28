@@ -507,6 +507,19 @@ describe("a file that cannot be changed", () => {
     expect(openFile).toHaveBeenCalledWith({ path: "C:\\shop\\src\\a.ts" });
   });
 
+  it.each([
+    ["can be changed again", fileOf("a.ts", { version: "v2", stamp: "s2" })],
+    ["was deleted", null],
+  ])("gives the keyboard to the code when it %s", async (_, next) => {
+    api.read.mockResolvedValue(fileOf("a.ts", { readOnly: "noPermission" }));
+    await show("a.ts");
+    const button = screen.getByRole("button", { name: "Open in my editor" });
+    act(() => button.focus());
+    await act(async () => store().noteOutside(store().tabs[0]!.id, next));
+    expect(button).not.toBeInTheDocument();
+    expect(view().contentDOM).toHaveFocus();
+  });
+
   it("can be read and gets the keyboard, but no text", async () => {
     api.read.mockResolvedValue(fileOf("a.ts", { readOnly: "noPermission" }));
     await show("a.ts");
@@ -601,20 +614,24 @@ describe("saving", () => {
     ]);
   });
 
-  it("also works from the field that searches the text", async () => {
+  const find = { key: "f", code: "KeyF", ctrlKey: true };
+  const goToLine = { key: "g", code: "KeyG", ctrlKey: true, altKey: true };
+  it.each([
+    ["searches the text", find, "Find"],
+    ["replaces in it", find, "Replace with"],
+    ["goes to a line", goToLine, /Go to line/],
+  ])("also works from the field that %s", async (_, key, name) => {
     api.write.mockResolvedValue(saved);
     await show("a.ts");
     type("x");
-    fireEvent.keyDown(view().contentDOM, {
-      key: "f",
-      code: "KeyF",
-      ctrlKey: true,
-    });
-    const field = screen.getByRole("textbox", { name: "Find" });
-    expect(screen.getByRole("textbox", { name: "Replace with" })).toBeVisible();
-    fireEvent.keyDown(field, { key: "s", code: "KeyS", ctrlKey: true });
+    fireEvent.keyDown(view().contentDOM, key);
+    const field = screen.getByRole("textbox", { name });
+    act(() => field.focus());
+    const save = { key: "s", code: "KeyS", ctrlKey: true };
+    expect(fireEvent.keyDown(field, save)).toBe(false);
     await waitFor(() => expect(tab("a.ts")).toBeInTheDocument());
     expect(api.write).toHaveBeenCalledOnce();
+    expect(field).toHaveFocus();
   });
 
   it("says nothing when more was typed meanwhile", async () => {

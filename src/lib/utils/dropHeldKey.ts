@@ -43,3 +43,21 @@ export function dropMenuKey({
 }: Pick<KeyboardEvent, "key" | "code">): void {
   if (key === "Enter" || key === " ") dropHeldKey({ key, code });
 }
+
+/**
+ * For the content of a question. One key press gives one answer: none when the
+ * key was held down before it, and what it answered is all that it does.
+ */
+export const oneAnswerPerKey = {
+  onKeyDownCapture: (event: {
+    key: string;
+    code: string;
+    repeat: boolean;
+    preventDefault: () => void;
+  }): void => {
+    const presses = event.key === "Enter" || event.key === " ";
+    if (event.repeat && presses) event.preventDefault();
+    dropMenuKey(event);
+  },
+  onEscapeKeyDown: dropHeldKey,
+};

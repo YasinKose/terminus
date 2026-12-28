@@ -8,6 +8,8 @@ import {
   defaultKeymap,
   historyKeymap,
   indentWithTab,
+  redo,
+  undo,
 } from "@codemirror/commands";
 import {
   bracketMatching,
@@ -34,6 +36,7 @@ import {
   highlightSpecialChars,
   keymap,
   lineNumbers,
+  runScopeHandlers,
 } from "@codemirror/view";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
@@ -52,6 +55,7 @@ import { fileName, useEditorStore } from "./editorStore";
 import { editorTheme } from "./editorTheme";
 import { noteShownFile, passOnFrom } from "./focusCode";
 import { isInCode } from "./keys";
+import { menuUndo } from "./menuUndo";
 import { readOnlyCode } from "./readOnlyCode";
 
 /** Null for a file whose language nobody knows. */
@@ -153,6 +157,16 @@ export function CodeEditor({
     }
   };
 
+  /** From the fields that search the text or go to a line. */
+  const onFieldKey = (event: KeyboardEvent) => {
+    const view = viewRef.current;
+    if (!view || event.defaultPrevented) return;
+    if (view.contentDOM.contains(event.target as Element)) return;
+    if (runScopeHandlers(view, event.nativeEvent, "field")) {
+      event.preventDefault();
+    }
+  };
+
   /** A click on what the find panel has beside its fields. */
   const keepKeyboard = (event: MouseEvent) => {
     const target = event.target as Element;
@@ -189,7 +203,9 @@ export function CodeEditor({
       EditorState.tabSize.of(2),
       indentUnit.of(indentIn(state.sliceDoc(0, 20_000))),
       EditorState.phrases.of(phrases(t)),
-      isReadOnly ? readOnlyCode(canGoBack) : keymap.of(historyKeymap),
+      isReadOnly
+        ? readOnlyCode(canGoBack)
+        : [keymap.of(historyKeymap), menuUndo({ undo, redo })],
       EditorView.contentAttributes.of({
         "aria-label": t("editor.code", { path }),
         spellcheck: "false",
@@ -198,7 +214,7 @@ export function CodeEditor({
       keymap.of([
         {
           key: "Mod-s",
-          scope: "editor search-panel",
+          scope: "editor field",
           preventDefault: true,
           run: () => {
             onSave();
@@ -296,6 +312,7 @@ export function CodeEditor({
       data-editor-code
       onFocusCapture={() => pressed.current.clear()}
       onKeyDownCapture={dropForeignRepeat}
+      onKeyDown={onFieldKey}
       onMouseDown={keepKeyboard}
       className="h-full min-h-0 overflow-hidden"
     />

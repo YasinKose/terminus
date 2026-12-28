@@ -12,6 +12,7 @@ import {
   type LiveSession,
 } from "./liveSession";
 import { pasteText } from "./paste";
+import { mayTakeKeyboard } from "./mayTakeKeyboard";
 import { useTerminalStore } from "./terminalStore";
 import { useAppearanceStore } from "@/features/appearance/appearanceStore";
 import { useSettingsStore } from "@/features/settings/settingsStore";
@@ -83,7 +84,7 @@ export function TerminalHost({
     focusedRef.current = focused;
     liveRef.current?.setFocused(focused);
     useTerminalStore.getState().setFocused(sessionId, focused);
-    if (focused) registry.get(sessionId)?.focus();
+    if (focused && mayTakeKeyboard()) registry.get(sessionId)?.focus();
   }, [focused, registry, sessionId]);
 
   useEffect(() => {
@@ -95,7 +96,7 @@ export function TerminalHost({
     liveRef.current = live;
     live.setFocused(focusedRef.current);
     runtime.attach(host);
-    if (focusedRef.current) runtime.focus();
+    if (focusedRef.current && mayTakeKeyboard()) runtime.focus();
     // A look at terminals starts none of them; that waits until one is chosen.
     waitsRef.current = useUiStore.getState().previewed !== null;
     if (!waitsRef.current) void live.open(launchRef.current);

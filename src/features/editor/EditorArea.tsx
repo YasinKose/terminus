@@ -40,6 +40,8 @@ import {
   focusTree,
   noteShownArea,
   noteShownFile,
+  noteVisit,
+  passOnFrom,
   tabElementId,
 } from "./focusCode";
 import { OutsideBar } from "./OutsideBar";
@@ -136,6 +138,7 @@ export function EditorArea({ projectId, sessionId }: EditorAreaProps) {
       style={covers ? undefined : { width }}
       aria-hidden={isHidden || undefined}
       inert={isHidden || isClosing || undefined}
+      onMouseDownCapture={noteVisit}
     >
       {covers ? null : (
         <EditorDivider
@@ -312,6 +315,8 @@ function ReadOnlyNotice({
       {/* Nothing is on the disk that could be opened. */}
       {reason === "deleted" || tab.stamp === null ? null : (
         <Button
+          // It goes as soon as the file can be changed, or is gone.
+          ref={passOnFrom}
           type="button"
           size="sm"
           variant="outline"

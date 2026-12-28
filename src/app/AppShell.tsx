@@ -38,6 +38,7 @@ import type { DialogApi } from "@/lib/tauri/dialog";
 import { tauriDialogApi } from "@/lib/tauri/dialog";
 import type { WorkspaceApi } from "@/lib/tauri/workspaces";
 import { MoveSessionDialog } from "@/features/sessions/MoveSessionDialog";
+import { isQuiet } from "@/features/terminal/mayTakeKeyboard";
 import { useKeyboardHome } from "@/features/terminal/useKeyboardHome";
 import { PasteQuestion } from "@/features/terminal/PasteQuestion";
 import { useCloseRequestStore } from "@/stores/closeRequestStore";
@@ -133,8 +134,11 @@ export function AppShell({
   // Not during a preview: the terminal that is looked at is behind the editor.
   const terminalsHidden = editorCovers && previewedId === null;
 
-  // Its terminals would stay behind the editor.
-  useEffect(() => revealTerminals(), [activeWorkspaceId]);
+  // Its terminals would stay behind the editor. When it only took the place of
+  // one that was closed, the user is still in their file.
+  useEffect(() => {
+    if (!isQuiet()) revealTerminals();
+  }, [activeWorkspaceId]);
 
   useKeyboardHome();
 

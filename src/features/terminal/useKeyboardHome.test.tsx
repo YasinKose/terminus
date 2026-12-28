@@ -221,19 +221,28 @@ describe("with an editor", () => {
     expect(focus).toHaveBeenCalledOnce();
   });
 
-  it.each([
-    ["was closed meanwhile", { isOpen: false, covers: false }],
-    ["covers the terminals no longer", { covers: false }],
-  ])("gives it to the terminal when the area %s", (_, state) => {
+  it("gives it to the terminal when the area was closed meanwhile", () => {
     const open = show();
     editor({ covers: true });
     code().focus();
     open(1);
-    editor(state);
+    editor({ isOpen: false, covers: false });
     open(0);
     settle();
     expect(focus).toHaveBeenCalledOnce();
     expect(code()).not.toHaveFocus();
+  });
+
+  it("gives it back to the code when the window has become larger", () => {
+    const open = show();
+    editor({ covers: true });
+    code().focus();
+    open(1);
+    editor({ covers: false });
+    open(0);
+    settle();
+    expect(code()).toHaveFocus();
+    expect(focus).not.toHaveBeenCalled();
   });
 
   it("gives it to a terminal that was just chosen", () => {
@@ -242,6 +251,25 @@ describe("with an editor", () => {
     open(1);
     act(() => useUiStore.setState({ previewed: "t" }));
     open(0);
+    settle();
+    expect(focus).toHaveBeenCalledOnce();
+  });
+
+  it("gives it to the code if the user was there while a terminal opens", () => {
+    const open = show();
+    act(() => useUiStore.setState({ previewed: "t" }));
+    code().focus();
+    open(1);
+    open(0);
+    settle();
+    expect(code()).toHaveFocus();
+    expect(focus).not.toHaveBeenCalled();
+    // Not when that is looked at in its place.
+    editor({ covers: true });
+    code().focus();
+    open(1);
+    open(0);
+    code().blur();
     settle();
     expect(focus).toHaveBeenCalledOnce();
   });

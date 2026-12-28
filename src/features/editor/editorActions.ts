@@ -15,7 +15,6 @@ import {
 } from "./editorStore";
 import {
   chosenTab,
-  focusCode,
   focusEditor,
   focusTab,
   forgetFocus,
@@ -44,7 +43,7 @@ export function toggleEditor(): void {
     return;
   }
   setOpen(true);
-  focusCode();
+  focusEditor();
 }
 
 /** Brings a file in front of the user, whatever is on screen. */

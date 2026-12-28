@@ -15,15 +15,10 @@ import {
   XIcon,
 } from "@/components/icons";
 import { Spinner } from "@/components/Spinner";
-import { runsClaude } from "@/features/claude/resume";
 import {
   terminalOf,
   useSessionMemory,
 } from "@/features/sessions/sessionMemory";
-import {
-  useTerminalStore,
-  type TerminalSessionView,
-} from "@/features/terminal/terminalStore";
 import { useUiStore } from "@/features/ui/uiStore";
 import { copyText } from "@/lib/tauri/clipboard";
 import type { JiraIssue, JiraRow } from "@/lib/tauri/jira";
@@ -31,10 +26,12 @@ import { openWebUrl } from "@/lib/tauri/links";
 import { cn } from "@/lib/utils/cn";
 import { dropMenuKey } from "@/lib/utils/dropHeldKey";
 import { ClaudeBox } from "./ClaudeBox";
+import { forgetFailure } from "./failures";
 import { canGive } from "./GiveButton";
+import { isOverIn, useIsOver } from "./isOver";
 import { IssueMark } from "./IssueMarks";
 import { IssueText } from "./IssueText";
-import { issueId, neededStep, rowOf, useJiraStore } from "./jiraStore";
+import { neededStep, rowOf, useJiraStore } from "./jiraStore";
 import { JiraButton } from "./JiraButton";
 import { launchIssue } from "./launch";
 import { LinkedTerminal, StartingTerminal } from "./LinkedTerminal";
@@ -198,22 +195,16 @@ export function IssuePane({
   );
 }
 
-const isClaudeIn = (
-  sessions: Record<string, TerminalSessionView>,
-  terminal: string | null,
-): boolean => terminal !== null && runsClaude(sessions[terminal]);
-
 /** Whether the user has the box of this issue before them. */
 function isBoxShown(site: string, key: string): boolean {
   const state = useJiraStore.getState();
-  const { entries } = useSessionMemory.getState();
-  const { sessions } = useTerminalStore.getState();
+  const terminal = terminalOf(useSessionMemory.getState().entries, { site, key });
   return (
     useUiStore.getState().jira !== null &&
     state.context?.site === site &&
     state.selected === key &&
     canGive(rowOf(state, key), state.detail?.value) &&
-    !isClaudeIn(sessions, terminalOf(entries, { site, key }))
+    (terminal === null || isOverIn(terminal))
   );
 }
 
@@ -237,14 +228,18 @@ function Work({
   const { t } = useTranslation();
   const { terminal, start, failure } = useIssueWork(issueKey);
   const site = useJiraStore((s) => s.context?.site ?? null);
-  const isRunning = useTerminalStore((s) => isClaudeIn(s.sessions, terminal));
+  const isOver = useIsOver(terminal ?? "");
   /** The terminal in whose place the user wants to give the issue to another. */
   const [replaced, setReplaced] = useState<string | null>(null);
+  // They have gone on with that one.
+  if (replaced !== null && !isOver) setReplaced(null);
+  /** From before the user came here, so it is no news. */
+  const [oldFailure] = useState(failure);
 
   const canStart = issue !== null && site !== null && isGivable;
   // Never in place of a terminal in which Claude works or asks: that would be
   // hidden, and a second Claude would come to the same issue.
-  const isAgain = !isRunning && (terminal === replaced || failure !== null);
+  const isAgain = isOver && (terminal === replaced || failure !== null);
   const isBox = !start && canStart && (terminal === null || isAgain);
 
   const hadBox = useRef(false);
@@ -257,9 +252,7 @@ function Work({
   const cancel = () => {
     onLeave();
     setReplaced(null);
-    const { [issueId({ site: site ?? "", key: issueKey })]: _seen, ...failed } =
-      useJiraStore.getState().failed;
-    useJiraStore.setState({ failed });
+    if (site !== null) forgetFailure({ site, key: issueKey });
   };
   const giveAgain = () => {
     setReplaced(terminal);
@@ -272,7 +265,9 @@ function Work({
       {/* There before the box comes back with the same words, or nobody would
           hear them: only what comes into it is read out. */}
       <p role="status" className="sr-only">
-        {isBox && failure ? `${t("jira.give.failed")}. ${failure.reason}` : null}
+        {isBox && failure && failure !== oldFailure
+          ? `${t("jira.give.failed")}. ${failure.reason}`
+          : null}
       </p>
       {start ? (
         <StartingTerminal key={start.since} start={start} compact={false} />

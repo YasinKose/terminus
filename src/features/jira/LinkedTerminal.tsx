@@ -25,6 +25,7 @@ import type { ClaudeAsks } from "@/lib/tauri/claude";
 import { cn } from "@/lib/utils/cn";
 import { dropMenuKey } from "@/lib/utils/dropHeldKey";
 import { QUIET } from "./FolderChoice";
+import { useIsOver } from "./isOver";
 import type { JiraStart } from "./jiraStore";
 
 /** After that, Claude is likely to wait for the user, as in a new folder. */
@@ -209,8 +210,8 @@ function TerminalLink({
 /** What there is to do: answer, wait, look at the result, or begin again. */
 type Kind = "asks" | "works" | "done" | "over";
 
-function kindOf(state: WorkState, isRunning: boolean): Kind {
-  if (!isRunning || state === "failed") return "over";
+function kindOf(state: WorkState, isOver: boolean): Kind {
+  if (isOver) return "over";
   if (state === "blocked") return "asks";
   return state === "finished" || state === "idle" ? "done" : "works";
 }
@@ -240,7 +241,8 @@ function Detail({
   const isResumable = useSessionMemory((s) =>
     Boolean(s.entries[sessionId]?.claude),
   );
-  const kind = kindOf(state, isRunning);
+  const isOver = useIsOver(sessionId);
+  const kind = kindOf(state, isOver);
   const looked = useAsked(sessionId, kind === "asks" && !question, since);
   const asked = kind === "asks" ? (question ?? looked) : null;
 

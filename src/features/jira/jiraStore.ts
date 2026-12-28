@@ -66,7 +66,7 @@ export type JiraState = {
    * can take minutes, and none of these issues is given a second time meanwhile.
    */
   starting: Record<string, JiraStart>;
-  /** Why the last start of an issue failed, until the next one. By `issueId`. */
+  /** Why the last start of an issue failed. By `issueId`, see `noteFailure`. */
   failed: Record<string, JiraFailure>;
   /** The numbers of the requests whose answers still count. */
   pending: Partial<Record<Lane, number>>;

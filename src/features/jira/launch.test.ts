@@ -4,6 +4,10 @@ import {
   resetClaudeResumeForTests,
   setClaudeApi,
 } from "@/features/claude/resume";
+import {
+  resetAttentionForTests,
+  useAttentionStore,
+} from "@/features/notifications/attention";
 import { createTerminalLeaf, type PaneNode } from "@/features/panes/model";
 import { parseRoot } from "@/features/panes/parseRoot";
 import { collectTerminals } from "@/features/panes/tree";
@@ -182,6 +186,7 @@ beforeEach(() => {
   saveSetting.mockReset().mockResolvedValue(undefined);
   saveWorkspace.mockReset().mockImplementation(async (record) => record);
   resetTerminalStoreForTests();
+  resetAttentionForTests();
   resetSessionMemoryForTests();
   setSessionMemoryApi({ saveSetting });
   resetClaudeResumeForTests();
@@ -433,6 +438,40 @@ describe("a start that fails", () => {
     await settle();
     await runShell();
     expect(jira().failed).toEqual({});
+  });
+
+  it("forgets the reason once Claude works where the issue is", async () => {
+    memory().linkIssue(OLD, link, null);
+    api.start.mockRejectedValue(jiraError("JIRA_START_INPUT"));
+    launch(link, { previous: OLD });
+    await settle();
+    await runShell();
+    const failed = () => jira().failed[issueId(link)];
+    // Nobody looks at the issue meanwhile.
+    useUiStore.setState({ jira: null });
+    const says = (state: "failed" | "working") =>
+      useAttentionStore.setState({
+        programs: { [OLD]: { state, message: null, since: 1 } },
+      });
+    terminal().ensureSession(OLD, "shop");
+    terminal().markRunning(OLD);
+    says("failed");
+    terminal().setForegroundProcessTitle(OLD, "Claude Code");
+    // It does nothing there, so the issue can still be given again.
+    expect(failed()).toBeDefined();
+    says("working");
+    expect(failed()).toBeUndefined();
+    terminal().setForegroundProcessTitle(OLD, null);
+    expect(failed()).toBeUndefined();
+    expect(jira().drafts["ABC-1"]?.note).toBe("Mind the tests");
+
+    // It works there already when the next start fails.
+    terminal().setForegroundProcessTitle(OLD, "Claude Code");
+    const launched = launch(link, { previous: OLD });
+    await settle();
+    await runShell();
+    expect(launched.error?.message).toMatch(/typed something/);
+    expect(failed()).toBeUndefined();
   });
 
   it("waits for no shell without end", async () => {

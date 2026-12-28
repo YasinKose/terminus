@@ -44,6 +44,7 @@ import {
 } from "@/test/jiraApi";
 import * as detection from "@/platform/detection";
 import { stubWorkspaceWidth } from "@/test/workspaceWidth";
+import { noteFailure } from "./failures";
 import { groupIssues } from "./groupIssues";
 import { IssueDetail } from "./IssueDetail";
 import { IssueMark } from "./IssueMarks";
@@ -1181,6 +1182,16 @@ describe("an issue that Claude works on", () => {
       terminal.markRunning(sessionId);
       terminal.setForegroundProcessTitle(sessionId, program);
     });
+  type Reported = "working" | "blocked" | "finished" | "failed";
+  /** What Claude says about itself there, and whether the user has seen it. */
+  const reports = (state: Reported, isSeen = false) =>
+    act(() => {
+      const program = { state, message: null, since: Date.now() };
+      useAttentionStore.setState({
+        programs: { t1: program },
+        waiting: isSeen || state === "working" ? {} : { t1: state },
+      });
+    });
   const link = (key: string, terminal = "t1") =>
     act(
       () =>
@@ -1192,13 +1203,11 @@ describe("an issue that Claude works on", () => {
         starting: { [issueId({ site: SITE, key })]: { terminal, since } },
       }),
     );
-  const failsWith = (key: string, reason: string, terminal: string | null) =>
-    act(() =>
-      useJiraStore.setState({
-        starting: {},
-        failed: { [issueId({ site: SITE, key })]: { reason, terminal } },
-      }),
-    );
+  const fail = (key: string, reason: string, terminal: string | null) => {
+    useJiraStore.setState({ starting: {} });
+    noteFailure({ site: SITE, key }, { reason, terminal });
+  };
+  const failsWith = (...why: Parameters<typeof fail>) => act(() => fail(...why));
 
   beforeEach(() => {
     vi.mocked(goToTerminal).mockReset();
@@ -1436,11 +1445,133 @@ describe("an issue that Claude works on", () => {
     expect(said()).toEqual([]);
   });
 
+  it("reads out no failure from before", async () => {
+    let answer: (issue: JiraIssue) => void = () => undefined;
+    api.issue.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const { user } = await show();
+    failsWith("ABC-1", "The terminal was not ready.", "t1");
+    await user.click(row("ABC-1"));
+    const said = () =>
+      within(detail()!)
+        .getAllByRole("status")
+        .filter((one) => one.textContent?.includes("not ready"));
+    // The box with the reason comes later than the place that is read out.
+    await act(async () => answer(jiraIssue("ABC-1")));
+    expect(box()).toHaveTextContent("The terminal was not ready.");
+    expect(said()).toEqual([]);
+    // The next one happens before the user, also for the same reason.
+    starts("ABC-1", "t2");
+    failsWith("ABC-1", "The terminal was not ready.", "t2");
+    expect(said()).toHaveLength(1);
+  });
+
+  it.each<[string, () => void, boolean]>([
+    ["works", () => (runs("Claude Code"), reports("working")), false],
+    ["runs and says nothing", () => runs("Claude Code"), false],
+    ["asks", () => (runs("Claude Code"), reports("blocked")), false],
+    ["is finished", () => (runs("Claude Code"), reports("finished")), false],
+    ["is idle", () => (runs("Claude Code"), reports("finished", true)), false],
+    ["is open and has failed", () => (runs("Claude Code"), reports("failed")), true],
+    [
+      "is open and has failed, as the user knows",
+      () => (runs("Claude Code"), reports("failed", true)),
+      true,
+    ],
+    ["has left its shell alone", () => runs(null), true],
+    [
+      "was stopped",
+      () => act(() => memory().remember("t1", { stopped: true })),
+      true,
+    ],
+    [
+      "has ended with its shell",
+      () => {
+        runs(null);
+        act(() => useTerminalStore.getState().markExited("t1", 0));
+      },
+      true,
+    ],
+    [
+      "has no shell, as that failed",
+      () => {
+        runs(null);
+        const error = { code: "PTY", message: "no", recoverable: true };
+        act(() => useTerminalStore.getState().markError("t1", error));
+      },
+      true,
+    ],
+    ["was not started since Terminus was", () => undefined, true],
+  ])("can be given again or not, when Claude %s", async (_, prepare, isOver) => {
+    const error = vi.spyOn(toast, "error");
+    error.mockClear();
+    const reason = "The terminal was not ready.";
+    vi.mocked(launchIssue).mockImplementation(async () => {
+      fail("ABC-1", reason, "t2");
+      throw new Error(reason);
+    });
+    const { user } = await show();
+    act(() => useUiStore.getState().openJira());
+    link("ABC-1");
+    prepare();
+    await user.click(row("ABC-1"));
+    const again = () => screen.queryByRole("button", { name: "Give again" });
+    if (isOver) {
+      // The button does what it says.
+      await user.click(again()!);
+      expect(box()).toBeVisible();
+      expect(note()).toHaveFocus();
+      expect(jira().giving).toBeNull();
+      act(() => {
+        jira().setDraft("ABC-1", {
+          mode: "implement",
+          note: "",
+          edited: null,
+          projectId: "shop",
+        });
+      });
+      await user.click(start());
+      expect(launchIssue).toHaveBeenCalledOnce();
+      // The box is there to say it, so nothing else does.
+      expect(box()).toHaveTextContent(reason);
+      expect(error).not.toHaveBeenCalled();
+      await user.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(again()).toBeVisible();
+    } else {
+      expect(again()).toBeNull();
+      failsWith("ABC-1", reason, "t2");
+      expect(again()).toBeNull();
+    }
+    expect(work()).toBeVisible();
+    expect(box()).toBeNull();
+    error.mockRestore();
+    act(() => useUiStore.getState().closeJira());
+  });
+
+  it("forgets the failure once Claude has worked in the terminal", async () => {
+    const { user } = await show();
+    link("ABC-1");
+    runs(null);
+    failsWith("ABC-1", "The terminal was not ready.", "t2");
+    await user.click(row("ABC-1"));
+    await user.type(note(), "Hello");
+    expect(box()).toHaveTextContent("not ready");
+    runs("Claude Code");
+    expect(work()).toBeVisible();
+    // It has ended there, and that is what the user wants to see.
+    runs(null);
+    expect(box()).toBeNull();
+    expect(work()).toBeVisible();
+    expect(jira().failed).toEqual({});
+    await user.click(screen.getByRole("button", { name: "Give again" }));
+    expect(box()).not.toHaveTextContent("not ready");
+    expect(note()).toHaveValue("Hello");
+  });
+
   it("shows the terminal as soon as Claude runs there after all", async () => {
     const error = vi.spyOn(toast, "error");
-    let fail = (_reason: Error) => undefined as void;
+    let reject = (_reason: Error) => undefined as void;
     vi.mocked(launchIssue).mockImplementation(
-      () => new Promise((_resolve, reject) => (fail = reject)),
+      () => new Promise((_resolve, no) => (reject = no)),
     );
     const { user } = await show();
     act(() => useUiStore.getState().openJira());
@@ -1461,8 +1592,10 @@ describe("an issue that Claude works on", () => {
     await press();
     expect(launchIssue).not.toHaveBeenCalled();
 
-    // What was written is still there without Claude.
+    // It has ended there: the terminal stays, and what was written is kept.
     runs(null);
+    expect(box()).toBeNull();
+    await user.click(again());
     expect(note()).toHaveValue("Hello");
     act(() => {
       jira().setDraft("ABC-1", {
@@ -1490,7 +1623,7 @@ describe("an issue that Claude works on", () => {
     expect(launchIssue).toHaveBeenCalledOnce();
     // Nothing on the screen says it, so it is said elsewhere.
     expect(detail()).not.toHaveTextContent("not ready");
-    await act(async () => fail(new Error("The terminal was not ready.")));
+    await act(async () => reject(new Error("The terminal was not ready.")));
     expect(error).toHaveBeenCalledOnce();
     expect(jira().drafts["ABC-1"]?.note).toBe("Hello");
     error.mockRestore();
@@ -1499,9 +1632,9 @@ describe("an issue that Claude works on", () => {
 
   it("says it elsewhere only when the box is not there to say it", async () => {
     const error = vi.spyOn(toast, "error");
-    let fail = (_reason: Error) => undefined as void;
+    let reject = (_reason: Error) => undefined as void;
     vi.mocked(launchIssue).mockImplementation(
-      () => new Promise((_resolve, reject) => (fail = reject)),
+      () => new Promise((_resolve, no) => (reject = no)),
     );
     const { user } = await show();
     act(() => useUiStore.getState().openJira());
@@ -1520,7 +1653,7 @@ describe("an issue that Claude works on", () => {
     };
     const notReady = async () => {
       failsWith("ABC-1", "The terminal was not ready.", "t1");
-      await act(async () => fail(new Error("The terminal was not ready.")));
+      await act(async () => reject(new Error("The terminal was not ready.")));
     };
 
     await give();

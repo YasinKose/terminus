@@ -22,6 +22,7 @@ import i18n from "@/i18n";
 import { errorCode, errorMessage } from "@/lib/errors";
 import type { ErrorPayload } from "@/lib/tauri/commands";
 import type { WorkspaceView } from "@/lib/tauri/contracts";
+import { forgetFailure, noteFailure } from "./failures";
 import { folderKey, projectOf } from "./folders";
 import {
   getJiraApi,
@@ -204,10 +205,7 @@ export async function launchIssue(
     useJiraStore.setState(({ starting }) => ({
       starting: { ...starting, [id]: own },
     }));
-  useJiraStore.setState(({ failed }) => {
-    const { [id]: _last, ...others } = failed;
-    return { failed: others };
-  });
+  forgetFailure(link);
   note();
   try {
     const terminal = await openTerminalIn(projectId);
@@ -226,9 +224,7 @@ export async function launchIssue(
     const { terminal } = own;
     if (terminal && wasEnded(terminal)) return;
     const reason = reasonOf(error, terminal);
-    useJiraStore.setState(({ failed }) => ({
-      failed: { ...failed, [id]: { reason, terminal } },
-    }));
+    noteFailure(link, { reason, terminal });
     throw new Error(reason);
   } finally {
     // Not that of the next start, once the terminal of this one was closed.

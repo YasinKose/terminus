@@ -69,6 +69,46 @@ fn allowed_root(
         .ok_or_else(|| AppError::file_denied(format!("not a folder of the project: {root}")))
 }
 
+/// Whether `root` was one of those and is not there any more: an agent has
+/// removed its working tree, for example.
+fn was_removed(known_git: &GitRoots, project: Option<&str>, root: &str) -> bool {
+    let was_allowed = project == Some(root) || known_git.was_told(root);
+    was_allowed && text_files::is_no_folder(Path::new(root))
+}
+
+/// What is on the disk now of the files that the page knows.
+fn look_in(
+    known_git: &GitRoots,
+    project: Option<&str>,
+    root: &str,
+    files: Vec<Known>,
+) -> Result<Vec<Known>, AppError> {
+    match allowed_root(known_git, project, root) {
+        Ok(root) => Ok(text_files::look(&root, files)),
+        Err(_) if was_removed(known_git, project, root) => {
+            Ok(files.into_iter().map(Known::gone).collect())
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// Runs `task` with the roots that the page may name in `place`: those of Git,
+/// and the folder of the project.
+async fn with_roots<T: Send + 'static>(
+    app: AppHandle,
+    state: State<'_, SharedAppState>,
+    place: EditorPlace,
+    task: impl FnOnce(&GitRoots, Option<&str>, &str) -> Result<T, AppError> + Send + 'static,
+) -> Result<T, AppError> {
+    let state = Arc::clone(state.inner());
+    blocking(move || {
+        let project = state.with_repository(&app, |repo| repo.get_project(&place.project_id))?;
+        let project = project.as_ref().map(|project| &*project.canonical_path);
+        task(state.git_roots(), project, &place.root)
+    })
+    .await
+}
+
 /// Runs `task` in the root of `place`, if that is allowed.
 async fn in_root<T: Send + 'static>(
     app: AppHandle,
@@ -76,11 +116,8 @@ async fn in_root<T: Send + 'static>(
     place: EditorPlace,
     task: impl FnOnce(&Path) -> Result<T, AppError> + Send + 'static,
 ) -> Result<T, AppError> {
-    let state = Arc::clone(state.inner());
-    blocking(move || {
-        let project = state.with_repository(&app, |repo| repo.get_project(&place.project_id))?;
-        let project = project.as_ref().map(|project| &*project.canonical_path);
-        task(&allowed_root(state.git_roots(), project, &place.root)?)
+    with_roots(app, state, place, move |known_git, project, root| {
+        task(&allowed_root(known_git, project, root)?)
     })
     .await
 }
@@ -124,7 +161,6 @@ pub async fn editor_write_text(
     .await
 }
 
-/// What is on the disk now of the files that the page knows.
 #[tauri::command]
 pub async fn editor_look(
     app: AppHandle,
@@ -132,8 +168,8 @@ pub async fn editor_look(
     input: LookInput,
 ) -> Result<Vec<Known>, AppError> {
     let LookInput { place, files } = input;
-    in_root(app, state, place, move |root| {
-        Ok(text_files::look(root, files))
+    with_roots(app, state, place, move |known_git, project, root| {
+        look_in(known_git, project, root, files)
     })
     .await
 }
@@ -157,14 +193,8 @@ mod tests {
         assert!(matches!(error, AppError::FileDenied(_)), "{root}: {error}");
     }
 
-    #[test]
-    fn only_known_roots_are_allowed() {
-        let dir = tempdir().unwrap();
-        let base = dir.path().canonicalize().unwrap();
-        let project = base.join("project");
-        fs::create_dir_all(project.join("src")).unwrap();
-        let project_text = project.to_str().unwrap();
-
+    /// The repository `shop` in `base`, and its second working tree.
+    fn shop_and_fix(base: &Path) -> (PathBuf, PathBuf) {
         let repo = git2::Repository::init(base.join("shop")).unwrap();
         let author = git2::Signature::now("Test", "test@example.com").unwrap();
         let tree = repo.treebuilder(None).unwrap().write().unwrap();
@@ -173,9 +203,19 @@ mod tests {
             .unwrap();
         let fix = base.join("shop-fix");
         repo.worktree("shop-fix", &fix, None).unwrap();
+        (base.join("shop"), fix)
+    }
 
+    #[test]
+    fn only_known_roots_are_allowed() {
+        let dir = tempdir().unwrap();
+        let base = dir.path().canonicalize().unwrap();
+        let project = base.join("project");
+        fs::create_dir_all(project.join("src")).unwrap();
+        let project_text = project.to_str().unwrap();
+
+        let (shop, fix) = shop_and_fix(&base);
         let roots = GitRoots::default();
-        let shop = base.join("shop");
         let (shop_text, fix_text) = (shop.to_str().unwrap(), fix.to_str().unwrap());
         // Not one that the page was never told of.
         assert_denied(&roots, Some(project_text), shop_text);
@@ -199,6 +239,55 @@ mod tests {
         assert_denied(&roots, Some(project_text), fix_text);
         fs::remove_dir_all(&project).unwrap();
         assert_denied(&roots, Some(project_text), project_text);
+    }
+
+    #[test]
+    fn a_root_that_was_removed_has_no_files_any_more() {
+        let dir = tempdir().unwrap();
+        let base = dir.path().canonicalize().unwrap();
+        let project = base.join("project");
+        fs::create_dir_all(&project).unwrap();
+        let (shop, fix) = shop_and_fix(&base);
+        let roots = GitRoots::default();
+        roots.learn(&worktrees(&shop));
+
+        let project_text = Some(project.to_str().unwrap());
+        let look = |root: &Path| {
+            let known = |path: &str| Known {
+                path: path.into(),
+                stamp: Some("1:1".into()),
+                version: Some("v".into()),
+            };
+            let files = vec![known("a.txt"), known("src/b.txt")];
+            look_in(&roots, project_text, root.to_str().unwrap(), files)
+        };
+        let gone = json!([
+            { "path": "a.txt", "stamp": null, "version": null },
+            { "path": "src/b.txt", "stamp": null, "version": null }
+        ]);
+        for root in [&fix, &project] {
+            fs::write(root.join("a.txt"), "a").unwrap();
+            let seen = look(root).unwrap();
+            assert!(seen[0].stamp.is_some() && seen[0].version.is_some());
+            assert!(seen[1].stamp.is_none());
+            fs::remove_dir_all(root).unwrap();
+            assert_json(look(root).unwrap(), gone.clone());
+        }
+
+        // Of others nothing is told, not even that they are not there.
+        for root in [&base.join("never"), &fix.join("src"), Path::new("project")] {
+            let error = look(root).unwrap_err();
+            assert!(matches!(error, AppError::FileDenied(_)), "{error}");
+        }
+        // Something else is in its place: its files are not those of the tab.
+        for root in [&fix, &project] {
+            fs::write(root, "a").unwrap();
+            assert_json(look(root).unwrap(), gone.clone());
+            fs::remove_file(root).unwrap();
+        }
+        git2::Repository::init(&fix).unwrap();
+        fs::write(fix.join("a.txt"), "a").unwrap();
+        assert!(matches!(look(&fix), Err(AppError::FileDenied(_))));
     }
 
     fn assert_json(value: impl serde::Serialize, expected: Value) {

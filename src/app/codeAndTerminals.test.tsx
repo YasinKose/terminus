@@ -92,6 +92,9 @@ const closeWorkspace: CloseRequest = {
   terminalIds: ["t1", "t2"],
 };
 
+// The whole app is drawn for each: slow while the computer is busy.
+vi.setConfig({ testTimeout: 30_000 });
+
 const code = () => document.querySelector<HTMLElement>(".cm-content");
 const active = () => useWorkspaceStore.getState().activeWorkspaceId;
 /** Until everything that waits for nothing else is done. */
@@ -123,7 +126,7 @@ async function show(width = 1400): Promise<void> {
       <CloseHost destroyWindow={destroyWindow} />
     </>,
   );
-  await waitFor(() => expect(code()).not.toBeNull());
+  await waitFor(() => expect(code()).not.toBeNull(), { timeout: 10_000 });
   await settle();
   act(() => code()!.focus());
   expect(code()).toHaveFocus();

@@ -581,6 +581,7 @@
       "title": "{{name}} was not saved",
       "changed": "The file was changed outside Terminus. Nothing was written; your text is still here.",
       "deleted": "The file was deleted outside Terminus. Nothing was written; your text is still here.",
+      "folderGone": "The folder of this file is gone, or is not part of the project any more. Nothing was written; your text is still here.",
       "undecided": "Choose first which version you want; nothing was written.",
       "inDifference": "Finish with the difference first, with “Done” or “Take the other version”; nothing was written.",
       "readOnly": "{{reason}} Your text cannot be saved over it.",

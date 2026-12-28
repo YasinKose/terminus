@@ -545,17 +545,18 @@ describe("saving", () => {
     expect(textIn(id)).toBe("mine");
   });
 
-  it("says why nothing was saved until a save works", async () => {
+  it.each([
+    ["FILE_OP_FAILED", "write a.ts: the disk is full"],
+    ["FILE_DENIED", expect.stringMatching(/^The folder of this file is gone/)],
+  ])("says why nothing was saved until a save works: %s", async (code, says) => {
     const id = await open("a.ts");
     type(id, "mine");
-    api.write.mockRejectedValueOnce({
-      code: "FILE_DENIED",
-      message: "/shop is not a folder of this project",
-    });
+    const message = "write a.ts: the disk is full";
+    api.write.mockRejectedValueOnce({ code, message });
 
     expect(await store().save(id)).toBe(false);
     expect(tabFor("a.ts")).toMatchObject({
-      problem: "/shop is not a folder of this project",
+      problem: says,
       phase: "ready",
       outside: null,
       isDirty: true,

@@ -581,6 +581,7 @@
       "title": "{{name}} kaydedilmedi",
       "changed": "Dosya Terminus dışında değiştirildi. Hiçbir şey yazılmadı; metniniz burada duruyor.",
       "deleted": "Dosya Terminus dışında silindi. Hiçbir şey yazılmadı; metniniz burada duruyor.",
+      "folderGone": "Bu dosyanın klasörü artık yok ya da projeye ait değil. Hiçbir şey yazılmadı; metniniz burada duruyor.",
       "undecided": "Önce hangi sürümü istediğinizi seçin; hiçbir şey yazılmadı.",
       "inDifference": "Önce “Bitti” ya da “Öteki sürümü al” ile farkı kapatın; hiçbir şey yazılmadı.",
       "readOnly": "{{reason}} Metniniz bunun üzerine kaydedilemez.",

@@ -23,6 +23,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { useProjectStore } from "@/features/projects/projectStore";
 import { resetDefaultTerminalRuntimeRegistryForTests } from "@/features/terminal/runtime";
 import { useUiStore } from "@/features/ui/uiStore";
+import i18n from "@/i18n";
 import type {
   EditorApi,
   EditorPlace,
@@ -586,6 +587,30 @@ describe("saving", () => {
       expect(tab("a.ts, not saved")).toBeInTheDocument();
     },
   );
+
+  it("says in the language of the user that the folder is gone", async () => {
+    await i18n.changeLanguage("tr");
+    try {
+      api.write.mockRejectedValue({
+        code: "FILE_DENIED",
+        message: "not a folder of the project: /shop",
+      });
+      await show("a.ts");
+      type("x");
+      saveKeys();
+      await waitFor(() => expect(toastError).toHaveBeenCalledOnce());
+      expect(toastError).toHaveBeenCalledWith(
+        "a.ts kaydedilmedi",
+        expect.objectContaining({
+          description:
+            "Bu dosyanın klasörü artık yok ya da projeye ait değil. Hiçbir şey yazılmadı; metniniz burada duruyor.",
+        }),
+      );
+      expect(shownText()).toBe("text of a.ts\nx");
+    } finally {
+      await i18n.changeLanguage("en");
+    }
+  });
 
   it("says what went wrong, also after a file that was changed outside", async () => {
     const file = fileOf("a.ts", { text: "theirs", version: "v9" });

@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import i18n from "@/i18n";
-import { errorMessage } from "@/lib/errors";
+import { errorCode, errorMessage } from "@/lib/errors";
 import {
   tauriEditorApi,
   type EditorApi,
@@ -340,7 +340,12 @@ async function write(tab: EditorTab, version: string | null): Promise<boolean> {
     // The other one may have written the same.
     return now !== undefined && !now.outside && !now.isDirty;
   } catch (error) {
-    change(id, { problem: errorMessage(error) });
+    // Its working tree was removed, for example.
+    const isOutside = errorCode(error) === "FILE_DENIED";
+    const problem = isOutside
+      ? i18n.t("editor.notSaved.folderGone")
+      : errorMessage(error);
+    change(id, { problem });
     return false;
   } finally {
     change(id, { isSaving: false });

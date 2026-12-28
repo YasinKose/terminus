@@ -72,6 +72,17 @@ pub struct Known {
     pub version: Option<String>,
 }
 
+impl Known {
+    /// The same file, now that it is not on the disk any more.
+    pub fn gone(self) -> Self {
+        Self {
+            path: self.path,
+            stamp: None,
+            version: None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NewText {
@@ -506,15 +517,11 @@ pub fn look(root: &Path, files: Vec<Known>) -> Vec<Known> {
 
 /// None when nothing new can be told.
 fn look_at(root: &Path, known: &Known) -> Option<Known> {
-    let gone = Known {
-        path: known.path.clone(),
-        stamp: None,
-        version: None,
-    };
+    let gone = known.clone().gone();
     let file = match resolve(root, &known.path) {
         Ok(file) => file,
-        // Its whole working tree can be removed.
-        Err(_) if fs::metadata(root).is_err_and(|error| is_gone(&error)) => return Some(gone),
+        // The whole working tree can be removed right now.
+        Err(_) if is_no_folder(root) => return Some(gone),
         Err(_) => return None,
     };
     let metadata = match fs::metadata(&file) {
@@ -620,6 +627,14 @@ fn without_links(path: &Path) -> io::Result<PathBuf> {
     match fs::read_link(path) {
         Ok(target) => without_links(&folder.join(target)),
         Err(_) => Ok(without_links(folder)?.join(name)),
+    }
+}
+
+/// Not when that cannot be told, for want of a permission for example.
+pub(crate) fn is_no_folder(path: &Path) -> bool {
+    match fs::metadata(path) {
+        Ok(metadata) => !metadata.is_dir(),
+        Err(error) => is_gone(&error),
     }
 }
 

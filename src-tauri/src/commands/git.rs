@@ -112,6 +112,11 @@ impl GitRoots {
             .extend(roots.map(|root| (root, family.clone())));
     }
 
+    /// Also when it is not there any more.
+    pub(super) fn was_told(&self, root: &str) -> bool {
+        self.0.lock().contains_key(Path::new(root))
+    }
+
     /// Not when another repository has come to its place.
     pub(super) fn known(&self, root: &str) -> Result<PathBuf, AppError> {
         let root = PathBuf::from(root);

@@ -162,8 +162,10 @@ describe("closing", () => {
     const issue = deferred<JiraIssue>();
     api.list.mockReturnValueOnce(list.promise);
     api.issue.mockReturnValueOnce(issue.promise);
-    void jira().select("ABC-1");
     void jira().refresh(true);
+    await settle();
+    void jira().select("ABC-1");
+    expect(Object.keys(jira().pending)).toEqual(["list", "detail"]);
     const before = jira().pages.assigned;
 
     jira().close();
@@ -203,7 +205,7 @@ describe("requests", () => {
     await jira().open();
 
     const all = numbers();
-    expect(all).toHaveLength(6);
+    expect(all).toHaveLength(7);
     expect(all).toEqual([...new Set(all)].sort((a, b) => a - b));
   });
 
@@ -366,7 +368,7 @@ describe("refreshing", () => {
 
     await jira().refresh(true);
 
-    expect(api.check).toHaveBeenCalledTimes(1);
+    expect(api.check).toHaveBeenCalledTimes(2);
     expect(api.list).toHaveBeenCalledTimes(2);
     expect(api.issue).toHaveBeenCalledTimes(2);
   });
@@ -436,6 +438,7 @@ describe("refreshing", () => {
     const list = deferred<JiraPage>();
     api.list.mockReturnValueOnce(list.promise);
     void jira().refresh(true);
+    await settle();
     api.check.mockRejectedValueOnce(jiraError("JIRA_NETWORK"));
     await jira().refresh(false);
     expect(jira().error?.code).toBe("JIRA_NETWORK");
@@ -491,7 +494,7 @@ describe("without a connection", () => {
 
       // The user has logged in meanwhile.
       await jira().refresh(true);
-      expect(api.check).toHaveBeenCalledTimes(2);
+      expect(api.check).toHaveBeenCalledTimes(3);
       expect(jira().error).toBeNull();
       expect(jira().detail?.value.key).toBe("ABC-1");
       expect(jira().pages.team).toBeDefined();
@@ -567,16 +570,74 @@ describe("another account", () => {
     expect(jira().elsewhere).toBeNull();
   });
 
+  it("is noticed when the user refreshes, however new the last check is", async () => {
+    await jira().open();
+    await jira().select("ABC-1");
+    // As acli answers once the user has logged in with it elsewhere.
+    const answer = deferred<JiraContext>();
+    api.check.mockReturnValueOnce(answer.promise);
+    api.list.mockResolvedValue(jiraPage("ABC-8"));
+    api.issue.mockResolvedValue(jiraIssue("ABC-1", { title: "New" }));
+    const shown = new Set<string>();
+    const stop = useJiraStore.subscribe(({ context, pages, detail }) => {
+      const keys = pages.assigned?.value.rows.map(({ key }) => key);
+      shown.add(`${context?.generation} ${keys} ${detail?.value.title}`);
+    });
+
+    void jira().refresh(true);
+    await settle();
+    // The list that is there can be read meanwhile.
+    expect([...shown]).toEqual(["1 ABC-1,ABC-2 Title of ABC-1"]);
+    expect(api.list).toHaveBeenCalledTimes(1);
+    answer.resolve(jiraContext(2));
+    await settle();
+    stop();
+
+    expect([...shown].filter((it) => /^1 .*(ABC-8|New)/.test(it))).toEqual([]);
+    expect([...shown].at(-1)).toBe("2 ABC-8 New");
+  });
+
+  it("is not shown by what was still asked before the user refreshed", async () => {
+    await jira().open();
+    const list = deferred<JiraPage>();
+    const issue = deferred<JiraIssue>();
+    api.list.mockReturnValueOnce(list.promise);
+    api.issue.mockReturnValueOnce(issue.promise);
+    void jira().changeTab("team");
+    void jira().select("ABC-1");
+    const answer = deferred<JiraContext>();
+    api.check.mockReturnValueOnce(answer.promise);
+    void jira().refresh(true);
+
+    list.resolve(teamPage("sprint", "ABC-8"));
+    issue.resolve(jiraIssue("ABC-1", { title: "New" }));
+    await settle();
+    expect(jira().context).toEqual(jiraContext());
+    expect(jira().pages.team).toBeUndefined();
+    expect(jira().detail).toBeNull();
+    // What the user turns to meanwhile waits as well.
+    void jira().select("ABC-2");
+    await settle();
+    expect(api.issue).toHaveBeenCalledTimes(1);
+
+    answer.resolve(jiraContext(2));
+    await settle();
+    expect(jira().pages.team).toBeDefined();
+    expect(jira().detail?.value.key).toBe("ABC-2");
+  });
+
   it("is looked up when Rust refuses the one that was known", async () => {
     await jira().open();
     await jira().select("ABC-1");
     api.list.mockRejectedValueOnce(jiraError("JIRA_CONTEXT"));
     api.issue.mockRejectedValueOnce(jiraError("JIRA_CONTEXT"));
-    api.check.mockResolvedValueOnce(jiraContext(2));
+    api.check
+      .mockResolvedValueOnce(jiraContext())
+      .mockResolvedValueOnce(jiraContext(2));
 
     await jira().refresh(true);
 
-    expect(api.check).toHaveBeenCalledTimes(2);
+    expect(api.check).toHaveBeenCalledTimes(3);
     expect(api.list).toHaveBeenCalledTimes(3);
     expect(api.issue).toHaveBeenCalledTimes(3);
     expect(api.list.mock.lastCall?.[0]).toEqual(jiraContext(2));
@@ -590,7 +651,7 @@ describe("another account", () => {
 
     await jira().refresh(true);
 
-    expect(api.check).toHaveBeenCalledTimes(2);
+    expect(api.check).toHaveBeenCalledTimes(3);
     expect(api.list).toHaveBeenCalledTimes(3);
     expect(jira().error?.code).toBe("JIRA_CONTEXT");
   });

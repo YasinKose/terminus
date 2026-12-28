@@ -58,8 +58,8 @@ export type JiraState = {
   /** The view is gone. Until it opens again, Jira is asked nothing. */
   close(): void;
   /**
-   * `force` is for a user who asks for it. Otherwise it is checked whose Jira it
-   * is, and only what is too old or could not be read is read again.
+   * Checks whose Jira it is, and then reads again what is too old or could not be
+   * read. With `force`, for a user who asks for it, all that is shown.
    */
   refresh(force: boolean): Promise<void>;
   select(key: string | null): Promise<void>;
@@ -385,9 +385,13 @@ export const useJiraStore = create<JiraState>((set, get) => {
 
     refresh: async (force) => {
       if (!isOpen) return;
-      await (force && isCertain
-        ? readBoth(true)
-        : connect({ force: force || wish.force }));
+      if (force) {
+        // Another account can be logged in since the last check, and what is
+        // still on its way would be shown as that of the one before.
+        isCertain = false;
+        abandon("list", "detail");
+      }
+      await connect({ force: force || wish.force });
     },
 
     select: async (key) => {

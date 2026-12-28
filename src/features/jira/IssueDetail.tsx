@@ -506,7 +506,7 @@ function Summary({
                 category={status.category}
                 isNamedBeside
               />
-              <span className="truncate">{status.name}</span>
+              <bdi className="truncate">{status.name}</bdi>
             </>
           )}
         </Fact>

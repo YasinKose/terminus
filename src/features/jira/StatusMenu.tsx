@@ -320,7 +320,7 @@ function StatusName({
   return (
     <>
       <IssueMark kind="status" name={name} category={category} isNamedBeside />
-      <span className={cn("min-w-0", className)}>{name}</span>
+      <bdi className={cn("min-w-0", className)}>{name}</bdi>
     </>
   );
 }

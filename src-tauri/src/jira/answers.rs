@@ -4,7 +4,7 @@
 use std::process::Output;
 
 use serde::de::DeserializeOwned;
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 
 use super::adf::markdown;
@@ -229,6 +229,20 @@ fn plain(said: &[u8]) -> String {
     text
 }
 
+/// A title or the name of a person, without what nobody sees in it. The name of a
+/// status is none: Jira knows that only as it is.
+fn visible<'de, D: Deserializer<'de>>(value: D) -> Result<String, D::Error> {
+    let is_joiner = |char: char| matches!(char, '\u{200c}' | '\u{200d}');
+    let text = String::deserialize(value)?;
+    let chars = text.chars().filter_map(|char| match char {
+        '\n' | '\r' | '\t' => Some(' '),
+        // They join letters and emoji.
+        _ if is_joiner(char) => Some(char),
+        _ => (!is_invisible(char)).then_some(char),
+    });
+    Ok(chars.collect())
+}
+
 /// Or turns the characters around it.
 pub(super) fn is_invisible(char: char) -> bool {
     char.is_control()
@@ -380,6 +394,7 @@ impl<F> Record<F> {
 
 #[derive(Deserialize)]
 struct RowFields {
+    #[serde(deserialize_with = "visible")]
     summary: String,
     status: Status,
     issuetype: Option<Named>,
@@ -408,6 +423,7 @@ struct Category {
 #[serde(rename_all = "camelCase")]
 struct Person {
     account_id: Option<String>,
+    #[serde(deserialize_with = "visible")]
     display_name: String,
 }
 
@@ -536,10 +552,12 @@ pub(super) fn issue(said: &[u8], key: &str, me: Option<&str>) -> Result<JiraIssu
     }
     #[derive(Deserialize)]
     struct Titled {
+        #[serde(deserialize_with = "visible")]
         summary: String,
     }
     #[derive(Deserialize)]
     struct Part {
+        #[serde(deserialize_with = "visible")]
         summary: String,
         status: Status,
     }
@@ -626,6 +644,7 @@ pub(super) fn newest_comments(said: &[u8]) -> Result<Vec<JiraComment>, ErrorPayl
     }
     #[derive(Deserialize)]
     struct Comment {
+        #[serde(deserialize_with = "visible")]
         author: String,
         body: Value,
     }
@@ -804,6 +823,53 @@ mod tests {
         assert!(!read.lacks_comments);
         let bodies = read.comments.into_iter().map(|comment| comment.body);
         assert_eq!(bodies.collect::<Vec<_>>(), ["first", "second", "third"]);
+    }
+
+    /// They would make a date read backwards that stands after a name, or hide
+    /// what a title says.
+    #[test]
+    fn leaves_out_what_nobody_sees_in_titles_and_names() {
+        const STRANGE: &str = "\u{202e}A\u{200b}da\u{feff}\tB\u{2066}\u{7}";
+        let person = json!({ "accountId": "a", "displayName": STRANGE });
+        let status = json!({ "name": STRANGE, "statusCategory": { "key": "new" } });
+        let linked = json!({ "key": "ABC-2", "fields": { "summary": STRANGE, "status": status } });
+        let mut said = json!({ "author": person, "created": "2026-03-29T01:30:00.000+0200" });
+        said["body"] = json!("a");
+        let mut value = whole_issue();
+        for (name, other) in [
+            ("summary", json!(STRANGE)),
+            ("status", status),
+            ("assignee", person.clone()),
+            ("reporter", person),
+            ("parent", linked.clone()),
+            ("subtasks", json!([linked])),
+            ("comment", json!({ "comments": [said], "total": 1 })),
+        ] {
+            value = with(value, &format!("/fields/{name}"), Some(other));
+        }
+        let row = read_rows(&json!([value])).unwrap().remove(0);
+        let issue = read_issue(&value).unwrap();
+        let listed = json!({ "comments": [{ "author": STRANGE, "body": "a" }] });
+        let listed = newest_comments(listed.to_string().as_bytes()).unwrap();
+        for clean in [
+            row.title,
+            row.assignee.unwrap(),
+            issue.title,
+            issue.assignee.unwrap(),
+            issue.reporter.unwrap(),
+            issue.parent.unwrap().title,
+            issue.subtasks[0].title.clone(),
+            issue.comments[0].author.clone(),
+            listed[0].author.clone(),
+        ] {
+            assert_eq!(clean, "Ada B");
+        }
+        // It is sent as it is, or not at all.
+        assert_eq!([row.status.name, issue.status.name], [STRANGE; 2]);
+        // They join letters and emoji.
+        let joined = "می\u{200c}خواهم 👩\u{200d}💻";
+        let value = with(whole_issue(), "/fields/summary", Some(json!(joined)));
+        assert_eq!(read_issue(&value).unwrap().title, joined);
     }
 
     #[test]

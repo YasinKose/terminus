@@ -43,7 +43,7 @@ export function IssueList({ groups }: { groups: IssueGroup[] }) {
               category={status.category}
               isNamedBeside
             />
-            <span className="truncate">{status.name}</span>{" "}
+            <bdi className="truncate">{status.name}</bdi>{" "}
             <span className="font-normal text-(--jira-dim) tabular-nums">
               {rows.length}
             </span>

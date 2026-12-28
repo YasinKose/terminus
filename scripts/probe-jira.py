@@ -19,6 +19,8 @@ How to read the report:
                      objects that do not have it. `unused`: public names that Terminus does not
                      need. `other`: names that are not in this file
     ADF              parts of the rich text in descriptions and comments
+    comments-way     a way to ask for comments, and how many of the newest ones it gave (`newest`).
+                     `known` counts the comments of all answers together, `kept` the newest ones
 
 Exit code: 0 compatible, 1 failed checks, 2 missing samples.
 """
@@ -95,11 +97,12 @@ OWNER = {
     ),
     "login-missing": (
         "Jira'ya giriş yapılmamış: `acli jira auth login --web` komutunu çalıştırıp tarayıcıda girişi tamamla "
-        f"(olmazsa `acli jira auth login` ile API anahtarını seç), {AGAIN}"
+        f"(olmazsa `acli jira auth login` ile API anahtarını seç), {AGAIN} "
+        "İkisi de olmadıysa dur ve bunu sohbete yaz."
     ),
     "login-dropped": (
         "Jira girişi deneme sırasında düştü: `acli jira auth login` komutunu çalıştırıp API anahtarıyla girişi seç, "
-        f"{AGAIN}"
+        f"{AGAIN} API anahtarıyla da düştüyse dur ve bunu sohbete yaz."
     ),
     "admin-approval": (
         "Jira yöneticin acli'ye henüz izin vermemiş: `acli jira auth login` komutunu çalıştırıp API anahtarıyla "
@@ -149,7 +152,7 @@ SUBJECTS = {
     *(f"{search}-content" for search in SEARCHES),
     *SHAPED,
     *"""
-    version auth-before auth-after search-plain-limit view-field comments-scanned comments-order calls
+    version auth-before auth-after search-plain-limit view-field comments-scanned comments-way calls
     """.split(),
 }
 
@@ -265,6 +268,9 @@ DETAIL_PROBLEMS = """
     no-description no-updated
 """.split()
 COMMENT_PROBLEMS = ("no-author", "no-created", "no-body")
+# Ways to get the newest comments: a small --limit in descending or default order, --limit with the total or above
+# all that is known, all pages, and the field `comment` of a view.
+COMMENT_WAYS = ("descending-order", "default-order", "limit-total", "limit-above", "paginate", "view")
 
 CRASHES = """
     ArithmeticError AssertionError AttributeError Exception IndexError KeyError MemoryError NameError NotARead
@@ -284,7 +290,7 @@ COUNTS = {
     null-list items limit times label-other category-other site-scheme other-flags token-from-stdin limit-default
     status-names issue-types projects unassigned accounts done differing outside one two same-order limit-reached
     counted most samples unreadable refused other-key skipped issues with-comments total-known total kept line
-    asked retried slowest-seconds pass fail missing unverified
+    known newest asked retried slowest-seconds pass fail missing unverified
     """.split(),
 }
 VALUES = {
@@ -302,9 +308,9 @@ VALUES = {
     "account": ("address", "masked", "other-text"),
     "account-label": ACCOUNT_LABELS,
     "field": tuple(DETAIL_FIELDS.split(",")),
-    "by": ("descending-order", "default-order", "limit-total", "paginate"),
+    "by": COMMENT_WAYS,
     "measured-by": ("created", "id"),
-    "default-order": ("oldest-first", "newest-first", "mixed", "unknown"),
+    "order": ("oldest-first", "newest-first", "mixed", "unknown"),
     "ending": tuple(OWNER),
     "kind": tuple(CRASHES),
 }
@@ -531,6 +537,8 @@ def listen(child, heard, deadline, most_bytes):
 
 # --- Reading an answer -----------------------------------------------------
 
+# The whole line: numbers in any other text can be a part of something private, such as an address.
+VERSION = re.compile(r"(?i)acli version:? v?([0-9]{1,4})\.([0-9]{1,4})\.([0-9]{1,4})(?:-[\w.-]+)?(?: \(.*\))?")
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 Reading = collections.namedtuple("Reading", "documents before after cut_off")
 
@@ -548,10 +556,12 @@ def read_json(raw):
     text = plain(raw)
     if text.strip() == "null":
         return Reading([None], 0, 0, 0)
-    opening = re.search(r"^\s*[\[{]", text, re.MULTILINE) or re.search(r"[\[{]", text)
+    # Not every bracket opens JSON: a line can also start with "[error]".
+    opening = re.search(r'^[ \t]*([\[{])\s*(?:["\[{\]}0-9-]|null|true|false|\Z)', text, re.MULTILINE)
+    opening = opening or re.search(r'([\[{])\s*(?:\{\s*)?"', text)
     if not opening:
         return Reading([], written_lines(text), 0, 0)
-    start = position = opening.end() - 1
+    start = position = opening.start(1)
     documents = []
     decoder = json.JSONDecoder()
     while position < len(text) and text[position] in "[{":
@@ -573,7 +583,10 @@ def reason_of(answer):
 
 
 def diagnostics(answer):
-    return plain(answer.stderr[:4096]) + "\n" + plain(answer.stdout[:4096])
+    """What a program says about its failure. The data of an answer is no diagnostic, also when it was cut off."""
+    reading = read_json(answer.stdout)
+    data = reading.cut_off or Items(reading.documents).items
+    return plain(answer.stderr[:4096]) + "\n" + ("" if data else plain(answer.stdout[:4096]))
 
 
 def trouble(argv, answer):
@@ -594,6 +607,8 @@ def outcome_facts(answer):
 
 
 def failure_facts(answer):
+    if answer.outcome != "ended":
+        return {}
     text = diagnostics(answer)
     return {"reason": reason_of(answer), "said": [word for word, pattern in SAID.items() if pattern.search(text)]}
 
@@ -683,7 +698,8 @@ class Page(Items):
         facts = outcome_facts(self.answer)
         if facts["outcome"] == "ok":
             facts.update(envelope=self.kind, list_name=self.list_name, documents=len(reading.documents))
-        if facts["outcome"] == "refused" or not self.items and self.kind in ("none", "error-object"):
+        unusable = self.kind == "error-object" or self.kind == "none" and not reading.cut_off
+        if facts["outcome"] == "refused" or unusable:
             facts.update(failure_facts(self.answer))
         rare = {
             "null_list": self.null_list,
@@ -973,11 +989,12 @@ class Probe:
         return answer
 
     def settle(self, check, measure):
-        """Judges twice before it fails something: colleagues work in Jira while the probe reads."""
+        """Judges twice before it fails something: colleagues work in Jira while the probe reads. Tells the verdict."""
         passed, facts = measure(False)
         if passed is False:
             passed, facts = measure(True)
         self.report.check(check, passed, **facts)
+        return passed
 
     # The program and its login
 
@@ -985,9 +1002,14 @@ class Probe:
         answer = self.ask_once(["acli", "--version"])
         if answer.outcome == "not-started":
             raise Stop("acli-missing")
-        found = re.search(r"(?<![\w.])v?([0-9]{1,4})\.([0-9]{1,4})\.([0-9]{1,4})", diagnostics(answer))
-        numbers = dict(zip(("major", "minor", "patch"), found.groups())) if found else {}
-        self.report.info("version", **numbers, **({} if found else outcome_facts(answer)))
+        succeeded = answer.outcome == "ended" and answer.exit == 0
+        lines = plain(answer.stdout).splitlines() if succeeded else []
+        found = next(filter(None, map(VERSION.fullmatch, map(str.strip, lines))), None)
+        if found:
+            self.report.info("version", **dict(zip(("major", "minor", "patch"), found.groups())))
+        else:
+            why = {"lines": written_lines(plain(answer.stdout))} if succeeded else failure_facts(answer)
+            self.report.info("version", **outcome_facts(answer), **why)
 
     def login(self, subject, ending):
         """The site and the account of the login. Both stay in memory."""
@@ -1047,7 +1069,8 @@ class Probe:
     def check_lists(self):
         """Checks the searches. Returns issues to look at closer, the user's own ones first."""
         nothing = self.search("search-empty", NOTHING, 100)
-        self.report.check("search-empty-items", not nothing.items, items=len(nothing.items))
+        passed = False if nothing.items else True if nothing.readable else None
+        self.report.check("search-empty-items", passed, items=len(nothing.items))
         mine = self.search("search-assigned", MINE, 100)
         self.one_account(mine)
         unfinished = self.search("search-unfinished", UNFINISHED, 201)
@@ -1103,17 +1126,18 @@ class Probe:
         size = len(page.answer.stdout)
         self.report.info(name, limit=limit, **page.facts(), items=len(page.items), bytes=size)
         self.report.check(f"{name}-answer", page.readable)
-        complete = page.readable
-        if not page.readable and not page.items:
-            page = self.find_plain(query, limit)
+        planned = page
+        if not planned.readable:
+            without_paging = self.find_plain(query, limit)
+            page = page if page.items else without_paging
         if page.items and name != "search-empty":
             problems = collections.Counter(problem for item in page.items for problem in search_problems(item))
             keys = [key for key in page.keys if key]
             problems.update(some({"duplicates": len(keys) - len(set(keys))}))
             self.report.check(f"{name}-items", not problems, items=len(page.items), **problems)
             self.content(name, page.items)
-        if complete:
-            self.complete(name, query, limit, page)
+        if planned.readable:
+            self.complete(name, query, limit, planned)
         return page
 
     def find_plain(self, query, limit):
@@ -1147,14 +1171,17 @@ class Probe:
             counted = self.count(query)
             return None if counted is None else items == counted, {"items": items, "counted": counted}
 
-        self.settle(f"{name}-complete", measure)
+        if self.settle(f"{name}-complete", measure) is False:
+            self.find_plain(query, limit)
 
     def count(self, query):
         answer = self.ask("jira", "workitem", "search", "--jql", query + NEWEST, "--count")
         if answer.outcome != "ended" or answer.exit != 0:
             return None
-        numbers = re.findall(r"(?<![\w.-])[0-9]{1,5}(?![\w-]|\.[0-9])", plain(answer.stdout))
-        return int(numbers[0]) if len(numbers) == 1 else None
+        text = plain(answer.stdout)
+        numbers = re.findall(r"(?<![\w.-])[0-9]{1,5}(?![\w-]|\.[0-9])", text)
+        failed = re.search(r"error|fail|✗", text, re.IGNORECASE)
+        return int(numbers[0]) if len(numbers) == 1 and not failed else None
 
     def one_account(self, mine):
         """Whether the user's own issues all name the same account: Terminus knows the user by it."""
@@ -1194,12 +1221,10 @@ class Probe:
         def measure(again):
             whole = (self.find(query, limit) if again else page).keys
             one, two = self.find(query, 1).keys, self.find(query, 2).keys
-            same = one[:1] == whole[:1] and two[:2] == whole[:2]
+            same = bool(whole) and one[:1] == whole[:1] and two[:2] == whole[:2]
             return same and len(one) == 1 and len(two) == 2, {"one": len(one), "two": len(two), "same-order": same}
 
-        failures = self.report.verdicts["FAIL"]
-        self.settle("search-limits", measure)
-        if self.report.verdicts["FAIL"] > failures:
+        if self.settle("search-limits", measure) is False:
             for size in (2, 201):
                 self.find_plain(query, size)
 
@@ -1213,7 +1238,7 @@ class Probe:
         if details:
             self.read_back(details)
             self.list_order(details)
-        self.comment_selection(busiest, comments[busiest])
+        self.comment_selection(busiest, max(comments[busiest]))
 
     def view(self, key, fields):
         page = Page(self.ask("jira", "workitem", "view", key, "--fields", fields, "--json"), one=True)
@@ -1305,20 +1330,22 @@ class Probe:
         return page
 
     def scan_comments(self, issues):
-        """The number of comments by issue, up to the first one that has more than Terminus shows."""
+        """The number of comments that some issues show, up to the first one that has more than Terminus shows."""
         found, pages = {}, []
         for item in issues[:SCANNED_FOR_COMMENTS]:
             page = self.comments(key_of(item), SHOWN_COMMENTS)
             pages.append(page)
-            found[key_of(item)] = len(page.items) if page.total is None else page.total
-            if found[key_of(item)] > SHOWN_COMMENTS or len(page.items) >= SHOWN_COMMENTS:
+            # The total only decides between equals: whether it can be trusted is what the probe has to find out.
+            found[key_of(item)] = len(page.items), page.total or 0
+            if len(page.items) >= SHOWN_COMMENTS and page.total != SHOWN_COMMENTS:
                 break
         everyone = [comment for page in pages for comment in page.items]
         self.report.info(
             "comments-scanned",
             issues=len(pages),
             with_comments=sum(bool(page.items) for page in pages),
-            most=max(found.values()),
+            most=max(len(page.items) for page in pages),
+            total=max((page.total for page in pages if page.total is not None), default=None),
             total_known=sum(page.total is not None for page in pages),
         )
         unreadable = sum(not page.readable for page in pages)
@@ -1327,50 +1354,137 @@ class Probe:
         self.report.check("comments-fields", not problems if everyone else None, items=len(everyone), **problems)
         return found
 
+    def comments_in_view(self, key):
+        """The comments that the field `comment` of a view holds."""
+        page = self.view(key, COMMENT_FIELDS)
+        self.answers["view-comments", tuple(hashable(page.facts()))] += 1
+        return Items([fields_of(item).get("comment") for item in page.items])
+
     def comment_selection(self, key, most):
-        """Which way of asking gives the newest comments: --limit alone may well give the oldest."""
+        """Which way of asking gives the newest comments: --limit alone may well give the oldest.
+
+        No answer is taken for the truth. Each is held against the comments of all answers together.
+        """
         if most < 2:
             self.report.verdict("MISSING", "comments-sample", most=most)
+            inside = self.comments_in_view(key)
+            self.tell_way("view", inside, Placed({"view": inside}), SHOWN_COMMENTS)
             return
-        seen = {}
+        measured = {}
 
         def measure(again):
-            paginated = self.comments(key)
-            total = self.comments(key, SHOWN_COMMENTS).total
-            total = len(paginated.items) if total is None else total
-            kept = min(SHOWN_COMMENTS, max(total - 1, 1))
-            every = moments_of(self.comments(key, max(total, 1)))
-            ways = {
-                "descending-order": moments_of(self.comments(key, kept, newest_first=True)),
-                "default-order": moments_of(self.comments(key, kept)),
+            first, pages, inside = self.comments(key, SHOWN_COMMENTS), self.comments(key), self.comments_in_view(key)
+            count = max(first.total or 0, *(len(answer.items) for answer in (first, pages, inside)))
+            # At least one comment has to stay out, or a limit says nothing about the order.
+            kept = min(SHOWN_COMMENTS, max(count - 1, 1))
+            asked = {
+                "descending-order": kept,
+                "default-order": kept,
+                "limit-total": max(count if first.total is None else first.total, 1),
+                # An answer as long as its limit does not show where the comments end.
+                "limit-above": count + 100,
             }
-            seen.update(total=total, order=direction(every))
-            facts = {"total": total, "kept": kept, "items": len(every)}
-            if None in every or not every:
-                return False, facts
-            newest = sorted(every, reverse=True)[:kept]
-            by = [way for way, moments in ways.items() if is_same_set(moments, newest)]
-            by += ["limit-total"] if len(every) == total else []
-            by += ["paginate"] if is_same_set(moments_of(paginated), every) else []
-            measured_by = "id" if isinstance(newest[0], int) else "created"
-            return bool(by) and len(every) == total, {"measured-by": measured_by, "by": by, **facts}
+            answers = {
+                "descending-order": self.comments(key, kept, newest_first=True),
+                "default-order": self.comments(key, kept),
+                "limit-total": self.comments(key, asked["limit-total"]),
+                "limit-above": self.comments(key, asked["limit-above"]),
+                "paginate": pages,
+                "view": inside,
+            }
+            placed = Placed({**answers, "first": first})
+            measured.update(answers=answers, asked=asked, placed=placed, kept=kept)
+            by = [
+                way
+                for way, answer in answers.items()
+                if placed.newest(way, kept) == kept and (asked.get(way) != kept or len(answer.items) == kept)
+            ]
+            items = len(answers["limit-total"].items)
+            complete = items == placed.known and first.total in (None, placed.known)
+            facts = {"measured-by": placed.measured_by, "by": by, "total": first.total, "known": placed.known}
+            passed = complete and any(way != "view" for way in by)
+            if passed and placed.known % 10 == 0 and "descending-order" not in by:
+                # All answers can have ended at the size of a page, and nothing shows the other end of the list.
+                passed = None
+            return passed, {**facts, "items": items, "kept": kept}
 
         self.settle("comments-newest-20", measure)
-        self.report.info("comments-order", default_order=seen["order"])
-        self.report.check("comments-over-20", True if seen["total"] > SHOWN_COMMENTS else None, most=seen["total"])
-        self.comments_in_view(key)
+        placed, kept = measured["placed"], measured["kept"]
+        for way, answer in measured["answers"].items():
+            self.tell_way(way, answer, placed, kept, measured["asked"].get(way))
+        over = True if placed.known > SHOWN_COMMENTS else None
+        self.report.check("comments-over-20", over, most=placed.known)
 
-    def comments_in_view(self, key):
-        """The other place where comments are, in case the comment list leaves something out."""
-        page = self.view(key, COMMENT_FIELDS)
-        inside = Items([fields_of(item).get("comment") for item in page.items])
+    def tell_way(self, way, answer, placed, kept, asked=None):
         self.report.info(
-            "view-comments",
-            **page.facts(),
-            items=len(inside.items),
-            total=inside.total,
-            default_order=direction(moments_of(inside)),
+            "comments-way",
+            by=way,
+            asked=asked,
+            items=len(answer.items),
+            newest=placed.newest(way, kept),
+            total=answer.total,
+            order=placed.order(way),
         )
+
+
+class Placed:
+    """The comments of several answers in one order, the newest first.
+
+    Ids tell them apart, or dates if fewer answers have ids. The date of a comment can come from another answer.
+    Ids give the order if there are comments without any date.
+    """
+
+    def __init__(self, answers):
+        lists = {way: answer.items for way, answer in answers.items()}
+
+        def readable_answers(mark):
+            return sum(None not in map(mark, items) for items in lists.values())
+
+        mark_of = max((id_of, created_of), key=readable_answers)
+        marks = {way: [mark_of(comment) for comment in items] for way, items in lists.items()}
+        self.marks = {way: found for way, found in marks.items() if None not in found}
+        created = {}
+        for way, found in self.marks.items():
+            for mark, comment in zip(found, lists[way]):
+                if created_of(comment):
+                    created.setdefault(mark, created_of(comment))
+        seen = {mark for found in self.marks.values() for mark in found}
+        without_marks = [len(items) for way, items in lists.items() if way not in self.marks]
+        self.known = max(len(seen), *without_marks, 0)
+        self.measured_by, self.newest_first = None, []
+        if seen and seen <= set(created):
+            self.measured_by = "created"
+            self.newest_first = sorted(seen, key=lambda mark: (created[mark], number_of(mark) or 0), reverse=True)
+        elif seen and None not in map(number_of, seen):
+            self.measured_by = "id"
+            self.newest_first = sorted(seen, key=number_of, reverse=True)
+
+    def newest(self, way, kept):
+        """How many of the newest comments an answer has."""
+        return len(set(self.newest_first[:kept]).intersection(self.marks.get(way, ())))
+
+    def order(self, way):
+        places = {mark: place for place, mark in enumerate(self.newest_first)}
+        found = [places.get(mark) for mark in self.marks.get(way, ())]
+        if None in found or len(set(found)) < 2:
+            return "unknown"
+        if found == sorted(found):
+            return "newest-first"
+        return "oldest-first" if found == sorted(found, reverse=True) else "mixed"
+
+
+def id_of(comment):
+    value = comment.get("id")
+    return str(value) if is_text(value) or type(value) is int else None
+
+
+def created_of(comment):
+    moments = (read_time(comment.get(name))[0] for name in CREATED_NAMES)
+    return next((moment for moment in moments if moment), None)
+
+
+def number_of(mark):
+    return int(mark) if isinstance(mark, str) and re.fullmatch("[0-9]{1,18}", mark) else None
 
 
 def status_labels(answer):
@@ -1440,30 +1554,6 @@ def varied(items):
         (rest if name in seen else first).append(item)
         seen.add(name)
     return first + rest
-
-
-def moments_of(page):
-    """When the comments of a page were made. Their ids tell the order too, when there are no dates."""
-    created = [
-        next((moment for moment in (read_time(comment.get(name))[0] for name in CREATED_NAMES) if moment), None)
-        for comment in page.items
-    ]
-    if None not in created:
-        return created
-    ids = [str(comment.get("id")) for comment in page.items]
-    return [int(number) if re.fullmatch("[0-9]{1,18}", number) else None for number in ids]
-
-
-def is_same_set(some_moments, others):
-    return some_moments is not None and None not in some_moments and sorted(some_moments) == sorted(others)
-
-
-def direction(moments):
-    if None in moments or len(set(moments)) < 2:
-        return "unknown"
-    if moments == sorted(moments):
-        return "oldest-first"
-    return "newest-first" if moments == sorted(moments, reverse=True) else "mixed"
 
 
 def probe(run, write, pause=lambda: time.sleep(3)):
@@ -1620,7 +1710,7 @@ class FakeJira:
 
     def answer(self, words):
         if words == ["--version"]:
-            return "version", said(f"acli version 1.3.43-stable {SECRET}")
+            return "version", said(f"acli version 1.3.43-stable\n{SECRET} 10.20.30 is available")
         if words[-1] == "--help":
             return "help", said(self.help_text(words))
         if words[:3] == ["jira", "auth", "status"]:
@@ -1652,11 +1742,15 @@ class FakeJira:
 
     @staticmethod
     def help_text(words):
-        flags = "\n".join(
-            f"  -x, --{flag} string   {SECRET} Read token from standard input"
-            for flag in "web token site email jql fields limit paginate json count key order status yes".split()
-        )
-        return f"{SECRET}\n{flags}\n      --{SECRET.lower()}   (default 50)\n"
+        """A help text as acli lays it out, with the flags and defaults of the command."""
+        _, needed, known = next(entry for entry in HELPS.values() if entry[0].split() == words[1:-1])
+        about = {
+            "token": "Read token from standard input",
+            "limit": "Maximum number of comments to return per page (default 50)",
+            "order": 'Order comments by field (created, updated) (default "+created")',
+        }
+        flags = [f"  -x, --{flag} string   {about.get(flag, SECRET)}" for flag in f"{needed} {known}".split()]
+        return "\n".join([SECRET, "Options:", *flags, f"      --{SECRET.lower()}   (default 7)", "  -h, --help"])
 
     def find(self, query):
         query = query[: -len(NEWEST)]
@@ -1810,7 +1904,7 @@ class SelfTest(unittest.TestCase):
 
         lines = []
         self.assertEqual(probe(FakeJira({"view": crash}), lines.append, pause=lambda: None), FAILED)
-        self.assertTrue(re.search(r"^FAIL probe-finished kind=KeyError line=[0-9]+$", "\n".join(lines), re.M))
+        self.assertIn(f"FAIL probe-finished kind=KeyError line={crash.__code__.co_firstlineno + 1}", lines)
         self.assertNotIn(SECRET, "\n".join(lines))
         self.assertEqual(lines[-1], OWNER["crashed"])
 
@@ -1878,12 +1972,18 @@ class SelfTest(unittest.TestCase):
             "PASS search-past-100",
             "PASS search-order",
             "PASS view-key samples=5",
-            "PASS comments-newest-20 measured-by=created by=descending-order by=limit-total by=paginate total=25",
-            "INFO comments-order default-order=oldest-first",
+            "PASS help-comments --key=1 --limit=1 --json=1 --order=1 --paginate=1 other-flags=1"
+            " limit-default=50 order-default=created-ascending",
+            "PASS comments-newest-20 measured-by=created by=descending-order by=limit-total by=limit-above by=paginate"
+            " by=view total=25 known=25 items=25 kept=20",
+            "INFO comments-way by=descending-order asked=20 items=20 newest=20 total=25 order=newest-first",
+            "INFO comments-way by=default-order asked=20 items=20 newest=15 total=25 order=oldest-first",
+            "INFO comments-way by=limit-above asked=125 items=25 newest=20 total=25 order=oldest-first",
+            "INFO comments-way by=view items=25 newest=20 total=25 order=oldest-first",
             "SHAPE search item.fields.status.statusCategory.key",
             "SHAPE view item.fields.description object=5 adf=5",
             "SHAPE comments envelope.total",
-            "INFO view-comments outcome=ok exit=0 envelope=single-object documents=1 items=25 total=25",
+            "INFO view-comments times=1 outcome=ok exit=0 envelope=single-object documents=1",
             "SHAPE view-comments item.fields.comment.comments[].created string=25",
         ):
             self.assertLine(lines, start)
@@ -1915,7 +2015,7 @@ class SelfTest(unittest.TestCase):
             ("view", without("updated"), "FAIL view-fields"),
             ("view", without("subtasks"), "UNVERIFIED view-optional-fields samples=5 unseen-subtasks=5"),
             ("comments", reshape(lambda page: page["comments"]), "PASS comments-newest-20"),
-            ("comments", without("created"), "PASS comments-newest-20 measured-by=id by=descending-order"),
+            ("comments", without("created"), "PASS comments-newest-20 measured-by=created by=descending-order"),
             ("comments", without("created"), "FAIL comments-fields items=23 no-created=23"),
             ("comments", reshape(lambda page: dict(page, key="ABC-1")), "PASS comments-newest-20"),
             ("comments", reshape(lambda page: dict(page, comments=None)), "FAIL comments-newest-20"),
@@ -1961,13 +2061,210 @@ class SelfTest(unittest.TestCase):
         self.assertLine(lines, "INFO view-field field=attachment outcome=refused exit=1 reason=field-refused")
         self.assertLine(lines, "INFO view-field field=parent outcome=ok")
 
-    def test_comments_without_date_and_number_fail(self):
+    # Which comments an answer holds
+
+    def test_comments_without_dates_are_ordered_by_id(self):
+        _, lines = self.look(FakeJira({"comments": without("created"), "view": without("created")}))
+        self.assertLine(lines, "PASS comments-newest-20 measured-by=id by=descending-order by=limit-total")
+
+    def test_comments_without_date_and_id_fail(self):
         def bare(page):
             return dict(page, comments=[{"author": SECRET, "body": SECRET} for _ in page["comments"]])
 
         code, lines = self.look(FakeJira({"comments": reshape(bare)}))
         self.assertEqual(code, FAILED)
-        self.assertLine(lines, "FAIL comments-newest-20")
+        self.assertLine(lines, "FAIL comments-newest-20 measured-by=created by=view total=25 known=25")
+        self.assertLine(lines, "INFO comments-way by=limit-total asked=25 items=25 newest=0")
+
+    def test_a_total_that_counts_only_the_page_fails(self):
+        change = reshape(lambda page: dict(page, total=len(page["comments"])))
+        code, lines = self.look(FakeJira({"comments": change}, comments=57))
+        self.assertEqual(code, FAILED)
+        start = "FAIL comments-newest-20 measured-by=created by=descending-order by=limit-above by=paginate"
+        self.assertLine(lines, start + " by=view total=20 known=57")
+        self.assertLine(lines, "INFO comments-way by=limit-total asked=20 items=20 newest=0 total=20")
+        self.assertLine(lines, "PASS comments-over-20 most=57")
+
+    def test_comments_that_only_the_view_has_are_missed(self):
+        def fifty(page):
+            return {"comments": page["comments"][:50]}
+
+        code, lines = self.look(FakeJira({"comments": reshape(fifty)}, comments=80))
+        self.assertEqual(code, FAILED)
+        start = "FAIL comments-newest-20 measured-by=created by=descending-order by=view known=80 items=50"
+        self.assertLine(lines, start)
+        self.assertLine(lines, "INFO comments-way by=paginate items=50 newest=0 order=oldest-first")
+        self.assertLine(lines, "INFO comments-way by=view items=80 newest=20 total=80")
+
+    def test_a_capped_limit_fails_and_names_the_ways_that_work(self):
+        def capped(argv, answer):
+            page = json.loads(answer.stdout)
+            return said(dict(page, comments=page["comments"][:100])) if "--limit" in argv else answer
+
+        code, lines = self.look(FakeJira({"comments": capped}, comments=150))
+        self.assertEqual(code, FAILED)
+        start = "FAIL comments-newest-20 measured-by=created by=descending-order by=paginate by=view total=150"
+        self.assertLine(lines, start + " known=150 items=100")
+        self.assertLine(lines, "INFO comments-way by=limit-total asked=150 items=100 newest=0 total=150")
+
+    def test_newer_comments_in_the_descending_answer_alone_are_enough_to_object(self):
+        def short(argv, answer):
+            comments = json.loads(answer.stdout)["comments"][:20]
+            return said({"comments": comments, "total": len(comments)})
+
+        code, lines = self.look(FakeJira({"comments": short, "view": without("comment")}, comments=57))
+        self.assertEqual(code, FAILED)
+        self.assertLine(lines, "FAIL comments-newest-20 measured-by=created by=descending-order total=20 known=39")
+
+    def test_a_comment_limit_that_does_nothing_is_not_recommended(self):
+        def everything(argv, answer):
+            comments = [secret_comment(index) for index in range(25 if argv[6].endswith("-3") else 0)]
+            return said({"comments": comments, "total": len(comments)})
+
+        _, lines = self.look(FakeJira({"comments": everything}))
+        start = "PASS comments-newest-20 measured-by=created by=limit-total by=limit-above by=paginate by=view"
+        self.assertLine(lines, start)
+        self.assertLine(lines, "INFO comments-way by=default-order asked=20 items=25 newest=20")
+
+    def test_an_answer_as_long_as_its_limit_is_no_proof_of_the_end(self):
+        def fifty_without_a_limit(argv, answer):
+            if not argv[6].endswith("-3"):
+                return answer
+            limit = int(argv[argv.index("--limit") + 1]) if "--limit" in argv else 50
+            return said({"comments": [secret_comment(index) for index in range(57)][:limit]})
+
+        jira = FakeJira({"comments": fifty_without_a_limit, "view": without("comment")}, comments=57)
+        code, lines = self.look(jira)
+        self.assertEqual(code, FAILED)
+        self.assertLine(lines, "FAIL comments-newest-20 measured-by=created by=limit-above known=57 items=50 kept=20")
+        self.assertLine(lines, "INFO comments-way by=limit-above asked=150 items=57 newest=20")
+
+    def test_a_round_count_without_a_working_order_is_not_trusted(self):
+        def first_fifty(argv, answer):
+            count = 80 if argv[6].endswith("-3") else 0
+            limit = int(argv[argv.index("--limit") + 1]) if "--limit" in argv else 50
+            return said({"comments": [secret_comment(index) for index in range(count)][: min(limit, 50)]})
+
+        _, lines = self.look(FakeJira({"comments": first_fifty, "view": without("comment")}))
+        start = "UNVERIFIED comments-newest-20 measured-by=created by=limit-total by=limit-above by=paginate known=50"
+        self.assertLine(lines, start)
+
+    def test_a_wrong_total_does_not_choose_the_issue(self):
+        code, lines = self.look(FakeJira({"comments": reshape(lambda page: dict(page, total=50))}))
+        self.assertEqual(code, FAILED)
+        self.assertLine(lines, "INFO comments-scanned issues=3 with-comments=3 most=20 total=50 total-known=3")
+        start = "FAIL comments-newest-20 measured-by=created by=descending-order by=limit-total by=limit-above"
+        self.assertLine(lines, start + " by=paginate by=view total=50 known=25")
+
+    def test_newest_first_by_default(self):
+        def turned(argv, answer):
+            count = 25 if argv[6].endswith("-3") else 0
+            comments = [secret_comment(index) for index in reversed(range(count))]
+            if "--limit" in argv:
+                comments = comments[: int(argv[argv.index("--limit") + 1])]
+            return said({"comments": comments, "total": count})
+
+        _, lines = self.look(FakeJira({"comments": turned}))
+        self.assertLine(lines, "PASS comments-newest-20 measured-by=created by=descending-order by=default-order")
+        self.assertLine(lines, "INFO comments-way by=default-order asked=20 items=20 newest=20 total=25")
+
+    # What a failure is worth
+
+    def test_a_list_that_ends_early_is_asked_without_paging(self):
+        def one_page(argv, answer):
+            return said(json.loads(answer.stdout)[:100]) if "--paginate" in argv else answer
+
+        jira = FakeJira({"search": one_page})
+        code, lines = self.look(jira)
+        self.assertEqual(code, FAILED)
+        place = lines.index("FAIL search-sprint-complete items=100 counted=130")
+        self.assertTrue(lines[place + 1].startswith("INFO search-plain-limit limit=201 outcome=ok"))
+        self.assertIn(" items=130", lines[place + 1])
+        searches = [argv for argv in jira.asked("jira", "workitem", "search") if "openSprints" in " ".join(argv)]
+        self.assertEqual(len([argv for argv in searches if not {"--paginate", "--count"}.intersection(argv)]), 1)
+
+    def test_an_answer_in_two_documents_is_asked_without_paging(self):
+        def halves(argv, answer):
+            found = json.loads(answer.stdout)
+            half = len(found) // 2
+            return said(json.dumps(found[:half]) + json.dumps(found[half:])) if "--paginate" in argv else answer
+
+        _, lines = self.look(FakeJira({"search": halves}))
+        place = lines.index("FAIL search-assigned-answer")
+        self.assertTrue(lines[place + 1].startswith("INFO search-plain-limit limit=100 outcome=ok"))
+        self.assertLine(lines, "PASS search-assigned-items items=40")
+
+    def test_version_comes_only_from_the_version_answer(self):
+        proxy = "proxyconnect tcp: dial tcp 10.20.30.40:8080: connection refused"
+        notice = "Version 1.9.77 is available, acli version 1.9.77 is available"
+        for answer, expected in (
+            (said("acli version 1.3.43-stable"), "INFO version major=1 minor=3 patch=43"),
+            (said("acli version v1.3.43 (0123abc)"), "INFO version major=1 minor=3 patch=43"),
+            (said("acli version 1.3.43-stable", 0, notice), "INFO version major=1 minor=3 patch=43"),
+            (said(f"{notice}\nacli version 1.3.43-stable"), "INFO version major=1 minor=3 patch=43"),
+            (said("", 1, proxy), "INFO version outcome=refused exit=1 reason=network"),
+            (said(proxy, 1), "INFO version outcome=refused exit=1 reason=network"),
+            (said("", 0, "acli version 1.3.43"), "INFO version outcome=ok exit=0 lines=0"),
+            (said(proxy), "INFO version outcome=ok exit=0 lines=1"),
+            (said("acli version 10.20.30.40"), "INFO version outcome=ok exit=0 lines=1"),
+        ):
+            with self.subTest(answer=answer):
+                _, lines = self.look(FakeJira({"version": replace_with(answer)}))
+                self.assertEqual([line for line in lines if (line + " ").startswith(expected + " ")], lines[1:2])
+                self.assertFalse(re.search("=(?:10|20|30|77|8080)$", lines[1]))
+
+    def test_a_number_in_a_failed_count_is_no_count(self):
+        failed = said("✗ Error: could not reach port 8080")
+        _, lines = self.look(FakeJira({"count": replace_with(failed)}))
+        self.assertLine(lines, "UNVERIFIED search-assigned-complete items=40")
+        self.assertNotIn("8080", "\n".join(lines))
+
+    def test_no_words_are_taken_from_the_data_of_an_answer(self):
+        def cut(outcome, exit_code, stderr=b""):
+            start = b'[{"key": "ABC-1", "fields": {"summary": "unauthorized jql field'
+            return replace_with(Answer(outcome, exit_code, start, stderr))
+
+        sentence = replace_with(Answer("too-large", None, b"unauthorized jql field", b""))
+        for change, expected in (
+            (sentence, "INFO search-assigned limit=100 outcome=too-large text-before=1 items=0"),
+            (cut("too-large", None), "INFO search-assigned limit=100 outcome=too-large cut-off=1 items=0"),
+            (cut("timed-out", None), "INFO search-assigned limit=100 outcome=timed-out cut-off=1 items=0"),
+            (cut("ended", 0), "INFO search-assigned limit=100 outcome=ok exit=0 envelope=none documents=0 cut-off=1"),
+            (
+                cut("ended", 1, b"Error: unknown flag"),
+                "INFO search-assigned limit=100 outcome=refused exit=1 reason=unknown-flag said=error said=unknown"
+                " said=flag cut-off=1",
+            ),
+        ):
+            with self.subTest(expected=expected):
+                self.assertLine(self.look(FakeJira({"search": change}))[1], expected)
+
+    def test_an_empty_search_that_was_refused_shows_nothing(self):
+        _, lines = self.look(FakeJira({"search": replace_with(said("", 1, "Error: something"))}))
+        self.assertLine(lines, "UNVERIFIED search-empty-items items=0")
+        self.assertFalse([line for line in lines if line.startswith("PASS search")])
+
+    def test_help_says_how_comments_are_ordered(self):
+        for default, expected in (
+            ('(default "-created")', "order-default=created-descending"),
+            ("(default created)", "order-default=created-ascending"),
+            ('(default "+updated")', "order-default=other-order"),
+        ):
+            with self.subTest(default=default):
+                change = lambda argv, answer, default=default: said(
+                    answer.stdout.decode().replace('(default "+created")', default)
+                )
+                _, lines = self.look(FakeJira({"help": change}))
+                self.assertTrue([line for line in lines if line.startswith("PASS help-comments") and expected in line])
+
+    def test_a_flag_that_is_gone_is_named(self):
+        def gone(argv, answer):
+            return said(answer.stdout.decode().replace("--yes ", "--sure ").replace("(default 50)", ""))
+
+        code, lines = self.look(FakeJira({"help": gone}))
+        self.assertEqual(code, FAILED)
+        self.assertLine(lines, "FAIL help-transition missing-flag=--yes --key=1 --status=1 --yes=0 --json=1")
+        self.assertFalse([line for line in lines if "limit-default" in line])
 
     def test_a_refused_paging_flag_does_not_end_the_search(self):
         def refuse(argv, answer):
@@ -2025,6 +2322,7 @@ class SelfTest(unittest.TestCase):
         code, lines = self.look(FakeJira(comments=0))
         self.assertEqual(code, MISSING)
         self.assertLine(lines, "MISSING comments-sample")
+        self.assertLine(lines, "INFO comments-way by=view items=0")
 
     # Endings
 
@@ -2055,6 +2353,9 @@ class SelfTest(unittest.TestCase):
         jira.changes["status"] = once
         code, lines = self.look(jira)
         self.assertEqual((code, lines[-1]), (MISSING, OWNER["login-dropped"]))
+        # The same sentence comes again when the other login drops too, so it has to end that circle.
+        self.assertIn("API anahtarıyla da düştüyse", lines[-1])
+        self.assertIn("sohbete yaz", lines[-1])
         self.assertLine(lines, "SHAPE search item")
 
     def test_one_failure_is_asked_again(self):

@@ -111,7 +111,7 @@ describe("what goes to Claude", () => {
     await user.type(note(), "Mind @src/a.ts");
     await user.click(button("Text to be sent"));
     const shown = text().value;
-    expect(shown).toContain("See @ README.md\nand more");
+    expect(shown).toContain("> See @ README.md\n> and more");
     expect(shown).toContain("Mind @src/a.ts");
     expect(shown).toBe(prepare(issue, draft()!, "en").text);
     await user.click(start());
@@ -127,14 +127,50 @@ describe("what goes to Claude", () => {
     expect((field as HTMLTextAreaElement).value).toMatch(/^Bu işi yap\./);
   });
 
-  it("says that others wrote it, where it can be read", async () => {
+  it("says that others wrote it, also before it is looked at", async () => {
     const { user } = show();
-    const warning = /Your team writes the text in Jira/;
-    expect(screen.queryByText(warning)).toBeNull();
+    const warning = /^Others wrote this text in Jira, and Claude may take it for/;
+    expect(screen.getByText(warning)).toBeVisible();
+    expect(note()).toHaveAccessibleDescription(warning);
     await user.click(button("Text to be sent"));
     expect(screen.getByText(warning)).toBeVisible();
     expect(text()).toHaveAccessibleDescription(warning);
     expect(text()).toHaveFocus();
+    fireEvent.change(text(), { target: { value: "Only this" } });
+    await user.click(button("Back to the short form"));
+    expect(screen.getByText(warning)).toBeVisible();
+  });
+
+  it("says when it has changed while the user reads it", async () => {
+    const { user, change } = show();
+    const changed = "The issue was read again, and this text has changed.";
+    const said = () => screen.getByRole("status").textContent;
+    const other = jiraIssue("ABC-1", { description: "Another one" });
+    // Nobody has read it before.
+    change(jiraIssue("ABC-1", { description: "First" }));
+    await user.click(button("Text to be sent"));
+    expect(said()).toBe("");
+    // The same words for Claude.
+    change(jiraIssue("ABC-1", { description: "First", updated: "2026-12-02" }));
+    await user.click(mode("Plan first"));
+    expect(said()).toBe("");
+
+    change(other);
+    expect(said()).toBe(changed);
+    expect(text().value).toContain("> Another one");
+    await user.click(button("Back to the short form"));
+    expect(said()).toBe("");
+    await user.click(button("Text to be sent"));
+    expect(said()).toBe("");
+
+    // One that the user has written stays as it is.
+    fireEvent.change(text(), { target: { value: "Only this" } });
+    change(jiraIssue("ABC-1", { description: "Yet another" }));
+    expect(text()).toHaveValue("Only this");
+    expect(said()).toBe("");
+    await user.click(button("Back to the prepared text"));
+    expect(text().value).toContain("> Yet another");
+    expect(said()).toBe("");
   });
 
   it("says how many comments had no room", async () => {
@@ -207,7 +243,8 @@ describe("a text that was edited by hand", () => {
 
     await user.click(button("Back to the prepared text"));
     expect(text()).toHaveFocus();
-    expect(text().value).toContain("My note\n\nABC-1: Title of ABC-1\n\nAnother one");
+    expect(text().value).toMatch(/My note\n\nWhat follows comes from Jira/);
+    expect(text().value).toContain("ABC-1: Title of ABC-1\n\n> Another one");
     expect(draft()).toMatchObject({ edited: null, note: "My note" });
     expect(mode("Implement")).toBeEnabled();
   });

@@ -72,6 +72,12 @@ const imported = (text: string): string =>
     .replace(MODE_WORD, "$& ")
     .trim();
 
+/**
+ * With a mark at each line. Without it, a text could go on as if somebody else
+ * had written the rest, such as the user.
+ */
+const quoted = (text: string): string => text.replace(/^/gm, "> ");
+
 /** What can stand before the words of a line: items, and what is in them. */
 const PLACE_IN_LISTS = /^(?: |[-*+] +|\d{1,9}\. +)*/;
 
@@ -122,31 +128,35 @@ export function prepare(
   const t = i18n.getFixedT(language);
   const unsupported = t("jira.give.unsupported");
   const names = attachments.map((name) => `- ${inOneLine(name)}`);
+  const description = imported(withNotes(issue.description, unsupported));
   const parts = [
     t(`jira.give.modes.${mode}.request`),
     withLineFeeds(note).trim(),
+    t("jira.give.fromJira"),
     imported(`${key}: ${inOneLine(title)}`),
-    imported(withNotes(issue.description, unsupported)),
+    description && quoted(description),
     names.length > 0
       ? `${t("jira.give.attachments")}\n${imported(names.join("\n"))}`
       : "",
   ].filter(Boolean);
   const comments = issue.comments
     .filter(({ body }) => body.trim())
-    .map(({ author, body }) =>
-      imported(`${inOneLine(author)}: ${withNotes(body, unsupported)}`),
-    );
+    .map(({ author, body }) => {
+      const words = imported(withNotes(body, unsupported));
+      return `${imported(`${inOneLine(author)}:`)}\n${quoted(words)}`;
+    });
+  const withComments = (some: string[]) =>
+    [
+      ...parts,
+      ...(some.length > 0 ? [t("jira.give.comments"), ...some] : []),
+      ...(issue.lacksComments ? [t("jira.give.lacksComments")] : []),
+    ].join(BETWEEN);
 
-  const all = [...parts, t("jira.give.comments"), ...comments];
-  let bytes = bytesOf(all.join(BETWEEN));
+  let bytes = bytesOf(withComments(comments));
   let omitted = 0;
   while (bytes > MAX_BYTES && omitted < comments.length) {
     bytes -= bytesOf(comments[omitted] + BETWEEN);
     omitted += 1;
   }
-  const isLeft = omitted < comments.length;
-  const sent = isLeft
-    ? [...parts, t("jira.give.comments"), ...comments.slice(omitted)]
-    : parts;
-  return finished(key, sent.join(BETWEEN), omitted);
+  return finished(key, withComments(comments.slice(omitted)), omitted);
 }

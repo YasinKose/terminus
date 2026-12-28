@@ -86,6 +86,16 @@ export function ClaudeBox({
   );
   const isEdited = draft.edited !== null;
   const [isOpen, setOpen] = useState(isEdited);
+  /** From when the text came before the user. It can be read again since. */
+  const [seen, setSeen] = useState(issue);
+  const hasChanged = useMemo(
+    () =>
+      isOpen &&
+      !isEdited &&
+      seen !== issue &&
+      prepare(seen, draft, language).text !== prepared.text,
+    [isOpen, isEdited, seen, issue, draft, language, prepared],
+  );
   const [isStarting, setStarting] = useState(false);
   /** Also true before the button is drawn as such. */
   const isBusy = useRef(false);
@@ -126,7 +136,10 @@ export function ClaudeBox({
   });
 
   const showText = (open: boolean) => {
-    flushSync(() => setOpen(open));
+    flushSync(() => {
+      setOpen(open);
+      setSeen(issue);
+    });
     focusField();
     if (!open || !field.current) return;
     // Its beginning is what the user has chosen here.
@@ -223,38 +236,33 @@ export function ClaudeBox({
         onChoose={(mode) => change({ mode })}
       />
       {isOpen ? (
-        <>
-          <textarea
-            ref={field}
-            rows={11}
-            // What is sent, but for line feeds at the end of an edited text:
-            // the shell drops them, and here they are needed for the next line.
-            value={draft.edited ?? prepared.text}
-            aria-label={t("jira.give.text")}
-            aria-describedby="jira-text-warning"
-            autoCapitalize="off"
-            autoComplete="off"
-            autoCorrect="off"
-            spellCheck={false}
-            className={cn(
-              FIELD,
-              "max-h-[min(230px,35vh)] font-mono! text-[12.5px]! leading-[1.55]!",
-            )}
-            onChange={edit}
-          />
-          <p
-            id="jira-text-warning"
-            className="px-[13px] pb-1 text-[12px] text-pretty text-status-warning"
-          >
-            {t("jira.give.warning")}
-          </p>
-        </>
+        <textarea
+          key="text"
+          ref={field}
+          rows={11}
+          // What is sent, but for line feeds at the end of an edited text: the
+          // shell drops them, and here they are needed for the next line.
+          value={draft.edited ?? prepared.text}
+          aria-label={t("jira.give.text")}
+          aria-describedby="jira-text-warning"
+          autoCapitalize="off"
+          autoComplete="off"
+          autoCorrect="off"
+          spellCheck={false}
+          className={cn(
+            FIELD,
+            "max-h-[min(230px,35vh)] font-mono! text-[12.5px]! leading-[1.55]!",
+          )}
+          onChange={edit}
+        />
       ) : isEdited ? null : (
         <textarea
+          key="note"
           ref={field}
           rows={2}
           value={draft.note}
           aria-label={t("jira.give.note")}
+          aria-describedby="jira-text-warning"
           placeholder={t("jira.give.notePlaceholder")}
           autoCapitalize="off"
           autoComplete="off"
@@ -264,19 +272,27 @@ export function ClaudeBox({
           onChange={({ currentTarget }) => change({ note: currentTarget.value })}
         />
       )}
+      {/* Also for who sends it without having read it. */}
+      <p
+        id="jira-text-warning"
+        className={cn(
+          "px-[13px] pb-1 text-[12px] text-pretty text-status-warning",
+          !isOpen && isEdited && "pt-[9px]",
+        )}
+      >
+        {t("jira.give.warning")}
+      </p>
       {isEdited ? (
-        <p
-          className={cn(
-            "px-[13px] pb-1 text-[12px] text-pretty text-muted-foreground",
-            !isOpen && "pt-[9px]",
-          )}
-        >
+        <p className="px-[13px] pb-1 text-[12px] text-pretty text-muted-foreground">
           {t("jira.give.edited")}{" "}
           <button
             type="button"
             className={LINK}
             onClick={() => {
-              flushSync(() => change({ edited: null }));
+              flushSync(() => {
+                change({ edited: null });
+                setSeen(issue);
+              });
               focusField();
             }}
           >
@@ -284,7 +300,12 @@ export function ClaudeBox({
           </button>
         </p>
       ) : null}
-      <State prepared={prepared} failure={failure} isAgain={Boolean(onCancel)} />
+      <State
+        prepared={prepared}
+        hasChanged={hasChanged}
+        failure={failure}
+        isAgain={Boolean(onCancel)}
+      />
       <div className="flex items-center gap-1.5 py-1.5 pr-1.5 pl-2">
         <Button
           ref={toggle}
@@ -348,10 +369,13 @@ export function ClaudeBox({
  */
 function State({
   prepared,
+  hasChanged,
   failure,
   isAgain,
 }: {
   prepared: Prepared;
+  /** It is another one than the user has begun to read. */
+  hasChanged: boolean;
   failure: JiraFailure | null;
   isAgain: boolean;
 }) {
@@ -369,6 +393,9 @@ function State({
   return (
     <div className="px-[13px] text-[12px] text-pretty">
       <div role="status">
+        {hasChanged ? (
+          <p className="pb-1 text-status-warning">{t("jira.give.changed")}</p>
+        ) : null}
         {omitted > 0 ? (
           <p className="pb-1 text-muted-foreground">
             {t("jira.give.omitted", { count: omitted, limit })}

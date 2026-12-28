@@ -254,6 +254,32 @@ describe("the columns", () => {
     expect(screen.queryByText(/could not be read/)).toBeNull();
   });
 
+  it("offers to read again only what is read then", async () => {
+    const others = ["B", "C", "D", "E", "F"].map((project) =>
+      jiraRow(`${project}-1`, { status: OPEN }),
+    );
+    finds([...ROWS, ...others]);
+    api.statuses.mockImplementation(async (_context, key) => {
+      if (key.startsWith("ABC")) throw jiraError("JIRA_NETWORK");
+      return ALL;
+    });
+    await show();
+    expect(screen.getByText(/could not be read/)).toBeVisible();
+    // Now it is the sixth, and of so many it is not read.
+    finds([...others, ...ROWS]);
+    await act(() => jira().refresh(true));
+    await settle();
+    expect(screen.queryByText(/could not be read/)).toBeNull();
+  });
+
+  it("says that there are none without a reason", async () => {
+    api.statuses.mockResolvedValue([]);
+    await show();
+    expect(screen.getByText(/could not be read/)).toHaveTextContent(
+      /^The empty columns could not be read\.$/,
+    );
+  });
+
   it("does not move them while a card is carried or a question is open", async () => {
     let come!: (statuses: JiraStatus[]) => void;
     finds([...ROWS, jiraRow("XYZ-1", { status: OPEN })]);

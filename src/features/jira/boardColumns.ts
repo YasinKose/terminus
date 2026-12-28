@@ -1,6 +1,8 @@
 import type { JiraRow, JiraStatus } from "@/lib/tauri/jira";
 import { statusId } from "./groupIssues";
 
+/** Reading the statuses of a project takes seconds, so not of more than these. */
+const MAX_PROJECTS = 5;
 /** Work goes from the left to the right, unlike in the list. */
 const CATEGORIES: JiraStatus["category"][] = ["new", "indeterminate", "done"];
 
@@ -17,6 +19,10 @@ export const projectOf = (key: string): string => key.split("-")[0];
 export const projectsOf = (rows: JiraRow[]): string[] => [
   ...new Set(rows.map(({ key }) => projectOf(key))),
 ];
+
+/** Those of which the board reads the statuses. */
+export const projectsToRead = (rows: JiraRow[]): string[] =>
+  projectsOf(rows).slice(0, MAX_PROJECTS);
 
 /**
  * One for each of the `statuses`, and for those that the issues have. Jira has an

@@ -25,6 +25,9 @@ export function reasonNotMoved(
   switch (error.code) {
     case "JIRA_REFUSED":
       return sentenceOfJira(error);
+    // There is nothing more to say.
+    case "JIRA_NO_STATUSES":
+      return null;
     case "JIRA_NETWORK":
       return t("jira.problem.network");
     case "JIRA_TIMEOUT":

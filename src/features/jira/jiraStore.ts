@@ -12,7 +12,7 @@ import {
   type JiraTab,
   type JiraTarget,
 } from "@/lib/tauri/jira";
-import { projectOf, projectsOf, takes } from "./boardColumns";
+import { projectOf, projectsToRead, takes } from "./boardColumns";
 import {
   sayMoved,
   sayNotMoved,
@@ -25,8 +25,6 @@ import type { JiraDraft } from "./prompt";
 
 /** What is older is read again when the view opens or its window comes back. */
 const MAX_AGE_MS = 120_000;
-/** Reading the statuses of a project takes seconds, so not of more than these. */
-const MAX_PROJECTS = 5;
 
 /** Of each kind one request runs at a time. */
 type Lane =
@@ -277,6 +275,13 @@ const INITIAL = {
   detailError: null,
   elsewhere: null,
 } satisfies Partial<JiraState>;
+
+/** It has issues, so it has statuses, too. */
+const NO_STATUSES: ErrorPayload = {
+  code: "JIRA_NO_STATUSES",
+  message: "Jira has told no statuses of the project",
+  recoverable: true,
+};
 
 const NOT_CONNECTED: ErrorPayload = {
   code: "JIRA_CONTEXT",
@@ -548,22 +553,36 @@ export const useJiraStore = create<JiraState>((set, get) => {
   ): Promise<JiraStatus[]> => {
     const { context } = get();
     if (!context) throw NOT_CONNECTED;
+    const project = projectOf(key);
+    const noteError = (error: ErrorPayload) =>
+      set(({ projectErrors }) => ({
+        projectErrors: { ...projectErrors, [project]: error },
+      }));
     try {
       const statuses = await api.statuses(context, key, number);
-      if (counts("statuses", number)) {
-        const project = projectOf(key);
-        const { projectStatuses, projectErrors } = get();
-        const { [project]: _error, ...errors } = projectErrors;
-        succeed("statuses", {
-          projectStatuses: { ...projectStatuses, [project]: statuses },
-          projectErrors: errors,
-        });
+      if (!counts("statuses", number)) return statuses;
+      if (statuses.length === 0) {
+        succeed("statuses");
+        noteError(NO_STATUSES);
+        return statuses;
       }
+      const { projectStatuses, projectErrors } = get();
+      const { [project]: _error, ...errors } = projectErrors;
+      succeed("statuses", {
+        projectStatuses: { ...projectStatuses, [project]: statuses },
+        projectErrors: errors,
+      });
       return statuses;
     } catch (error) {
       if (counts("statuses", number)) {
-        fail("statuses", error);
-        if (!isSecond) lookAgain(error);
+        const failure = payloadOf(error);
+        fail("statuses", failure);
+        // It is looked up first whose Jira it is.
+        const isLater = failure.code === "JIRA_CONTEXT" && !isSecond;
+        if (isLater) lookAgain(failure);
+        else if (failure.code !== "JIRA_CANCELLED" && !neededStep(failure)) {
+          noteError(failure);
+        }
       }
       throw error;
     }
@@ -576,6 +595,8 @@ export const useJiraStore = create<JiraState>((set, get) => {
   ): Promise<JiraStatus[]> => {
     if (!isOpen || !get().context) return Promise.reject(NOT_CONNECTED);
     const project = projectOf(key);
+    const known = get().projectStatuses[project];
+    if (known) return Promise.resolve(known);
     if (asking?.project === project && counts("statuses", asking.number)) {
       return asking.answer;
     }
@@ -601,30 +622,20 @@ export const useJiraStore = create<JiraState>((set, get) => {
       // Whoever reads them goes on here afterwards.
       if (pending.statuses !== undefined) return;
       const rows = rowsInTab();
-      const project = projectsOf(rows)
-        .slice(0, MAX_PROJECTS)
-        .find(
-          (one) =>
-            !projectStatuses[one] &&
-            !tried.has(one) &&
-            (again || !projectErrors[one]),
-        );
+      const project = projectsToRead(rows).find(
+        (one) =>
+          !projectStatuses[one] &&
+          !tried.has(one) &&
+          (again || !projectErrors[one]),
+      );
       const row = rows.find(({ key }) => projectOf(key) === project);
       if (!project || !row) return;
       tried.add(project);
       try {
         await readStatuses(row.key, isSecond);
       } catch (error) {
-        const failure = payloadOf(error);
         // It is looked up first whose Jira it is, and then this goes on.
-        if (failure.code === "JIRA_CONTEXT" && !isSecond) return;
-        const isNews =
-          failure.code !== "JIRA_CANCELLED" && neededStep(failure) === null;
-        if (isNews) {
-          set((s) => ({
-            projectErrors: { ...s.projectErrors, [project]: failure },
-          }));
-        }
+        if (errorCode(error) === "JIRA_CONTEXT" && !isSecond) return;
       }
     }
   };
@@ -1069,7 +1080,7 @@ export const useJiraStore = create<JiraState>((set, get) => {
       if (board === get().board) return;
       get().putBack();
       set({ board });
-      if (board) void turnTo(() => readColumns(false));
+      if (board) void turnTo(() => readColumns(true));
     },
   };
 });

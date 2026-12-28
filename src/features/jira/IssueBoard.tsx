@@ -16,6 +16,7 @@ import {
   columnsOf,
   projectOf,
   projectsOf,
+  projectsToRead,
   takes,
   type BoardColumn,
 } from "./boardColumns";
@@ -293,11 +294,13 @@ function Unread({ rows }: { rows: JiraRow[] }) {
   const errors = useJiraStore((s) => s.projectErrors);
   const isReading = useJiraStore((s) => s.pending.statuses !== undefined);
   const readAgain = useJiraStore((s) => s.readStatusesAgain);
-  const error = projectsOf(rows)
+  const error = projectsToRead(rows)
     .map((project) => errors[project])
     .find(Boolean);
   if (!error) return null;
-  const text = [t("jira.board.unread"), reasonNotMoved(error, t)].join(" ");
+  const text = [t("jira.board.unread"), reasonNotMoved(error, t)]
+    .filter(Boolean)
+    .join(" ");
   return (
     <div className="flex h-8 shrink-0 items-center gap-3 px-4 pb-2 text-[12.5px] text-muted-foreground">
       <p role="status" title={text} className="min-w-0 truncate">

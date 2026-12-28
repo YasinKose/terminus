@@ -211,6 +211,82 @@ describe("the statuses for the columns", () => {
     expect(jira().projectStatuses).toEqual({ DEF: STATUSES });
   });
 
+  it("fail for the account that has asked for them, however late", async () => {
+    const late = deferred<JiraStatus[]>();
+    api.statuses.mockReturnValueOnce(late.promise);
+    jira().setBoard(true);
+    await jira().open();
+    api.check.mockResolvedValue(jiraContext(2));
+    await jira().refresh(true);
+    await settle();
+    late.reject(jiraError("JIRA_NETWORK"));
+    await settle();
+    expect(jira().projectStatuses).toEqual({ ABC: STATUSES });
+    expect(jira().projectErrors).toEqual({});
+  });
+
+  it("are not read when there are none, and are asked for again", async () => {
+    api.statuses.mockResolvedValueOnce([]);
+    jira().setBoard(true);
+    await jira().open();
+    await settle();
+    expect(jira().projectStatuses).toEqual({});
+    expect(jira().projectErrors).toHaveProperty("ABC");
+    expect(canCarry(jira(), "ABC-1")).toBe(false);
+    await jira().readStatusesAgain();
+    expect(asked()).toHaveLength(2);
+    expect(jira().projectErrors).toEqual({});
+    expect(canCarry(jira(), "ABC-1")).toBe(true);
+  });
+
+  it("are asked for by the board also when the menu has failed", async () => {
+    await jira().open();
+    api.statuses.mockRejectedValueOnce(jiraError("JIRA_NETWORK"));
+    await expect(jira().statuses("ABC-1")).rejects.toBeDefined();
+    jira().setBoard(true);
+    await settle();
+    expect(asked()).toHaveLength(2);
+    expect(jira().projectStatuses).toEqual({ ABC: STATUSES });
+    expect(jira().projectErrors).toEqual({});
+  });
+
+  it("are there at once for the menu, and nothing ends for that", async () => {
+    finds(rowsOf("A-1", "B-1"));
+    const second = deferred<JiraStatus[]>();
+    api.statuses
+      .mockResolvedValueOnce(STATUSES)
+      .mockReturnValueOnce(second.promise);
+    jira().setBoard(true);
+    await jira().open();
+    await settle();
+    const { pending } = jira();
+    await expect(jira().statuses("A-1")).resolves.toEqual(STATUSES);
+    await settle();
+    expect(asked()).toEqual(["A-1", "B-1"]);
+    expect(jira().pending).toEqual(pending);
+    second.resolve([DONE]);
+    await settle();
+    expect(jira().projectStatuses.B).toEqual([DONE]);
+    expect(asked()).toHaveLength(2);
+  });
+
+  it("wait while the menu of an issue reads", async () => {
+    finds(rowsOf("A-1", "B-1"));
+    const menu = deferred<JiraStatus[]>();
+    await jira().open();
+    api.statuses.mockReturnValueOnce(menu.promise);
+    const chosen = jira().statuses("B-1");
+    jira().setBoard(true);
+    await jira().refresh(true);
+    await settle();
+    // Another request would end that one.
+    expect(asked()).toEqual(["B-1"]);
+    menu.resolve([DONE]);
+    await chosen;
+    await settle();
+    expect(asked()).toEqual(["B-1", "A-1"]);
+  });
+
   it("are not asked for without end when Rust refuses the account", async () => {
     api.statuses.mockRejectedValue(jiraError("JIRA_CONTEXT"));
     jira().setBoard(true);

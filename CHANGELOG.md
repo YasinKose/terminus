@@ -41,8 +41,9 @@
   palette. See what is assigned to you and what your team works on, as a list or as
   a board, and read an issue with its description, subtasks, and comments.
 - This needs `acli`, Atlassian's own command line tool, with your own login.
-  Terminus shows how to install it and how to log in. The login stays in that tool;
-  Terminus never sees your password or a key.
+  Terminus shows the commands that install it (on macOS, with Homebrew) and that
+  log you in, and runs them in a new terminal when you press the button. The login
+  stays in that tool; Terminus never sees your password or a key.
 - **Give to Claude** on an issue shows the text for Claude, which you can change, and
   the folder. **Start** opens a new terminal there with Claude Code. The issue then
   shows that terminal, what Claude does in it, and whether it waits for you; the

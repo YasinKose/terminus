@@ -84,7 +84,9 @@ archived `legacy/` trees are intentionally excluded from version control.
   folder, and for a moment the text on its way to Claude; the names of terminals
   and Claude sessions are saved as always and can hold words of the issue. A
   status changes only after the user confirms. It is sent once, and only what the
-  issue itself says afterwards counts as changed.
+  issue itself says afterwards counts as changed. The commands that install `acli`
+  and log in are shown, and run in a new terminal only when the user presses the
+  button beside them.
 - **Giving an issue to Claude**: only when the user presses the button, a new
   terminal starts Claude Code with the text that they can see and change first.
   It never starts with skipped permissions and never by itself, and Terminus

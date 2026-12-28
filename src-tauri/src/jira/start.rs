@@ -223,13 +223,14 @@ fn command(id: &str, path: &Path) -> Option<String> {
         return None;
     }
     let path = shell_quoted(path);
-    // `test`: the shell can read this late, or once more from its history. Without
-    // the text Claude would start with nothing to do.
+    // `[`: the shell can read this late, or once more from its history. Without the
+    // text Claude would start with nothing to do. Not `test`, which many have for
+    // the tests of a project.
     // `command`: many have another program for the name `cat`, which can change
     // the text. The few who have replaced `command` as well get what theirs makes
     // of it, as `/bin/cat` is not there on every Linux.
     Some(format!(
-        "test -r {path} && claude --session-id {id} -- \"$(command cat {path})\""
+        "[ -r {path} ] && claude --session-id {id} -- \"$(command cat {path})\""
     ))
 }
 
@@ -479,6 +480,12 @@ mod tests {
 
     /// The usual one of the system, where the shell makes no difference.
     const USUAL: Shell<'static> = if cfg!(target_os = "macos") { ZSH } else { BASH };
+
+    /// What many developers have, in start-up files. Both say that all is well.
+    const OWN_TESTS: [&str; 2] = [
+        "alias test='touch \"$JIRA_CLI_NOTES/tested\"; :'\n",
+        "test() { touch \"$JIRA_CLI_NOTES/tested\"; }\n",
+    ];
 
     type Shell<'a> = (&'a str, &'a [&'a str]);
     type Outcome = Result<String, ErrorPayload>;
@@ -738,10 +745,11 @@ mod tests {
     #[test]
     fn literal_argument_at_a_fresh_prompt() {
         let expected = untrusted();
-        for shell in shells() {
+        let cases = shells().into_iter();
+        for (shell, own_test) in cases.flat_map(|shell| OWN_TESTS.map(|test| (shell, test))) {
             // Many have another program for this name.
-            let startup = "alias cat='sed s/./X/g'\n";
-            let (desk, session) = Desk::with(shell, startup, &[("JIRA_CLI_DELAY", "500")]);
+            let startup = format!("alias cat='sed s/./X/g'\n{own_test}");
+            let (desk, session) = Desk::with(shell, &startup, &[("JIRA_CLI_DELAY", "500")]);
             let uuid = std::thread::scope(|scope| {
                 let start = scope.spawn(|| desk.start_with(&session, &expected, PATIENCE));
                 let prompt = wait_for("text", || desk.waiting().pop());
@@ -762,6 +770,7 @@ mod tests {
             assert_eq!(folder, fs::canonicalize(&root).unwrap());
             assert!(!argv[..3].iter().any(|arg| arg.contains("skip-permissions")));
             assert_eq!(fs::read_dir(root).unwrap().count(), 0, "{shell:?}");
+            assert!(!desk.place("notes/tested").exists(), "{shell:?} {own_test}");
             desk.expect_one_command();
             let said = desk.said.lock().unwrap();
             assert!(!said.contains("pwned"), "{shell:?}: {said:?}");
@@ -793,8 +802,8 @@ mod tests {
         }
 
         // Somebody else has removed the text before.
-        for shell in shells() {
-            let (desk, session) = Desk::with(shell, "", &[]);
+        let without_text = |shell: Shell<'_>, startup: &str| {
+            let (desk, session) = Desk::with(shell, startup, &[]);
             session.wait_for_prompt(true);
             let before = session.typed();
             let process = session.program_in_front().unwrap();
@@ -808,7 +817,15 @@ mod tests {
             });
             assert_eq!(code(outcome), "JIRA_START_UNCONFIRMED", "{shell:?}");
             desk.expect_no_claude();
-        }
+            assert!(!desk.place("notes/tested").exists(), "{shell:?} {startup}");
+        };
+        std::thread::scope(|scope| {
+            for shell in shells() {
+                for startup in ["", OWN_TESTS[0], OWN_TESTS[1]] {
+                    scope.spawn(move || without_text(shell, startup));
+                }
+            }
+        });
     }
 
     #[test]
@@ -1221,7 +1238,7 @@ mod tests {
         assert_eq!(
             typed("/Application Support/it's/a.txt").unwrap(),
             format!(
-                "test -r '/Application Support/it'\\''s/a.txt' && \
+                "[ -r '/Application Support/it'\\''s/a.txt' ] && \
                  claude --session-id {id} -- \
                  \"$(command cat '/Application Support/it'\\''s/a.txt')\""
             )

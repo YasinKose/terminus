@@ -104,6 +104,48 @@ describe("words of others", () => {
     }
   });
 
+  it.each([
+    ["ultracode", "ultra code"],
+    ["ultrathink", "ultra think"],
+    ["ultraplan", "ultra plan"],
+    ["ultrareview", "ultra review"],
+    ["UltraCode", "Ultra Code"],
+    ["ULTRATHINK", "ULTRA THINK"],
+    // Claude Code has a pattern for this form as well.
+    ["ultra-code", "ultra- code"],
+    // What nobody sees is in them, or a sign that becomes a k in small letters.
+    ["ultra\u00adcode", "ultra code"],
+    ["ul\u200dtra\u200c\u00ad\u200dcode", "ultra code"],
+    ["ultrathin\u212a", "ultra thin\u212a"],
+  ])("switches on no mode of Claude Code: %j", (word, separated) => {
+    const text = textOf({
+      title: `${word} title`,
+      description: `Please ${word}.\n(${word})`,
+      attachments: [`${word}.txt`],
+      comments: [comment(`${word}, now`, `Ada ${word}`)],
+    });
+    for (const kept of [
+      `ABC-1: ${separated} title\n`,
+      `Please ${separated}.\n(${separated})`,
+      `- ${separated}.txt\n`,
+      `Ada ${separated}: ${separated}, now`,
+    ]) {
+      expect(text).toContain(kept);
+    }
+    expect(text.toLowerCase()).not.toMatch(/ultra-?(code|think|plan|review)/);
+  });
+
+  it("leaves the modes to the user", () => {
+    const words = "ultrathink, then UltraCode";
+    expect(textOf({}, { note: words })).toContain(`\n\n${words}\n\n`);
+    expect(textOf({}, { edited: words })).toBe(words);
+  });
+
+  it("changes no other word that begins alike", () => {
+    const words = "ultra, ultrasound, ultra code, ultraviolet";
+    expect(textOf({ description: words })).toContain(words);
+  });
+
   it("makes no reference where two of them meet", () => {
     const text = textOf({ comments: [comment("body", "Ada@")] });
     expect(text).toContain("Ada@ : body");
@@ -182,6 +224,19 @@ describe("the size", () => {
     const over = prepare(withBytes(MAX_BYTES + 1, three), NEW_DRAFT, "tr");
     expect(over).toMatchObject({ omitted: 1, valid: true });
     expect(over.text).toContain("Ada Example: newer");
+  });
+
+  it("counts what is really sent, with all that was separated", () => {
+    const body = "ultracode @a ".repeat(1_200).trim();
+    const comments = ["1", "2", "3", "4"].map((n) => comment(`${n}:${body}`));
+    const issue = jiraIssue("ABC-1", { comments });
+    // As they came, all four would have room.
+    expect(4 * bytesOf(body)).toBeLessThan(MAX_BYTES - 1_000);
+    const result = prepare(issue, NEW_DRAFT, "tr");
+    expect(result.bytes).toBe(bytesOf(result.text));
+    expect(result.bytes).toBeLessThanOrEqual(MAX_BYTES);
+    expect(result).toMatchObject({ omitted: 1, valid: true });
+    expect(result.text).not.toMatch(/ultracode|@a/);
   });
 
   it("cuts nothing else", () => {

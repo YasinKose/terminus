@@ -49,14 +49,25 @@ export const guarded = (key: string, text: string): string =>
  */
 const INVISIBLE =
   /[^\P{Default_Ignorable_Code_Point}\u200c\u200d]|[^\P{Cc}\n\t]/gu;
+/** Between these letters and digits, the two join nothing. */
+const IDLE_JOINER = /(?<=\w)[\u200c\u200d]+(?=\w)/g;
+
+/**
+ * With one of these words anywhere in a text, Claude Code takes a mode for
+ * chosen by the user, such as many agents at once. Its patterns differ in where
+ * a word ends and in the hyphen, so this one asks for neither.
+ */
+const MODE_WORD = /ultra-?(?=code|think|plan|review)/giu;
 
 const withLineFeeds = (text: string) => text.replace(/\r\n?/g, "\n");
 
-/** Words of others: they must not name a file that Claude Code would read. */
+/** Words of others: for Claude Code, they must be no file and no mode. */
 const imported = (text: string): string =>
   withLineFeeds(text)
     .replace(INVISIBLE, "")
+    .replace(IDLE_JOINER, "")
     .replace(/@(?=\S)/g, "@ ")
+    .replace(MODE_WORD, "$& ")
     .trim();
 
 const inOneLine = (text: string) => text.replace(/\s+/g, " ").trim();

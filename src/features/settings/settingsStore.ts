@@ -45,6 +45,8 @@ const NOTIFY_FINISHED_KEY = "notifications.finished";
 const CLAUDE_SKIP_PERMISSIONS_KEY = "claude.skipPermissions";
 const OPTION_AS_META_KEY = "terminal.optionAsMeta";
 const EDITOR_KEY = "files.editor";
+/** Rust follows this one itself, from the start of Terminus. */
+const KEEP_AWAKE_KEY = "system.keepAwake";
 
 /** `unfocused`: only about panes the user is not working in. */
 export const NOTIFICATION_MODES = ["unfocused", "always", "off"] as const;
@@ -75,6 +77,8 @@ export interface SettingsStoreState {
   optionAsMeta: OptionAsMeta;
   /** What opens files of the output; null until the user chose one. */
   editor: EditorId | null;
+  /** The computer does not go to sleep by itself while Terminus is open. */
+  keepAwake: boolean;
   language: SupportedLanguage;
   setApi: (api: SettingsApi) => void;
   setShortcutRecording: (recording: boolean) => void;
@@ -92,6 +96,7 @@ export interface SettingsStoreState {
   setClaudeSkipPermissions: (skip: boolean) => Promise<void>;
   setOptionAsMeta: (which: OptionAsMeta) => Promise<void>;
   setEditor: (editor: EditorId) => Promise<void>;
+  setKeepAwake: (keep: boolean) => Promise<void>;
   setLanguage: (language: SupportedLanguage) => Promise<void>;
   setShortcut: (
     id: ShortcutCommandId,
@@ -117,6 +122,7 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
   claudeSkipPermissions: false,
   optionAsMeta: "off",
   editor: null,
+  keepAwake: true,
   language: detectSystemLanguage(),
 
   setApi: (next) => {
@@ -164,6 +170,7 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
         OPTION_AS_META.find((which) => which === settings[OPTION_AS_META_KEY]) ??
         "off",
       editor: EDITORS.find((editor) => editor === settings[EDITOR_KEY]) ?? null,
+      keepAwake: settings[KEEP_AWAKE_KEY] !== false,
       language,
     });
   },
@@ -207,6 +214,10 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
   setEditor: async (editor) => {
     await api.saveSetting(EDITOR_KEY, editor);
     set({ editor });
+  },
+  setKeepAwake: async (keep) => {
+    await api.saveSetting(KEEP_AWAKE_KEY, keep);
+    set({ keepAwake: keep });
   },
   setLanguage: async (language) => {
     await api.saveSetting(LANGUAGE_KEY, language);

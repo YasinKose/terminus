@@ -12,8 +12,11 @@ export function TerminalSettings() {
   const setOptionAsMeta = useSettingsStore((s) => s.setOptionAsMeta);
   const chosen = useSettingsStore((s) => s.editor);
   const setEditor = useSettingsStore((s) => s.setEditor);
+  const keepAwake = useSettingsStore((s) => s.keepAwake);
+  const setKeepAwake = useSettingsStore((s) => s.setKeepAwake);
   const [editors, setEditors] = useState<EditorId[]>([]);
-  const isMac = detectDesktopPlatform() === "macos";
+  const platform = detectDesktopPlatform();
+  const isMac = platform === "macos";
 
   useEffect(() => {
     let left = false;
@@ -82,6 +85,28 @@ export function TerminalSettings() {
             ))}
           </select>
         </div>
+        {isMac || platform === "windows" ? (
+          <label className="flex cursor-pointer items-start justify-between gap-4 rounded-xl border border-border bg-surface-sunken/45 px-3.5 py-3">
+            <span className="min-w-0">
+              <span className="block text-sm font-medium text-foreground">
+                {t("terminal.settings.keepAwake.label")}
+              </span>
+              <span className="mt-1 block text-xs leading-5 text-muted-foreground">
+                {t(
+                  isMac
+                    ? "terminal.settings.keepAwake.description"
+                    : "terminal.settings.keepAwake.descriptionWindows",
+                )}
+              </span>
+            </span>
+            <input
+              type="checkbox"
+              checked={keepAwake}
+              onChange={(event) => save(setKeepAwake(event.target.checked))}
+              className="mt-0.5 size-4 shrink-0 accent-primary"
+            />
+          </label>
+        ) : null}
         {isMac ? (
           <fieldset className="space-y-2">
             <legend className="mb-1 text-xs font-semibold">

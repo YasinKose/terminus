@@ -98,7 +98,7 @@
       },
       "terminal": {
         "label": "Terminal",
-        "description": "Dosyalar ve Option tuşu"
+        "description": "Dosyalar ve davranış"
       },
       "claude": {
         "label": "Claude Code",
@@ -473,7 +473,7 @@
     },
     "settings": {
       "title": "Terminal",
-      "description": "Terminalde tıklanan dosyalar ve klavye.",
+      "description": "Terminallerin bu bilgisayarda nasıl davranacağı.",
       "editor": {
         "title": "Dosyaları şununla aç",
         "descriptionMac": "Çıktıdaki bir dosya adına ⌘ ile tıklayın; varsa satırına gidilir, macOS’in metin düzenleyicisinde baştan açılır. Resimler ve PDF’ler Önizleme’de açılır. Diğer dosyalar çalıştırılmaz, Finder’da gösterilir.",
@@ -487,6 +487,11 @@
           "systemMac": "macOS metin düzenleyicisi",
           "system": "Yalnızca klasöründe göster"
         }
+      },
+      "keepAwake": {
+        "label": "Terminus açıkken bilgisayar uyumasın",
+        "description": "Terminallerde çalışanlar devam eder. Ekran yine kapanabilir, bilgisayarı kendiniz yine uyutabilirsiniz. Kapağı kapatmak her zamanki gibi çalışır.",
+        "descriptionWindows": "Terminallerde çalışanlar devam eder. Ekran yine kapanabilir, bilgisayarı kendiniz yine uyutabilirsiniz. Kapağı kapatmak her zamanki gibi çalışır. Windows, pildeki bazı dizüstü bilgisayarları bir süre sonra yine de uyutabilir."
       },
       "option": {
         "title": "Option (⌥) tuşu",

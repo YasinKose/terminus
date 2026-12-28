@@ -98,7 +98,7 @@
       },
       "terminal": {
         "label": "Terminal",
-        "description": "Files and the Option key"
+        "description": "Files and behavior"
       },
       "claude": {
         "label": "Claude Code",
@@ -473,7 +473,7 @@
     },
     "settings": {
       "title": "Terminal",
-      "description": "Files that you click in a terminal, and the keyboard.",
+      "description": "How the terminals behave on this computer.",
       "editor": {
         "title": "Open files with",
         "descriptionMac": "Click a file name in the output with ⌘ held; it opens at the named line, in the text editor of macOS at the top. Pictures and PDFs open in Preview. Other files are never run, only shown in Finder.",
@@ -487,6 +487,11 @@
           "systemMac": "Text editor of macOS",
           "system": "Only show in its folder"
         }
+      },
+      "keepAwake": {
+        "label": "Keep the computer awake while Terminus is open",
+        "description": "What runs in the terminals goes on. The screen may still turn off, you can still put the computer to sleep, and closing its lid does what it always does.",
+        "descriptionWindows": "What runs in the terminals goes on. The screen may still turn off, you can still put the computer to sleep, and closing its lid does what it always does. On battery, Windows may let some laptops sleep anyway after a while."
       },
       "option": {
         "title": "Option (⌥) key",

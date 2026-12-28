@@ -43,6 +43,36 @@ describe("settingsStore", () => {
     expect(useSettingsStore.getState().confirmWorkspaceClose).toBe(true);
   });
 
+  it("keeps the computer awake until the user turns it off", async () => {
+    const saveSetting = vi.fn(async () => {});
+    useSettingsStore.getState().setApi({
+      saveProfile: vi.fn(async (p) => p),
+      deleteProfile: vi.fn(async () => {}),
+      saveSetting,
+    });
+    useSettingsStore.getState().hydrateFromBootstrap({});
+    expect(useSettingsStore.getState().keepAwake).toBe(true);
+    useSettingsStore.getState().hydrateFromBootstrap({ "system.keepAwake": false });
+    expect(useSettingsStore.getState().keepAwake).toBe(false);
+
+    await useSettingsStore.getState().setKeepAwake(true);
+    expect(saveSetting).toHaveBeenCalledWith("system.keepAwake", true);
+    expect(useSettingsStore.getState().keepAwake).toBe(true);
+  });
+
+  it("does not say that the computer stays awake when the system refuses", async () => {
+    useSettingsStore.getState().setApi({
+      saveProfile: vi.fn(async (p) => p),
+      deleteProfile: vi.fn(async () => {}),
+      saveSetting: vi.fn(async () => {
+        throw new Error("refused");
+      }),
+    });
+    useSettingsStore.getState().hydrateFromBootstrap({ "system.keepAwake": false });
+    await expect(useSettingsStore.getState().setKeepAwake(true)).rejects.toThrow();
+    expect(useSettingsStore.getState().keepAwake).toBe(false);
+  });
+
   it("hydrates and persists the application language", async () => {
     const api: SettingsApi = {
       saveProfile: vi.fn(async (p) => p),

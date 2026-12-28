@@ -175,6 +175,11 @@ Linux `.deb` installations are told about new versions but are updated by hand.
   but not its owner, group, access lists, Finder tags, or other hard links to it.
   A file that was deleted outside cannot be created again on a file system without
   hard links, such as exFAT.
+- **An awake computer** — on macOS and Windows the computer does not go to sleep by
+  itself while Terminus is open, so that what runs in the terminals goes on. The
+  screen may still turn off, you can still put it to sleep, and closing the lid
+  does what it always does. On battery, Windows may let some laptops sleep anyway
+  after a while. Turn it off in **Settings → Terminal**.
 - **Project-local tasks** — maintain a small board stored with the project.
 - **Reusable snippets** — manage snippets, discover optional Makefile targets,
   and run them in the focused or in a new terminal, or only write them there.

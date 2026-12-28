@@ -1,5 +1,6 @@
 use tauri::{AppHandle, State};
 
+use crate::keep_awake::KEEP_AWAKE_SETTING;
 use crate::persistence::{ProfileRecord, SettingValue};
 use crate::state::SharedAppState;
 use crate::AppError;
@@ -58,6 +59,10 @@ pub fn save_setting(
     if input.key.trim().is_empty() {
         return Err(AppError::Message("setting key is required".into()));
     }
-    let value = SettingValue::Object(input.value);
-    state.with_repository(&app, |repo| repo.save_setting(&input.key, &value))
+    let value = SettingValue::Object(input.value.clone());
+    let save = || state.with_repository(&app, |repo| repo.save_setting(&input.key, &value));
+    if input.key == KEEP_AWAKE_SETTING {
+        return state.keep_awake().change(Some(&input.value), save);
+    }
+    save()
 }

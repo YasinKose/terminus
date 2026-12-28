@@ -44,6 +44,11 @@
 - The middle button of the mouse pastes into the terminal under it, on macOS and
   Windows. As with every paste, Terminus asks before a shell would run several
   lines. On Linux the button is left to the system.
+- On macOS and Windows the computer no longer goes to sleep by itself while
+  Terminus is open, so that what runs in the terminals goes on. Turn it off in
+  **Settings → Terminal**. The screen may still turn off, you can still put the
+  computer to sleep, and closing its lid does what it always does. On battery,
+  Windows may let some laptops sleep anyway after a while.
 
 ### Changed
 

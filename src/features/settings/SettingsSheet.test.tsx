@@ -413,6 +413,29 @@ describe("SettingsSheet terminal", () => {
     expect(editor).toHaveValue("phpstorm");
   });
 
+  it.each([
+    ["MacIntel", "Macintosh"],
+    ["Win32", "Windows NT"],
+  ])("lets the computer sleep when the user wants that on %s", async (platform, agent) => {
+    vi.spyOn(navigator, "platform", "get").mockReturnValue(platform);
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue(agent);
+    show({});
+    const awake = screen.getByRole("checkbox", { name: /keep the computer awake/i });
+    expect(awake).toBeChecked();
+    // Only Windows ends this by itself on battery.
+    expect(screen.queryByText(/on battery/i) !== null).toBe(platform === "Win32");
+    await userEvent.setup().click(awake);
+    expect(saveSetting.mock.calls).toEqual([["system.keepAwake", false]]);
+    await waitFor(() => expect(awake).not.toBeChecked());
+  });
+
+  it("does not offer to keep a Linux computer awake", () => {
+    vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("X11; Linux x86_64");
+    show({});
+    expect(screen.queryByRole("checkbox")).toBeNull();
+  });
+
   it("uses what is installed when the chosen editor is gone", async () => {
     show({ "files.editor": "zed" });
     const editor = await screen.findByRole("combobox", { name: /open files/i });

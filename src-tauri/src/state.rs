@@ -7,6 +7,7 @@ use tauri::{AppHandle, Manager};
 use crate::claude::{LatestSearch, SearchRuns, Starts};
 use crate::clipboard::SystemClipboard;
 use crate::commands::GitRoots;
+use crate::keep_awake::KeepAwake;
 use crate::persistence::{
     backup_available, create_timestamped_backup, recovery_info_for, reset_database,
     reveal_database_path, try_open_repository, BackupResult, BootstrapOutcome, RecoveryInfo,
@@ -26,6 +27,7 @@ pub struct AppState {
     claude_starts: Starts,
     git_roots: GitRoots,
     clipboard: SystemClipboard,
+    keep_awake: KeepAwake,
 }
 
 impl AppState {
@@ -41,6 +43,7 @@ impl AppState {
             claude_starts: Starts::default(),
             git_roots: GitRoots::default(),
             clipboard: SystemClipboard::default(),
+            keep_awake: KeepAwake::default(),
         }
     }
 
@@ -64,6 +67,10 @@ impl AppState {
 
     pub fn clipboard(&self) -> &SystemClipboard {
         &self.clipboard
+    }
+
+    pub fn keep_awake(&self) -> &KeepAwake {
+        &self.keep_awake
     }
 
     /// The working trees that the page can name.

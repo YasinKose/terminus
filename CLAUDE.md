@@ -84,6 +84,9 @@ archived `legacy/` trees are intentionally excluded from version control.
   (not on Linux, where the system does it); open the terminal's folder
   in the file manager or in a known editor. Terminus asks before it pastes
   several lines into a shell that would run each of them.
+- Keeping the computer awake while Terminus is open (macOS and Windows), until the
+  user turns it off in the settings. Not the screen, and never against the user,
+  who can still put it to sleep.
 - Search in all terminals: output and the user's local Claude Code records,
   nothing leaves the computer
 - Images of terminal programs (kitty protocol, PNG inside the output only,

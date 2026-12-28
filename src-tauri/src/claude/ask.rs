@@ -6,7 +6,7 @@ use std::io::Write;
 #[cfg(all(test, unix))]
 use std::path::Path;
 use std::path::PathBuf;
-use std::process::{Child, Command, ExitStatus, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -20,7 +20,7 @@ use super::program::find_claude;
 #[cfg(windows)]
 use super::shell_quoted;
 use super::{clean, clean_up_to};
-use crate::pipes::Heard;
+use crate::pipes::{in_own_group, ChildGroup, Heard};
 use crate::platform::env_value;
 #[cfg(windows)]
 use crate::wsl::Target;
@@ -113,7 +113,7 @@ struct Runs {
 #[derive(Default)]
 pub struct SearchRun {
     number: u64,
-    process: Mutex<Option<Asked>>,
+    process: Mutex<Option<ChildGroup>>,
     cancelled: AtomicBool,
 }
 
@@ -167,39 +167,6 @@ impl SearchRuns {
         if let Some(run) = self.state.lock().current.take() {
             run.cancel();
         }
-    }
-}
-
-/// The Claude that was asked.
-struct Asked {
-    child: Child,
-    #[cfg(windows)]
-    job: Option<crate::platform::Job>,
-}
-
-impl Asked {
-    fn new(child: Child) -> Self {
-        Self {
-            #[cfg(windows)]
-            job: crate::platform::Job::of(&child),
-            child,
-        }
-    }
-
-    /// Also what it started: `claude` can be a script that runs the real one.
-    fn end_all(&mut self) {
-        #[cfg(unix)]
-        if let Ok(group) = i32::try_from(self.child.id()) {
-            // SAFETY: kill() only takes numbers; the process was started as the
-            // first one of a group with its number.
-            unsafe { libc::kill(-group, libc::SIGKILL) };
-        }
-        #[cfg(windows)]
-        if let Some(job) = &self.job {
-            job.end_all();
-        }
-        // It can have ended by itself.
-        let _ = self.child.kill();
     }
 }
 
@@ -296,13 +263,7 @@ impl Program {
                 target.command_as_user(shell.as_deref(), &words.join(" "))
             }
         };
-        #[cfg(unix)]
-        std::os::unix::process::CommandExt::process_group(&mut command, 0);
-        #[cfg(windows)]
-        {
-            use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
-            std::os::windows::process::CommandExt::creation_flags(&mut command, CREATE_NO_WINDOW);
-        }
+        in_own_group(&mut command);
         command
     }
 
@@ -394,7 +355,7 @@ fn ask_with(
         }
         let mut child = command.spawn().map_err(failed)?;
         let pipes = (child.stdin.take(), child.stdout.take(), child.stderr.take());
-        *place = Some(Asked::new(child));
+        *place = Some(ChildGroup::new(child));
         pipes
     };
     let (Some(mut stdin), Some(stdout), Some(stderr)) = pipes else {

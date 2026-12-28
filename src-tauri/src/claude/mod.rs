@@ -34,6 +34,8 @@ pub use place::Place;
 pub use places::{last_work_places, work_places, WorkPlaces};
 #[cfg(windows)]
 pub(crate) use program::find_claude;
+#[cfg(test)]
+pub(crate) use program::find_program;
 #[cfg(windows)]
 pub use quit::quit_helper;
 pub use quotes::{find_quotes, LatestSearch, Quotes};

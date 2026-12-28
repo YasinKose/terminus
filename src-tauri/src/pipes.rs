@@ -1,6 +1,8 @@
-//! What other programs write into a pipe, while they do.
+//! What other programs write into a pipe, while they do, and the end of those
+//! that start others.
 
 use std::io::{ErrorKind, Read};
+use std::process::{Child, Command};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -38,10 +40,59 @@ impl Heard {
         heard
     }
 
+    /// Whether nothing can come any more.
+    pub(crate) fn ended(&self) -> bool {
+        self.has_ended.load(Ordering::SeqCst)
+    }
+
     pub(crate) fn wait(&self, until: Instant) {
-        while !self.has_ended.load(Ordering::SeqCst) && Instant::now() < until {
+        while !self.ended() && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(10));
         }
+    }
+}
+
+/// So that a [`ChildGroup`] can end all of it, and without a window.
+pub(crate) fn in_own_group(command: &mut Command) {
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(command, 0);
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
+        std::os::windows::process::CommandExt::creation_flags(command, CREATE_NO_WINDOW);
+    }
+}
+
+/// A program that was started [`in_own_group`], with what it starts itself.
+pub(crate) struct ChildGroup {
+    pub child: Child,
+    #[cfg(windows)]
+    job: Option<crate::platform::Job>,
+}
+
+impl ChildGroup {
+    pub(crate) fn new(child: Child) -> Self {
+        Self {
+            #[cfg(windows)]
+            job: crate::platform::Job::of(&child),
+            child,
+        }
+    }
+
+    /// Also what it started: it can be a script that runs the real program.
+    pub(crate) fn end_all(&mut self) {
+        #[cfg(unix)]
+        if let Ok(group) = i32::try_from(self.child.id()) {
+            // SAFETY: kill() only takes numbers; the process was started as the
+            // first one of a group with its number.
+            unsafe { libc::kill(-group, libc::SIGKILL) };
+        }
+        #[cfg(windows)]
+        if let Some(job) = &self.job {
+            job.end_all();
+        }
+        // It can have ended by itself.
+        let _ = self.child.kill();
     }
 }
 
@@ -55,7 +106,7 @@ const MAX_SAID_BYTES: usize = 1024 * 1024;
 /// ended then: it can wait for something that it started, or never end.
 #[cfg(any(windows, test))]
 pub(crate) fn said_by(
-    mut command: std::process::Command,
+    mut command: Command,
     patience: Duration,
     is_enough: impl Fn(&str) -> bool,
 ) -> String {
@@ -100,8 +151,6 @@ pub(crate) fn said_by(
 
 #[cfg(all(test, unix))]
 mod tests {
-    use std::process::Command;
-
     use super::*;
 
     fn said(script: &str, patience: Duration) -> (String, Duration) {
@@ -114,6 +163,29 @@ mod tests {
 
     const LONG: Duration = Duration::from_secs(20);
     const SOON: Duration = Duration::from_secs(4);
+
+    #[test]
+    fn ends_a_program_with_all_that_it_started() {
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", "sleep 60 & echo one; wait"]);
+        command.stdout(std::process::Stdio::piped());
+        in_own_group(&mut command);
+        let mut child = command.spawn().unwrap();
+        let heard = Heard::listen(child.stdout.take().unwrap(), 64);
+        let mut group = ChildGroup::new(child);
+        let started = Instant::now();
+        while heard.bytes.lock().is_empty() {
+            assert!(started.elapsed() < LONG);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(!heard.ended());
+        group.end_all();
+        assert!(!group.child.wait().unwrap().success());
+        // Both had the pipe.
+        heard.wait(Instant::now() + LONG);
+        assert!(heard.ended());
+        assert_eq!(*heard.bytes.lock(), b"one\n");
+    }
 
     #[test]
     fn hears_a_program_to_its_end() {

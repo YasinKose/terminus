@@ -5,6 +5,8 @@ mod commands;
 mod files;
 mod fonts;
 pub mod git;
+#[cfg(test)]
+mod jira;
 mod keep_awake;
 #[cfg(any(windows, all(test, target_os = "linux")))]
 mod linux;

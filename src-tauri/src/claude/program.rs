@@ -1,4 +1,4 @@
-//! Where the `claude` program is.
+//! Where the `claude` program is, and others that a terminal finds.
 
 use std::path::{Path, PathBuf};
 
@@ -6,9 +6,17 @@ use std::path::{Path, PathBuf};
 /// updates itself on Windows, it is gone for a moment.
 #[cfg(not(windows))]
 pub(crate) fn find_claude(env: impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
-    std::env::split_paths(&env("PATH")?)
+    find_program("claude", &env("PATH")?)
+}
+
+/// The program `name` in the folders of `path`. A folder that is not a whole
+/// path would be another one in each place.
+#[cfg(any(not(windows), test))]
+pub(crate) fn find_program(name: &str, path: &str) -> Option<PathBuf> {
+    let file = format!("{name}{}", std::env::consts::EXE_SUFFIX);
+    std::env::split_paths(path)
         .filter(|dir| dir.is_absolute())
-        .map(|dir| dir.join("claude"))
+        .map(|dir| dir.join(&file))
         .find(|file| can_run(file))
 }
 
@@ -23,6 +31,9 @@ fn can_run(file: &Path) -> bool {
     }
     metadata.is_file()
 }
+
+#[cfg(all(windows, test))]
+use is_program as can_run;
 
 #[cfg(windows)]
 pub(crate) fn find_claude(env: impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
@@ -85,6 +96,55 @@ fn is_program(file: &Path) -> bool {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn finds_programs_only_in_whole_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = format!("acli{}", std::env::consts::EXE_SUFFIX);
+        let place = |folder: &str| {
+            let folder = dir.path().join(folder);
+            fs::create_dir_all(&folder).unwrap();
+            folder
+        };
+        let program = |folder: &str| {
+            let program = place(folder).join(&file);
+            fs::write(&program, "MZ").unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+            }
+            program
+        };
+        let find = |path: &[PathBuf]| {
+            let path = std::env::join_paths(path).unwrap();
+            find_program("acli", path.to_str().unwrap())
+        };
+        assert_eq!(find_program("acli", ""), None);
+
+        // Something with its name that cannot be run.
+        fs::write(place("text").join(&file), "a text").unwrap();
+        fs::create_dir_all(place("folder").join(&file)).unwrap();
+        let not_programs = [place("text"), place("folder")];
+        assert_eq!(find(&not_programs), None);
+
+        let [first, second] = ["first", "second"].map(program);
+        let [text, folder] = not_programs;
+        let path = [text, folder, place("first"), place("second")];
+        assert_eq!(find(&path), Some(first));
+        assert_eq!(find(&path[3..]), Some(second));
+
+        // The same folder as seen from here. On Windows it can be on another drive.
+        #[cfg(unix)]
+        {
+            let here = std::env::current_dir().unwrap();
+            let up = here.components().skip(1).map(|_| "..");
+            let down = path[2].strip_prefix("/").unwrap();
+            let relative = up.collect::<PathBuf>().join(down);
+            assert!(relative.join(&file).is_file());
+            assert_eq!(find(&[relative]), None);
+        }
+    }
 
     #[test]
     fn finds_the_program_behind_the_scripts_of_npm() {

@@ -1,0 +1,728 @@
+//! What `acli` 1.3 says, as the page knows it. An answer that is not whole is
+//! refused, and nothing of it is ever told: it holds texts of Jira.
+
+use std::process::Output;
+
+use serde::de::DeserializeOwned;
+use serde::Deserialize;
+use serde_json::Value;
+
+use super::adf::markdown;
+use super::run::valid_key;
+use super::{
+    dates, error, JiraCategory, JiraComment, JiraIssue, JiraRef, JiraRow, JiraStatus, JiraSubtask,
+};
+use crate::ErrorPayload;
+
+/// Of an issue, the newest ones.
+pub(super) const MAX_COMMENTS: usize = 20;
+/// What `acli` itself says without a network, in English for everybody. Jira
+/// speaks the language of the account, so its sentences tell no cause.
+const NO_NETWORK: [&str; 3] = [
+    "failed to retrieve authenticated status",
+    "failed to parse JQL",
+    "failed to fetch work item details",
+];
+const MAX_REASON_CHARS: usize = 512;
+
+pub(super) fn unreadable() -> ErrorPayload {
+    let message = "acli gave an answer that Terminus cannot read";
+    error("JIRA_RESPONSE", message)
+}
+
+/// What a call answered, or why it did not.
+pub(super) fn said(output: Output) -> Result<Vec<u8>, ErrorPayload> {
+    if output.status.success() {
+        return Ok(output.stdout);
+    }
+    let text = plain(&output.stderr);
+    let lines = || text.lines().map(|line| line.trim_start_matches(['✗', ' ']));
+    let reason = lines().find_map(|line| line.strip_prefix("Error: "));
+    let reason = reason.or_else(|| lines().find(|line| !line.trim().is_empty()));
+    let reason = reason.unwrap_or_default().trim();
+    if reason.contains("unauthorized") && reason.contains("auth login") {
+        return Err(error("JIRA_AUTH", "acli is not logged in to Jira"));
+    }
+    if NO_NETWORK.contains(&reason) {
+        return Err(error("JIRA_NETWORK", "acli could not reach Jira"));
+    }
+    let reason = without_secrets(reason);
+    Err(error(
+        "JIRA_RESPONSE",
+        if reason.is_empty() || reason.starts_with(['{', '[']) {
+            "acli ended with an error".to_owned()
+        } else {
+            reason.chars().take(MAX_REASON_CHARS).collect()
+        },
+    ))
+}
+
+/// Without colours, and without all that nobody sees.
+fn plain(said: &[u8]) -> String {
+    let said = String::from_utf8_lossy(said);
+    let mut chars = said.chars().peekable();
+    let mut text = String::new();
+    while let Some(char) = chars.next() {
+        match char {
+            '\u{1b}' if chars.next_if_eq(&'[').is_some() => {
+                // A colour: its numbers, and the letter that ends it.
+                while chars.next_if(|next| matches!(next, ' '..='?')).is_some() {}
+                chars.next_if(|next| matches!(next, '@'..='~'));
+            }
+            '\n' | '\r' => text.push('\n'),
+            '\t' => text.push(' '),
+            _ if is_invisible(char) => {}
+            _ => text.push(char),
+        }
+    }
+    text
+}
+
+fn is_invisible(char: char) -> bool {
+    char.is_control()
+        || matches!(char, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}')
+        || matches!(char, '\u{2060}'..='\u{2069}' | '\u{feff}')
+}
+
+/// Keys, passwords and addresses of accounts, as far as they look like it.
+fn without_secrets(line: &str) -> String {
+    const NAMES: [&str; 6] = [
+        "token",
+        "password",
+        "secret",
+        "authorization",
+        "apikey",
+        "bearer",
+    ];
+    let mut is_next = false;
+    let words = line.split_whitespace().map(|word| {
+        let name = word.to_lowercase().replace(['-', '_'], "");
+        let is_named = NAMES.iter().any(|one| name.contains(one));
+        let value = word.split_once([':', '=']).map(|(_, value)| value);
+        let has_value = is_named && value.is_some_and(|value| !value.is_empty());
+        let is_value = std::mem::replace(
+            &mut is_next,
+            is_named && (value == Some("") || name.ends_with("bearer")),
+        );
+        if is_value || has_value || is_address(word) || has_key(word) {
+            "…"
+        } else {
+            word
+        }
+    });
+    words.collect::<Vec<_>>().join(" ")
+}
+
+fn is_address(word: &str) -> bool {
+    let is_part = |char: char| char.is_alphanumeric();
+    word.split_once('@')
+        .is_some_and(|(name, host)| name.ends_with(is_part) && host.starts_with(is_part))
+}
+
+/// Letters and digits without an end, as no word has them.
+fn has_key(word: &str) -> bool {
+    let is_part = |char: char| char.is_ascii_alphanumeric() || "_+=~-".contains(char);
+    word.split(|char| !is_part(char)).any(|run| {
+        let has = |is: fn(&u8) -> bool| run.as_bytes().iter().any(is);
+        run.len() >= 20 && has(u8::is_ascii_digit) && has(u8::is_ascii_alphabetic)
+    })
+}
+
+/// Whose Jira it is. The page never sees the account.
+#[derive(PartialEq)]
+pub(super) struct Identity {
+    pub site: String,
+    account: String,
+}
+
+pub(super) fn identity(said: &[u8]) -> Result<Identity, ErrorPayload> {
+    let text = plain(said);
+    let only = |label: &str| {
+        let lines = text.lines().filter_map(|line| line.trim().split_once(':'));
+        let mut values = lines.filter(|(name, _)| *name == label);
+        let (_, value) = values.next()?;
+        let value = Some(value.trim()).filter(|value| !value.is_empty());
+        // Of two accounts it would not be known which one is meant.
+        value.filter(|_| values.next().is_none())
+    };
+    let site = only("Site").and_then(origin).ok_or_else(unreadable)?;
+    let account = only("Email").ok_or_else(unreadable)?.to_owned();
+    Ok(Identity { site, account })
+}
+
+/// `acli` gives the name of a computer alone. Links to issues begin with this,
+/// so it can be nothing else.
+fn origin(site: &str) -> Option<String> {
+    let site = site.to_ascii_lowercase();
+    let host = site.strip_prefix("https://").unwrap_or(&site);
+    let host = host.strip_suffix('/').unwrap_or(host);
+    let is_part = |part: &str| {
+        let is_known = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'-';
+        (1..=63).contains(&part.len())
+            && part.bytes().all(is_known)
+            && !(part.starts_with('-') || part.ends_with('-'))
+    };
+    let (_, last) = host.rsplit_once('.')?;
+    // An address of numbers is no site.
+    let is_host = host.len() <= 253
+        && host.split('.').all(is_part)
+        && last.starts_with(|char: char| char.is_ascii_alphabetic());
+    is_host.then(|| format!("https://{host}"))
+}
+
+#[derive(Deserialize)]
+struct Record<F> {
+    key: String,
+    fields: F,
+}
+
+impl<F> Record<F> {
+    fn has_key(&self) -> bool {
+        valid_key(&self.key)
+    }
+}
+
+#[derive(Deserialize)]
+struct RowFields {
+    summary: String,
+    status: Status,
+    issuetype: Option<Named>,
+    priority: Option<Named>,
+    assignee: Option<Person>,
+}
+
+#[derive(Deserialize)]
+struct Named {
+    name: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Status {
+    name: String,
+    status_category: Category,
+}
+
+#[derive(Deserialize)]
+struct Category {
+    key: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Person {
+    account_id: Option<String>,
+    display_name: String,
+}
+
+impl From<Status> for JiraStatus {
+    fn from(status: Status) -> Self {
+        Self {
+            name: status.name,
+            category: match status.status_category.key.as_str() {
+                "indeterminate" => JiraCategory::Indeterminate,
+                "done" => JiraCategory::Done,
+                // Also `undefined`, which Jira shows as "No Category".
+                _ => JiraCategory::New,
+            },
+        }
+    }
+}
+
+fn parsed<T: DeserializeOwned>(said: &[u8]) -> Result<T, ErrorPayload> {
+    // Its reason can hold a part of the answer.
+    serde_json::from_slice(said).map_err(|_| unreadable())
+}
+
+fn records<F: DeserializeOwned>(said: &[u8]) -> Result<Vec<Record<F>>, ErrorPayload> {
+    let records: Vec<Record<F>> = parsed(said)?;
+    let are_known = records.iter().all(Record::has_key);
+    are_known.then_some(records).ok_or_else(unreadable)
+}
+
+/// The issues of a search. `is_mine` gets the account that each is assigned to.
+pub(super) fn rows(
+    said: &[u8],
+    is_mine: impl Fn(Option<&str>) -> bool,
+) -> Result<Vec<JiraRow>, ErrorPayload> {
+    let rows = records::<RowFields>(said)?.into_iter().map(|record| {
+        let fields = record.fields;
+        let account = fields.assignee.as_ref();
+        JiraRow {
+            mine: is_mine(account.and_then(|person| person.account_id.as_deref())),
+            key: record.key,
+            title: fields.summary,
+            status: fields.status.into(),
+            priority: fields.priority.map(|priority| priority.name),
+            issue_type: fields.issuetype.map(|kind| kind.name),
+            assignee: fields.assignee.map(|person| person.display_name),
+        }
+    });
+    Ok(rows.collect())
+}
+
+/// What the issues of the user tell about them.
+pub(super) struct Own {
+    pub account_id: String,
+    /// In which these issues are, the last changed one first.
+    pub projects: Vec<String>,
+}
+
+/// None if they have no issues.
+pub(super) fn own(said: &[u8]) -> Result<Option<Own>, ErrorPayload> {
+    #[derive(Deserialize)]
+    struct Fields {
+        assignee: Person,
+    }
+    let mut own: Option<Own> = None;
+    for Record { key, fields } in records::<Fields>(said)? {
+        let account_id = fields.assignee.account_id.ok_or_else(unreadable)?;
+        let own = own.get_or_insert_with(|| Own {
+            account_id: account_id.clone(),
+            projects: Vec::new(),
+        });
+        if own.account_id != account_id {
+            return Err(unreadable());
+        }
+        let project = key.split('-').next().unwrap_or_default();
+        if !own.projects.iter().any(|known| known == project) {
+            own.projects.push(project.to_owned());
+        }
+    }
+    Ok(own)
+}
+
+pub(super) struct Read {
+    pub issue: JiraIssue,
+    /// Jira has more comments than it gave.
+    pub lacks_comments: bool,
+}
+
+pub(super) fn issue(said: &[u8], key: &str) -> Result<Read, ErrorPayload> {
+    #[derive(Deserialize)]
+    struct Fields {
+        #[serde(flatten)]
+        row: RowFields,
+        parent: Option<Record<Titled>>,
+        reporter: Option<Person>,
+        updated: Option<String>,
+        #[serde(default)]
+        description: Value,
+        // Without these it would look as if there were none.
+        subtasks: Vec<Record<Part>>,
+        attachment: Vec<Attachment>,
+        comment: Comments,
+    }
+    #[derive(Deserialize)]
+    struct Titled {
+        summary: String,
+    }
+    #[derive(Deserialize)]
+    struct Part {
+        summary: String,
+        status: Status,
+    }
+    #[derive(Deserialize)]
+    struct Attachment {
+        filename: String,
+    }
+    #[derive(Deserialize)]
+    struct Comments {
+        comments: Vec<Comment>,
+        total: usize,
+    }
+    #[derive(Deserialize)]
+    struct Comment {
+        author: Option<Person>,
+        created: String,
+        body: Value,
+    }
+
+    let Record { key: found, fields } = parsed::<Record<Fields>>(said)?;
+    let are_known =
+        fields.parent.iter().all(Record::has_key) && fields.subtasks.iter().all(Record::has_key);
+    if found != key || !are_known {
+        return Err(unreadable());
+    }
+
+    let given = fields.comment.comments.len();
+    let mut comments = Vec::with_capacity(given);
+    for comment in fields.comment.comments {
+        let at = dates::instant(&comment.created).ok_or_else(unreadable)?;
+        comments.push((at, comment));
+    }
+    comments.sort_by_key(|(at, _)| *at);
+    let newest = comments.split_off(given.saturating_sub(MAX_COMMENTS));
+    let comments = newest.into_iter().map(|(_, comment)| {
+        Ok(JiraComment {
+            // Jira does not say who has left.
+            author: comment
+                .author
+                .map_or("?".into(), |person| person.display_name),
+            created: Some(comment.created),
+            body: markdown(&comment.body)?,
+        })
+    });
+    let subtasks = fields.subtasks.into_iter().map(|part| JiraSubtask {
+        key: part.key,
+        title: part.fields.summary,
+        status: part.fields.status.into(),
+    });
+    let row = fields.row;
+    Ok(Read {
+        lacks_comments: fields.comment.total > given,
+        issue: JiraIssue {
+            key: found,
+            title: row.summary,
+            status: row.status.into(),
+            priority: row.priority.map(|priority| priority.name),
+            issue_type: row.issuetype.map(|kind| kind.name),
+            assignee: row.assignee.map(|person| person.display_name),
+            parent: fields.parent.map(|parent| JiraRef {
+                key: parent.key,
+                title: parent.fields.summary,
+            }),
+            reporter: fields.reporter.map(|person| person.display_name),
+            updated: fields.updated,
+            description: markdown(&fields.description)?,
+            subtasks: subtasks.collect(),
+            attachments: fields
+                .attachment
+                .into_iter()
+                .map(|one| one.filename)
+                .collect(),
+            comments: comments.collect::<Result<_, ErrorPayload>>()?,
+        },
+    })
+}
+
+/// Of a list that begins with the newest one. It says nothing about dates.
+pub(super) fn newest_comments(said: &[u8]) -> Result<Vec<JiraComment>, ErrorPayload> {
+    #[derive(Deserialize)]
+    struct Listed {
+        comments: Vec<Comment>,
+    }
+    #[derive(Deserialize)]
+    struct Comment {
+        author: String,
+        body: Value,
+    }
+    let listed = parsed::<Listed>(said)?.comments.into_iter();
+    let comments = listed.take(MAX_COMMENTS).map(|comment| {
+        Ok(JiraComment {
+            author: comment.author,
+            created: None,
+            body: markdown(&comment.body)?,
+        })
+    });
+    let mut comments = comments.collect::<Result<Vec<_>, ErrorPayload>>()?;
+    comments.reverse();
+    Ok(comments)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::process::ExitStatus;
+
+    use serde_json::json;
+
+    use super::*;
+
+    fn row() -> Value {
+        json!({
+            "key": "ABC-1",
+            "fields": {
+                "summary": "A title",
+                "status": { "name": "To Do", "statusCategory": { "key": "new" } },
+                "issuetype": { "name": "Task" },
+                "priority": { "name": "High" },
+                "assignee": { "accountId": "account-ada", "displayName": "Ada Example" },
+            },
+        })
+    }
+
+    fn comment(created: &str, body: &str) -> Value {
+        json!({ "author": { "displayName": "Ada Example" }, "created": created, "body": body })
+    }
+
+    fn whole_issue() -> Value {
+        let mut issue = row();
+        let fields = issue["fields"].as_object_mut().unwrap();
+        fields.insert("description".into(), Value::Null);
+        fields.insert("subtasks".into(), json!([]));
+        fields.insert("attachment".into(), json!([]));
+        fields.insert("comment".into(), json!({ "comments": [], "total": 0 }));
+        issue
+    }
+
+    /// `value` with something else at `path`, or without it.
+    fn with(mut value: Value, path: &str, other: Option<Value>) -> Value {
+        let (parent, name) = path.rsplit_once('/').unwrap();
+        let parent = value.pointer_mut(parent).unwrap().as_object_mut().unwrap();
+        match other {
+            Some(other) => parent.insert(name.into(), other),
+            None => parent.remove(name),
+        };
+        value
+    }
+
+    fn read_rows(value: &Value) -> Result<Vec<JiraRow>, ErrorPayload> {
+        rows(value.to_string().as_bytes(), |id| id == Some("account-ada"))
+    }
+
+    fn read_issue(value: &Value) -> Result<Read, ErrorPayload> {
+        issue(value.to_string().as_bytes(), "ABC-1")
+    }
+
+    #[test]
+    fn rejects_invalid_data() {
+        let category = |key: &str| {
+            let row = with(row(), "/fields/status/statusCategory/key", Some(json!(key)));
+            serde_json::to_value(&read_rows(&json!([row])).unwrap()[0]).unwrap()
+        };
+        let no_category_json = category("undefined");
+        assert_eq!(no_category_json["status"]["category"], "new");
+        assert_eq!(
+            category("indeterminate")["status"]["category"],
+            "indeterminate"
+        );
+        assert_eq!(category("done")["status"]["category"], "done");
+
+        assert!(read_rows(&json!([])).unwrap().is_empty());
+        for nothing in [
+            json!({}),
+            json!(null),
+            json!({ "issues": [] }),
+            json!([null]),
+        ] {
+            assert_eq!(read_rows(&nothing).unwrap_err().code, "JIRA_RESPONSE");
+        }
+        for (path, other) in [
+            ("/key", None),
+            ("/key", Some(json!("abc-1"))),
+            ("/key", Some(json!("ABC-1\n"))),
+            ("/fields", None),
+            ("/fields/summary", None),
+            ("/fields/summary", Some(json!(null))),
+            ("/fields/status", None),
+            ("/fields/status/name", None),
+            ("/fields/status/statusCategory", None),
+            ("/fields/priority", Some(json!("High"))),
+            (
+                "/fields/assignee",
+                Some(json!({ "accountId": "account-ada" })),
+            ),
+        ] {
+            let malformed = with(row(), path, other.clone());
+            let malformed_row = read_rows(&json!([row(), malformed]));
+            assert_eq!(malformed_row.unwrap_err().code, "JIRA_RESPONSE", "{path}");
+            let malformed = read_issue(&with(whole_issue(), path, other));
+            assert_eq!(malformed.err().unwrap().code, "JIRA_RESPONSE", "{path}");
+        }
+        for name in ["priority", "issuetype", "assignee"] {
+            for other in [None, Some(Value::Null)] {
+                let path = format!("/fields/{name}");
+                assert!(read_rows(&json!([with(row(), &path, other)])).is_ok());
+            }
+        }
+    }
+
+    #[test]
+    fn rejects_an_issue_that_is_not_whole() {
+        assert!(read_issue(&whole_issue()).is_ok());
+        let linked = |key: &str| json!({ "key": key, "fields": { "summary": "a" } });
+        for (path, other) in [
+            // Another issue than the one that was asked for.
+            ("/key", Some(json!("ABC-2"))),
+            // Missing is not empty.
+            ("/fields/subtasks", None),
+            ("/fields/attachment", None),
+            ("/fields/comment", None),
+            ("/fields/comment/comments", None),
+            ("/fields/comment/total", None),
+            ("/fields/parent", Some(linked("ABC-1 or not"))),
+            ("/fields/subtasks", Some(json!([linked("ABC-3")]))),
+            ("/fields/description", Some(json!({ "type": "paragraph" }))),
+            ("/fields/attachment", Some(json!([{ "id": "1" }]))),
+            (
+                "/fields/comment/comments",
+                Some(json!([comment("yesterday", "a")])),
+            ),
+        ] {
+            let malformed = read_issue(&with(whole_issue(), path, other));
+            assert_eq!(malformed.err().unwrap().code, "JIRA_RESPONSE", "{path}");
+        }
+        for path in ["/fields/description", "/fields/parent", "/fields/updated"] {
+            assert!(read_issue(&with(whole_issue(), path, None)).is_ok());
+        }
+    }
+
+    #[test]
+    fn sorts_comments_by_when_they_were_written() {
+        let comments = json!([
+            comment("2026-03-29T03:30:00.000+0300", "third"),
+            comment("2026-03-29T01:30:00.000+0200", "first"),
+            comment("2026-03-29T00:00:00.000+0000", "second"),
+        ]);
+        let issue = with(whole_issue(), "/fields/comment/comments", Some(comments));
+        let read = read_issue(&with(issue, "/fields/comment/total", Some(json!(3)))).unwrap();
+        let bodies = read.issue.comments.into_iter().map(|comment| comment.body);
+        assert_eq!(bodies.collect::<Vec<_>>(), ["first", "second", "third"]);
+        assert!(!read.lacks_comments);
+    }
+
+    #[test]
+    fn knows_the_user_by_their_issues() {
+        let own = |rows: Value| own(rows.to_string().as_bytes());
+        let of = |key: &str, account: &str| {
+            let row = with(row(), "/key", Some(json!(key)));
+            with(row, "/fields/assignee/accountId", Some(json!(account)))
+        };
+        let found = own(json!([of("B-1", "a"), of("A_1-2", "a"), of("B-3", "a")]));
+        let found = found.ok().flatten().unwrap();
+        assert_eq!(
+            (found.account_id.as_str(), found.projects),
+            ("a", vec!["B".into(), "A_1".into()])
+        );
+        assert!(own(json!([])).unwrap().is_none());
+        let nobody = with(row(), "/fields/assignee", Some(Value::Null));
+        for rows in [json!([of("B-1", "a"), of("B-2", "b")]), json!([nobody])] {
+            assert_eq!(own(rows).err().unwrap().code, "JIRA_RESPONSE");
+        }
+    }
+
+    #[test]
+    fn knows_who_is_logged_in() {
+        let of = |text: &str| identity(text.as_bytes()).map(|who| (who.site, who.account));
+        let status =
+            |site: &str| format!("✓ Authenticated\n  Site: {site}\n  Email: ada@example.com\n");
+        for site in [
+            "example.atlassian.net",
+            "Example.Atlassian.net",
+            "https://example.atlassian.net/",
+            "\u{1b}[1mexample.atlassian.net\u{1b}[0m",
+        ] {
+            let who = of(&status(site)).unwrap();
+            let site = "https://example.atlassian.net".to_owned();
+            assert_eq!(who, (site, "ada@example.com".into()));
+        }
+        assert_eq!(
+            of(&status("jira.example.org")).unwrap().0,
+            "https://jira.example.org"
+        );
+        for site in [
+            "",
+            "localhost",
+            "http://example.atlassian.net",
+            "ada:secret@example.atlassian.net",
+            "example.atlassian.net:8443",
+            "example.atlassian.net/jira",
+            "example.atlassian.net?a=b",
+            "example.atlassian.net#a",
+            "example.atlassian.net, other.atlassian.net",
+            "example..net",
+            "-example.net",
+            "10.0.0.1",
+            "örnek.example.net",
+            "javascript:alert(1)",
+        ] {
+            assert_eq!(
+                of(&status(site)).unwrap_err().code,
+                "JIRA_RESPONSE",
+                "{site}"
+            );
+        }
+        let one = status("example.atlassian.net");
+        for text in [
+            String::new(),
+            "✓ Authenticated\n  Site: example.atlassian.net\n".into(),
+            "✓ Authenticated\n  Email: ada@example.com\n".into(),
+            format!("{one}{one}"),
+        ] {
+            assert_eq!(of(&text).unwrap_err().code, "JIRA_RESPONSE", "{text}");
+        }
+    }
+
+    fn failure(stderr: &str) -> ErrorPayload {
+        #[cfg(unix)]
+        let status: ExitStatus = std::os::unix::process::ExitStatusExt::from_raw(1 << 8);
+        #[cfg(windows)]
+        let status: ExitStatus = std::os::windows::process::ExitStatusExt::from_raw(1);
+        let output = Output {
+            status,
+            stdout: b"[]".to_vec(),
+            stderr: stderr.into(),
+        };
+        said(output).unwrap_err()
+    }
+
+    #[test]
+    fn tells_why_a_call_failed() {
+        for (stderr, code) in [
+            (
+                "✗ Error: unauthorized: use 'acli jira auth login' to authenticate\n",
+                "JIRA_AUTH",
+            ),
+            (
+                "✗ Error: unauthorized: use 'acli [product] auth login' to authenticate",
+                "JIRA_AUTH",
+            ),
+            (
+                "✗ Error: failed to retrieve authenticated status\n",
+                "JIRA_NETWORK",
+            ),
+            ("A notice.\n✗ Error: failed to parse JQL\n", "JIRA_NETWORK"),
+            ("✗ Error: failed to fetch work item details", "JIRA_NETWORK"),
+            ("✗ Error: unauthorized to see this", "JIRA_RESPONSE"),
+            (
+                "✗ Error: failed to parse JQL query: a sentence",
+                "JIRA_RESPONSE",
+            ),
+        ] {
+            assert_eq!(failure(stderr).code, code, "{stderr}");
+        }
+        for (stderr, message) in [
+            ("A notice.\n✗ Error: İş yok.\nmore\n", "İş yok."),
+            ("\n  something else \n", "something else"),
+            (
+                "\u{1b}[31m✗\u{1b}[0m Error: \u{1b}[1;32ma\u{202e}b\tc\u{0}\u{1b}",
+                "ab c",
+            ),
+            ("", "acli ended with an error"),
+            ("✗ Error: {\"key\": \"ABC-1\"}", "acli ended with an error"),
+        ] {
+            let failure = failure(stderr);
+            assert_eq!(
+                (failure.code, failure.message.as_str()),
+                ("JIRA_RESPONSE", message)
+            );
+            assert_eq!(failure.details, None);
+        }
+        let long = failure(&format!("✗ Error: {}", "ş ".repeat(1_000)));
+        assert_eq!(long.message.chars().count(), 512);
+    }
+
+    #[test]
+    fn keeps_secrets_out_of_what_it_tells() {
+        for (line, told) in [
+            ("no access for ada@example.com here", "no access for … here"),
+            (
+                "Authorization: Bearer abc failed",
+                "Authorization: … … failed",
+            ),
+            ("token=abc api_key: abc, password:abc", "… api_key: … …"),
+            ("key ATATT3xFfGF0abcdefghijk9 is old", "key … is old"),
+            ("https://ada:abc@example.org/a", "…"),
+            (
+                "Field 'customfield_10020' @ada ABC-12345",
+                "Field 'customfield_10020' @ada ABC-12345",
+            ),
+            (
+                "Değerlendirilemeyenlerdenmişsinizcesine",
+                "Değerlendirilemeyenlerdenmişsinizcesine",
+            ),
+        ] {
+            assert_eq!(without_secrets(line), told);
+        }
+    }
+}

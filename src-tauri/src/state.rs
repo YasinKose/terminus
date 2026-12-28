@@ -7,6 +7,7 @@ use tauri::{AppHandle, Manager};
 use crate::claude::{LatestSearch, SearchRuns, Starts};
 use crate::clipboard::SystemClipboard;
 use crate::commands::GitRoots;
+use crate::jira::Jira;
 use crate::keep_awake::KeepAwake;
 use crate::persistence::{
     backup_available, create_timestamped_backup, recovery_info_for, reset_database,
@@ -28,6 +29,7 @@ pub struct AppState {
     git_roots: GitRoots,
     clipboard: SystemClipboard,
     keep_awake: KeepAwake,
+    jira: Jira,
 }
 
 impl AppState {
@@ -44,6 +46,7 @@ impl AppState {
             git_roots: GitRoots::default(),
             clipboard: SystemClipboard::default(),
             keep_awake: KeepAwake::default(),
+            jira: Jira::default(),
         }
     }
 
@@ -71,6 +74,10 @@ impl AppState {
 
     pub fn keep_awake(&self) -> &KeepAwake {
         &self.keep_awake
+    }
+
+    pub fn jira(&self) -> &Jira {
+        &self.jira
     }
 
     /// The working trees that the page can name.

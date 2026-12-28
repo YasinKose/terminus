@@ -278,10 +278,12 @@ export const IssueDetail = memo(function IssueDetail({
                 <div className="min-w-0">
                   <p className="break-words">
                     <span className="font-semibold">{author}</span>{" "}
-                    <When
-                      written={created}
-                      className="ml-[3px] text-[12px] text-(--jira-dim)"
-                    />
+                    {created ? (
+                      <When
+                        written={created}
+                        className="ml-[3px] text-[12px] text-(--jira-dim)"
+                      />
+                    ) : null}
                   </p>
                   <IssueText
                     text={body}

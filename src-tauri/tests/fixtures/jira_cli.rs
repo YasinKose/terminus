@@ -13,8 +13,16 @@
 //!   1970, and its arguments.
 //! - `JIRA_CLI_LEAVES`: it starts another program, noted as `descendant`, which
 //!   keeps the pipes open: `inside` its process group, or `outside` of it.
-//! - `JIRA_CLI_ANSWER`: what it says: something `malformed`, that the login is
-//!   `unauthorized`, or its `surroundings`, which are its folder and variables.
+//! - `JIRA_CLI_ANSWER`: what it says: something `malformed`, its `surroundings`,
+//!   which are its folder and variables, or what the real one (1.3.43) says for a
+//!   `jira` with made-up issues. For that there are more:
+//!   - `JIRA_CLI_SITE` and `JIRA_CLI_EMAIL`: who is logged in there.
+//!   - `JIRA_CLI_ISSUES`: how many issues each search finds; 12 without it.
+//!   - `JIRA_CLI_COMMENTS`: two numbers, `given,all`. An issue has all of them,
+//!     and gives the first ones; `2,2` without it.
+//!   - `JIRA_CLI_FAILS`: what goes wrong, with commas: there is no `login` or no
+//!     `network`; Jira refuses each `sprint`, `issue` or list of `comments`. Its
+//!     sentences are Turkish with `turkish`, as for an account in that language.
 //! - `JIRA_CLI_FILLS`: two numbers, `out,err`. It says so many bytes there.
 //! - `JIRA_CLI_HOLD`: it ends only when a file with this name is in the folder
 //!   for the notes.
@@ -94,10 +102,7 @@ fn answer() -> ExitCode {
     match variable("ANSWER").as_deref() {
         None => {}
         Some("malformed") => print!(r#"[{{"key": "ABC-1", "fields": {{"#),
-        Some("unauthorized") => {
-            eprintln!("Error: unauthorized: use 'acli jira auth login' to authenticate");
-            return ExitCode::FAILURE;
-        }
+        Some("jira") => return jira(),
         Some("surroundings") => {
             println!("{}", std::env::current_dir().unwrap().display());
             for (name, value) in std::env::vars() {
@@ -124,4 +129,218 @@ fn hold(name: &str) {
     while folder.is_dir() && !folder.join(name).exists() && since.elapsed() < MAX_HOLD {
         std::thread::sleep(Duration::from_millis(10));
     }
+}
+
+fn jira() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let answer = match args[..] {
+        _ if fails("login") => {
+            Err("unauthorized: use 'acli jira auth login' to authenticate".to_owned())
+        }
+        ["jira", "auth", "status"] => who(),
+        ["jira", "workitem", "search", "--jql", query, "--fields", _, "--limit", limit, "--paginate", "--json"] => {
+            search(query, limit.parse().unwrap())
+        }
+        ["jira", "workitem", "view", key, "--fields", _, "--json"] => view(key),
+        ["jira", "workitem", "comment", "list", "--key", _, "--order=-created", "--limit", limit, "--json"] => {
+            comments(limit.parse().unwrap())
+        }
+        _ => Err(format!("unknown command {args:?}")),
+    };
+    match answer {
+        Ok(answer) => {
+            // It says so in calls that go well, too.
+            eprintln!("acli will be replaced by another program.");
+            println!("{answer}");
+            ExitCode::SUCCESS
+        }
+        Err(why) => {
+            eprintln!("\u{2717} Error: {why}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+type Answer = Result<String, String>;
+
+fn fails(what: &str) -> bool {
+    variable("FAILS").is_some_and(|all| all.split(',').any(|one| one == what))
+}
+
+/// What Jira itself says comes in the language of the account.
+fn sentence(english: &str, turkish: &str) -> String {
+    let sentence = if fails("turkish") { turkish } else { english };
+    sentence.to_owned()
+}
+
+fn site() -> String {
+    variable("SITE").unwrap_or("example.atlassian.net".into())
+}
+
+fn who() -> Answer {
+    if fails("network") {
+        return Err("failed to retrieve authenticated status".into());
+    }
+    let email = variable("EMAIL").unwrap_or("ada@example.com".into());
+    Ok(format!(
+        "\u{2713} Authenticated\n  Site: {}\n  Email: {email}\n  Authentication Type: oauth",
+        site()
+    ))
+}
+
+fn search(query: &str, limit: usize) -> Answer {
+    if fails("network") {
+        return Err("failed to parse JQL".into());
+    }
+    let refused = |why: String| Err(format!("failed to parse JQL query: {why}"));
+    let is_sprint = query.contains("sprint in openSprints()");
+    if is_sprint && fails("sprint") {
+        return refused(sentence(
+            "Field 'sprint' does not exist or you do not have permission to view it.",
+            "\"sprint\" alanı mevcut değil veya bu alanı görüntüleme izniniz yok.",
+        ));
+    }
+    let is_own = query.starts_with("assignee = currentUser() ");
+    if !(is_own || query.starts_with("project in (\""))
+        || !query.ends_with(" ORDER BY updated DESC")
+    {
+        return refused("Error in the JQL Query".into());
+    }
+    let is_unfinished = query.contains("AND statusCategory != Done");
+    let found = variable("ISSUES").map_or(12, |found| found.parse().unwrap());
+    let issues = (1..)
+        .filter(|number| !(is_unfinished && number % 4 == 0))
+        .take(limit.min(found))
+        .map(|number| {
+            let key = format!("{}-{number}", if number % 3 == 0 { "DEF" } else { "ABC" });
+            issue(&key, is_own, "")
+        });
+    Ok(format!("[{}]", issues.collect::<Vec<_>>().join(",")))
+}
+
+fn number_of(key: &str) -> usize {
+    key.split_once('-').unwrap().1.parse().unwrap()
+}
+
+/// The own ones, and in a team every third one. Another person there has the
+/// same name.
+fn assignee(number: usize, is_own: bool) -> &'static str {
+    match number % 3 {
+        1 => ADA,
+        _ if is_own => ADA,
+        2 => r#"{"accountId":"account-other","displayName":"Ada Example"}"#,
+        _ => "null",
+    }
+}
+
+const ADA: &str =
+    r#"{"accountId":"account-ada","displayName":"Ada Example","emailAddress":"ada@example.com"}"#;
+
+fn status(number: usize) -> String {
+    let (name, category) = [
+        ("Done", "done"),
+        ("In Progress", "indeterminate"),
+        ("To Do", "new"),
+        ("Someday", "undefined"),
+    ][number % 4];
+    format!(
+        r#"{{"id":"1","name":"{name}","description":"","statusCategory":{{"id":1,"key":"{category}","name":"{name}"}}}}"#
+    )
+}
+
+fn issue(key: &str, is_own: bool, more: &str) -> String {
+    let number = number_of(key);
+    let priority = if number % 5 == 0 {
+        "null"
+    } else {
+        r#"{"id":"3","name":"Medium"}"#
+    };
+    format!(
+        r#"{{"id":"{number}","key":"{key}","self":"https://{}/rest/api/3/issue/{number}","fields":{{"summary":"Title of {key}","status":{},"priority":{priority},"issuetype":{{"id":"1","name":"Task","subtask":false}},"assignee":{}{more}}},"transitions":null}}"#,
+        site(),
+        status(number),
+        assignee(number, is_own),
+    )
+}
+
+fn paragraph(text: &str) -> String {
+    format!(r#"{{"type":"paragraph","content":[{{"type":"text","text":"{text}"}}]}}"#)
+}
+
+fn view(key: &str) -> Answer {
+    if fails("network") {
+        return Err("failed to fetch work item details".into());
+    }
+    if fails("issue") {
+        return Err(sentence(
+            "Issue does not exist or you do not have permission to see it.",
+            "Böyle bir iş yok ya da bu işi görme izniniz yok.",
+        ));
+    }
+    let (given, all) = how_many_comments();
+    // The oldest ones come first.
+    let comments = (1..=given).map(|number| {
+        format!(
+            r#"{{"id":"{number}","author":{ADA},"created":"2026-12-{:02}T10:00:00.000+0300","body":{{"type":"doc","version":1,"content":[{}]}}}}"#,
+            1 + number % 28,
+            paragraph(&format!("Comment {number}")),
+        )
+    });
+    let cell =
+        |kind: &str, text: &str| format!(r#"{{"type":"{kind}","content":[{}]}}"#, paragraph(text));
+    let row = |kind: &str, texts: [&str; 2]| {
+        let cells = texts.map(|text| cell(kind, text)).join(",");
+        format!(r#"{{"type":"tableRow","content":[{cells}]}}"#)
+    };
+    let more = [
+        format!(
+            r#""description":{{"type":"doc","version":1,"content":[{},{{"type":"table","content":[{},{}]}},{{"type":"mediaSingle","content":[{{"type":"media","attrs":{{"id":"1"}}}}]}}]}}"#,
+            paragraph("What to do."),
+            row("tableHeader", ["Field", "Kind"]),
+            row("tableCell", ["name", "text"]),
+        ),
+        format!(r#""reporter":{ADA},"updated":"2026-12-28T10:00:00.000+0300""#),
+        format!(
+            r#""parent":{{"id":"900","key":"ABC-900","fields":{{"summary":"The parent","status":{}}}}}"#,
+            status(1)
+        ),
+        format!(
+            r#""subtasks":[{{"id":"901","key":"ABC-901","fields":{{"summary":"A part","status":{}}}}}]"#,
+            status(4)
+        ),
+        r#""attachment":[{"id":"1","filename":"plan.pdf","size":10,"content":"https://example.atlassian.net/1"}]"#.into(),
+        format!(
+            r#""comment":{{"comments":[{}],"maxResults":{all},"startAt":0,"total":{all}}}"#,
+            comments.collect::<Vec<_>>().join(",")
+        ),
+    ];
+    Ok(issue(key, true, &format!(",{}", more.join(","))))
+}
+
+fn how_many_comments() -> (usize, usize) {
+    let counts = variable("COMMENTS").unwrap_or("2,2".into());
+    let (given, all) = counts.split_once(',').unwrap();
+    (given.parse().unwrap(), all.parse().unwrap())
+}
+
+/// The newest ones first, as plain texts, and without their dates.
+fn comments(limit: usize) -> Answer {
+    if fails("network") || fails("comments") {
+        println!(
+            "\u{2717} {}",
+            sentence("The issue no longer exists.", "Bu iş artık yok.")
+        );
+        return Err("command execution failed".into());
+    }
+    let (_, all) = how_many_comments();
+    let comments = (1..=all).rev().take(limit).map(|number| {
+        format!(
+            r#"{{"id":"{number}","author":"Ada Example","body":"Comment {number}","visibility":"public"}}"#
+        )
+    });
+    Ok(format!(
+        r#"{{"comments":[{}],"isLast":false,"maxResults":{limit},"startAt":0,"total":{all}}}"#,
+        comments.collect::<Vec<_>>().join(",")
+    ))
 }

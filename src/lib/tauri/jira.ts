@@ -31,7 +31,12 @@ export type JiraPage = {
   noProjects: boolean;
 };
 
-export type JiraComment = { author: string; created: string; body: string };
+export type JiraComment = {
+  author: string;
+  /** Null when acli does not say it, as for the newest ones of very many. */
+  created: string | null;
+  body: string;
+};
 
 export type JiraIssue = Omit<JiraRow, "mine"> & {
   parent: JiraRef | null;

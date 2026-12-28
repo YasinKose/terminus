@@ -11,7 +11,6 @@ pub(crate) fn find_claude(env: impl Fn(&str) -> Option<String>) -> Option<PathBu
 
 /// The program `name` in the folders of `path`. A folder that is not a whole
 /// path would be another one in each place.
-#[cfg(any(not(windows), test))]
 pub(crate) fn find_program(name: &str, path: &str) -> Option<PathBuf> {
     let file = format!("{name}{}", std::env::consts::EXE_SUFFIX);
     std::env::split_paths(path)
@@ -32,7 +31,7 @@ fn can_run(file: &Path) -> bool {
     metadata.is_file()
 }
 
-#[cfg(all(windows, test))]
+#[cfg(windows)]
 use is_program as can_run;
 
 #[cfg(windows)]

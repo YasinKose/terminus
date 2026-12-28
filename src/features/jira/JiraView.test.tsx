@@ -564,6 +564,14 @@ describe("an issue", () => {
     }
   });
 
+  it("shows a comment also when nobody knows from when it is", () => {
+    const comments = [{ author: "Ada Example", created: null, body: "Seen" }];
+    const { container } = draw(jiraIssue("ABC-1", { comments }));
+    expect(screen.getByText("Seen")).toBeVisible();
+    expect(screen.getByText("Ada Example")).toBeVisible();
+    expect(container.querySelector("time")).toBeNull();
+  });
+
   it("leaves to Jira what cannot be shown", async () => {
     withText("a\n\n[[jira:unsupported]]\n\n[[jira:unsupported]]");
     const note = screen.getByText(/cannot be shown here/);

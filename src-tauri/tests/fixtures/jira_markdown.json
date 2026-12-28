@@ -1,0 +1,162 @@
+{
+  "texts": [
+    {"text": "Version 1.2.3 (beta) - ok_so ~x~ <b> #tag & co!", "markdown": "Version 1.2.3 (beta) - ok_so ~x~ <b> #tag & co!"},
+    {"text": "C:\\dir\\file_a.txt", "markdown": "C:\\dir\\file_a.txt"},
+    {"text": "2 * 3 ** 4", "markdown": "2 * 3 ** 4"},
+    {"text": "a ` b", "markdown": "a ` b"},
+    {"text": "[ABC-1] and list[0] (x)", "markdown": "[ABC-1] and list[0] (x)"},
+    {"text": "-5 degrees, *star, +1, #1, 1.5 x, 1) y", "markdown": "-5 degrees, *star, +1, #1, 1.5 x, 1) y"},
+    {"text": "1234567890. too long for a number", "markdown": "1234567890. too long for a number"},
+    {"text": "####### seven", "markdown": "####### seven"},
+    {"text": "foo_bar_baz __init__", "markdown": "foo_bar_baz __init__"},
+    {"text": "https://example.org/a_(b)?c=*", "markdown": "https://example.org/a_(b)?c=*"},
+    {"text": "| a | b |", "markdown": "| a | b |"},
+    {"text": "-- signature", "markdown": "-- signature"},
+    {"text": "Kapı şöyle, iğne böyle; ığüşöçİ", "markdown": "Kapı şöyle, iğne böyle; ığüşöçİ"},
+    {"text": "- 5 degrees", "markdown": "\\- 5 degrees"},
+    {"text": "-", "markdown": "\\-"},
+    {"text": "+ a", "markdown": "\\+ a"},
+    {"text": "* a", "markdown": "\\* a"},
+    {"text": "# a", "markdown": "\\# a"},
+    {"text": "###### a", "markdown": "\\###### a"},
+    {"text": "1. a", "markdown": "1\\. a"},
+    {"text": "2026.", "markdown": "2026\\."},
+    {"text": "a\n- b\n2. c", "markdown": "a\n\\- b\n2\\. c"},
+    {"text": "```", "markdown": "\\```"},
+    {"text": "```js\nx\n```", "markdown": "\\`\\`\\`js\nx\n\\`\\`\\`"},
+    {"text": "a `b` c", "markdown": "a \\`b\\` c"},
+    {"text": "`a``b", "markdown": "\\`a\\`\\`b"},
+    {"text": "**a**", "markdown": "\\*\\*a\\*\\*"},
+    {"text": "*a* **b** ***c***", "markdown": "*a* \\*\\*b\\*\\* \\*\\*\\*c\\*\\*\\*"},
+    {"text": "****", "markdown": "\\*\\*\\*\\*"},
+    {"text": "[a](https://example.org)", "markdown": "[a\\](https://example.org)"},
+    {"text": "a \\- b \\\\ c \\d", "markdown": "a \\\\- b \\\\\\ c \\d"},
+    {"text": "a\\\nb\\", "markdown": "a\\\\\nb\\"},
+    {"text": "[[jira:unsupported]]", "markdown": "[\\[jira:unsupported]]"},
+    {"text": "in [[jira:unsupported]] too", "markdown": "in [\\[jira:unsupported]] too"},
+    {"text": "| a | b |\n|---|:-:|\n| c | d |", "markdown": "| a | b |\n\\|---|:-:|\n| c | d |"},
+    {"text": "a\n---\n--- b", "markdown": "a\n\\---\n--- b"}
+  ],
+  "documents": [
+    {
+      "name": "headings, paragraphs, breaks",
+      "adf": {"type": "doc", "version": 1, "content": [{"type": "heading", "attrs": {"level": 2}, "content": [{"type": "text", "text": "Ne yapılacak"}]}, {"type": "paragraph", "content": [{"type": "text", "text": "One line."}, {"type": "hardBreak"}, {"type": "text", "text": "Another one."}]}, {"type": "paragraph"}, {"type": "paragraph", "content": [{"type": "text", "text": "Before"}, {"type": "hardBreak"}, {"type": "hardBreak"}, {"type": "text", "text": "after a gap"}]}, {"type": "heading", "attrs": {"level": 9}, "content": [{"type": "text", "text": "1. Deep #"}]}]},
+      "markdown": "## Ne yapılacak\n\nOne line.\nAnother one.\n\nBefore\n\nafter a gap\n\n###### 1. Deep #",
+      "drawn": [{"kind": "heading", "level": 2, "children": ["Ne yapılacak"]}, {"kind": "paragraph", "children": ["One line.", {"kind": "break"}, "Another one."]}, {"kind": "paragraph", "children": ["Before"]}, {"kind": "paragraph", "children": ["after a gap"]}, {"kind": "heading", "level": 6, "children": ["1. Deep #"]}]
+    },
+    {
+      "name": "marks",
+      "adf": {"type": "doc", "version": 1, "content": [{"type": "paragraph", "content": [{"type": "text", "text": "See "}, {"type": "text", "text": "the ", "marks": [{"type": "strong"}]}, {"type": "text", "text": "code", "marks": [{"type": "strong"}, {"type": "code"}]}, {"type": "text", "text": " of", "marks": [{"type": "strong"}]}, {"type": "text", "text": " "}, {"type": "text", "text": "this ", "marks": [{"type": "link", "attrs": {"href": "https://example.org/a"}}]}, {"type": "text", "text": "page", "marks": [{"type": "em"}, {"type": "link", "attrs": {"href": "https://example.org/a"}}]}, {"type": "text", "text": ", now ", "marks": [{"type": "strike"}]}, {"type": "text", "text": "under", "marks": [{"type": "underline"}]}, {"type": "text", "text": "lined", "marks": [{"type": "textColor", "attrs": {"color": "#ff0000"}}]}, {"type": "text", "text": ".", "marks": [{"type": "subsup", "attrs": {"type": "sub"}}]}]}]},
+      "markdown": "See **the `code` of** [this page](https://example.org/a), now underlined.",
+      "drawn": [{"kind": "paragraph", "children": ["See ", {"kind": "bold", "children": ["the ", {"kind": "code", "text": "code"}, " of"]}, " ", {"kind": "link", "url": "https://example.org/a", "children": ["this page"]}, ", now underlined."]}]
+    },
+    {
+      "name": "bold and links that overlap",
+      "adf": {"type": "doc", "version": 1, "content": [{"type": "paragraph", "content": [{"type": "text", "text": "a ", "marks": [{"type": "strong"}]}, {"type": "text", "text": "b", "marks": [{"type": "strong"}, {"type": "link", "attrs": {"href": "https://example.org/a"}}]}, {"type": "text", "text": "c", "marks": [{"type": "link", "attrs": {"href": "https://example.org/a"}}]}, {"type": "text", "text": "d", "marks": [{"type": "strong"}]}]}]},
+      "markdown": "**a [b](https://example.org/a)**[c](https://example.org/a)**d**",
+      "drawn": [{"kind": "paragraph", "children": [{"kind": "bold", "children": ["a ", {"kind": "link", "url": "https://example.org/a", "children": ["b"]}]}, {"kind": "link", "url": "https://example.org/a", "children": ["c"]}, {"kind": "bold", "children": ["d"]}]}]
+    },
+    {
+      "name": "bold over several lines",
+      "adf": {"type": "doc", "version": 1, "content": [{"type": "paragraph", "content": [{"type": "text", "text": "a", "marks": [{"type": "strong"}]}, {"type": "hardBreak"}, {"type": "text", "text": "b", "marks": [{"type": "strong"}]}, {"type": "hardBreak"}, {"type": "hardBreak"}, {"type": "text", "text": "c", "marks": [{"type": "strong"}]}]}]},
+      "markdown": "**a**\n**b**\n\n**c**",
+      "drawn": [{"kind": "paragraph", "children": [{"kind": "bold", "children": ["a"]}, {"kind": "break"}, {"kind": "bold", "children": ["b"]}]}, {"kind": "paragraph", "children": [{"kind": "bold", "children": ["c"]}]}]
+    },
+    {
+      "name": "code in a line",
+      "adf": {"type": "doc", "version": 1, "content": [{"type": "paragraph", "content": [{"type": "text", "text": "a`b", "marks": [{"type": "code"}]}, {"type": "text", "text": " "}, {"type": "text", "text": "`", "marks": [{"type": "code"}]}, {"type": "text", "text": " "}, {"type": "text", "text": " x ", "marks": [{"type": "code"}]}, {"type": "text", "text": " "}, {"type": "text", "text": "C:\\", "marks": [{"type": "code"}]}, {"type": "text", "text": " "}, {"type": "text", "text": "**kwargs", "marks": [{"type": "code"}]}]}]},
+      "markdown": "``a`b`` `` ` `` `  x  ` `C:\\` `**kwargs`",
+      "drawn": [{"kind": "paragraph", "children": [{"kind": "code", "text": "a`b"}, " ", {"kind": "code", "text": "`"}, " ", {"kind": "code", "text": " x "}, " ", {"kind": "code", "text": "C:\\"}, " ", {"kind": "code", "text": "**kwargs"}]}]
+    },
+    {
+      "name": "blocks of code",
+      "adf": {"type": "doc", "version": 1, "content": [{"type": "codeBlock", "attrs": {"language": "shell"}, "content": [{"type": "text", "text": "# a\n\n```\n- b\n```"}]}, {"type": "codeBlock", "content": [{"type": "text", "text": "x"}]}, {"type": "codeBlock", "attrs": {"language": "a `b"}, "content": [{"type": "text", "text": "y"}]}, {"type": "codeBlock"}]},
+      "markdown": "````shell\n# a\n\n```\n- b\n```\n````\n\n```\nx\n```\n\n```\ny\n```",
+      "drawn": [{"kind": "code", "text": "# a\n\n```\n- b\n```"}, {"kind": "code", "text": "x"}, {"kind": "code", "text": "y"}]
+    },
+    {
+      "name": "lists",
+      "adf": {"type": "doc", "version": 1, "content": [{"type": "bulletList", "content": [{"type": "listItem", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "a"}]}, {"type": "orderedList", "attrs": {"order": 9}, "content": [{"type": "listItem", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "b"}]}]}, {"type": "listItem", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "c"}]}]}]}]}, {"type": "listItem", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "d"}]}, {"type": "paragraph", "content": [{"type": "text", "text": "e"}]}, {"type": "codeBlock", "content": [{"type": "text", "text": "f\n\n  g"}]}]}]}, {"type": "orderedList", "content": [{"type": "listItem", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "h"}]}]}, {"type": "listItem", "content": [{"type": "bulletList", "content": [{"type": "listItem", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "i"}]}]}]}]}]}]},
+      "markdown": "- a\n  9. b\n  10. c\n- d\n\n  e\n\n  ```\n  f\n\n    g\n  ```\n\n1. h\n2. - i",
+      "drawn": [{"kind": "list", "start": null, "items": [[{"kind": "paragraph", "children": ["a"]}, {"kind": "list", "start": 9, "items": [[{"kind": "paragraph", "children": ["b"]}], [{"kind": "paragraph", "children": ["c"]}]]}], [{"kind": "paragraph", "children": ["d"]}, {"kind": "paragraph", "children": ["e"]}, {"kind": "code", "text": "f\n\n  g"}]]}, {"kind": "list", "start": 1, "items": [[{"kind": "paragraph", "children": ["h"]}], [{"kind": "list", "start": null, "items": [[{"kind": "paragraph", "children": ["i"]}]]}]]}]
+    },
+    {
+      "name": "tasks and decisions",
+      "adf": {"type": "doc", "version": 1, "content": [{"type": "taskList", "attrs": {"localId": "5"}, "content": [{"type": "taskItem", "attrs": {"localId": "1", "state": "TODO"}, "content": [{"type": "text", "text": "open"}]}, {"type": "taskItem", "attrs": {"localId": "2", "state": "DONE"}, "content": [{"type": "text", "text": "(ready)"}]}, {"type": "taskList", "attrs": {"localId": "4"}, "content": [{"type": "taskItem", "attrs": {"localId": "3", "state": "TODO"}, "content": [{"type": "text", "text": "inside"}]}]}]}, {"type": "decisionList", "attrs": {"localId": "7"}, "content": [{"type": "decisionItem", "attrs": {"localId": "6", "state": "DECIDED"}, "content": [{"type": "text", "text": "We do it"}]}]}]},
+      "markdown": "- [ ] open\n- [x] (ready)\n  - [ ] inside\n\n- We do it",
+      "drawn": [{"kind": "list", "start": null, "items": [[{"kind": "paragraph", "children": ["[ ] open"]}], [{"kind": "paragraph", "children": ["[x] (ready)"]}, {"kind": "list", "start": null, "items": [[{"kind": "paragraph", "children": ["[ ] inside"]}]]}], [{"kind": "paragraph", "children": ["We do it"]}]]}]
+    },
+    {
+      "name": "names, cards, signs and dates",
+      "adf": {"type": "doc", "version": 1, "content": [{"type": "paragraph", "content": [{"type": "mention", "attrs": {"id": "account-1", "text": "@Ada Example"}}, {"type": "text", "text": " wrote "}, {"type": "emoji", "attrs": {"shortName": ":smile:", "text": "😄"}}, {"type": "emoji", "attrs": {"shortName": ":party:"}}, {"type": "text", "text": " on "}, {"type": "date", "attrs": {"timestamp": "1798416000000"}}, {"type": "text", "text": ": "}, {"type": "status", "attrs": {"text": "IN REVIEW", "color": "blue"}}, {"type": "text", "text": ", "}, {"type": "inlineCard", "attrs": {"url": "https://example.atlassian.net/browse/ABC-2"}}]}, {"type": "blockCard", "attrs": {"url": "https://example.org/a_(b)"}}, {"type": "embedCard", "attrs": {"url": "http://example.org/v", "layout": "center"}}]},
+      "markdown": "@Ada Example wrote 😄:party: on 2026-12-28: IN REVIEW, [https://example.atlassian.net/browse/ABC-2](https://example.atlassian.net/browse/ABC-2)\n\n[https://example.org/a_(b)](https://example.org/a_(b))\n\n[http://example.org/v](http://example.org/v)",
+      "drawn": [{"kind": "paragraph", "children": ["@Ada Example wrote 😄:party: on 2026-12-28: IN REVIEW, ", {"kind": "link", "url": "https://example.atlassian.net/browse/ABC-2", "children": ["https://example.atlassian.net/browse/ABC-2"]}]}, {"kind": "paragraph", "children": [{"kind": "link", "url": "https://example.org/a_(b)", "children": ["https://example.org/a_(b)"]}]}, {"kind": "paragraph", "children": [{"kind": "link", "url": "http://example.org/v", "children": ["http://example.org/v"]}]}]
+    },
+    {
+      "name": "addresses",
+      "adf": {"type": "doc", "version": 1, "content": [{"type": "paragraph", "content": [{"type": "text", "text": "a", "marks": [{"type": "link", "attrs": {"href": "https://example.org/a)b"}}]}, {"type": "text", "text": "b", "marks": [{"type": "link", "attrs": {"href": "https://example.org/((c))"}}]}, {"type": "text", "text": "c", "marks": [{"type": "link", "attrs": {"href": "https://example.org/a b?c=d e"}}]}, {"type": "text", "text": "d", "marks": [{"type": "link", "attrs": {"href": "HTTPS://example.org\\x"}}]}]}, {"type": "paragraph", "content": [{"type": "text", "text": "one ", "marks": [{"type": "link", "attrs": {"href": "javascript:alert(1)"}}]}, {"type": "text", "text": "two ", "marks": [{"type": "link", "attrs": {"href": "file:///etc/hosts"}}]}, {"type": "text", "text": "three ", "marks": [{"type": "link", "attrs": {"href": "/browse/ABC-1"}}]}, {"type": "text", "text": "four", "marks": [{"type": "link", "attrs": {"href": "https://"}}]}]}, {"type": "paragraph", "content": [{"type": "text", "text": "[x] and ]", "marks": [{"type": "link", "attrs": {"href": "https://example.org/a"}}]}]}, {"type": "paragraph", "content": [{"type": "inlineCard", "attrs": {"url": "javascript:alert(1)"}}]}]},
+      "markdown": "[a](https://example.org/a\\)b)[b](https://example.org/\\(\\(c\\)\\))[c](https://example.org/a%20b?c=d%20e)[d](HTTPS://example.org\\\\x)\n\none two three four\n\n[\\[x\\] and \\]](https://example.org/a)\n\n[[jira:unsupported]]",
+      "drawn": [{"kind": "paragraph", "children": [{"kind": "link", "url": "https://example.org/a)b", "children": ["a"]}, {"kind": "link", "url": "https://example.org/((c))", "children": ["b"]}, {"kind": "link", "url": "https://example.org/a%20b?c=d%20e", "children": ["c"]}, {"kind": "link", "url": "HTTPS://example.org\\x", "children": ["d"]}]}, {"kind": "paragraph", "children": ["one two three four"]}, {"kind": "paragraph", "children": [{"kind": "link", "url": "https://example.org/a", "children": ["[x] and ]"]}]}, {"kind": "unsupported"}]
+    },
+    {
+      "name": "what holds other things",
+      "adf": {"type": "doc", "version": 1, "content": [{"type": "blockquote", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "quoted"}]}]}, {"type": "panel", "attrs": {"panelType": "info"}, "content": [{"type": "paragraph", "content": [{"type": "text", "text": "noted"}]}]}, {"type": "expand", "attrs": {"title": "More"}, "content": [{"type": "paragraph", "content": [{"type": "text", "text": "hidden"}]}]}, {"type": "expand", "attrs": {"title": ""}, "content": [{"type": "paragraph", "content": [{"type": "text", "text": "no name"}]}]}, {"type": "layoutSection", "content": [{"type": "layoutColumn", "attrs": {"width": 50}, "content": [{"type": "paragraph", "content": [{"type": "text", "text": "left"}]}]}, {"type": "layoutColumn", "attrs": {"width": 50}, "content": [{"type": "paragraph", "content": [{"type": "text", "text": "right"}]}]}]}, {"type": "somethingNew", "content": [{"type": "somethingElse", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "kept"}]}]}]}]},
+      "markdown": "quoted\n\nnoted\n\n**More**\n\nhidden\n\nno name\n\nleft\n\nright\n\nkept",
+      "drawn": [{"kind": "paragraph", "children": ["quoted"]}, {"kind": "paragraph", "children": ["noted"]}, {"kind": "paragraph", "children": [{"kind": "bold", "children": ["More"]}]}, {"kind": "paragraph", "children": ["hidden"]}, {"kind": "paragraph", "children": ["no name"]}, {"kind": "paragraph", "children": ["left"]}, {"kind": "paragraph", "children": ["right"]}, {"kind": "paragraph", "children": ["kept"]}]
+    },
+    {
+      "name": "what only Jira can show",
+      "adf": {"type": "doc", "version": 1, "content": [{"type": "mediaSingle", "attrs": {"layout": "center"}, "content": [{"type": "media", "attrs": {"id": "1", "type": "file", "collection": ""}}, {"type": "caption", "content": [{"type": "text", "text": "The caption"}]}]}, {"type": "mediaGroup", "content": [{"type": "media", "attrs": {"id": "2", "type": "file", "collection": ""}}, {"type": "media", "attrs": {"id": "3", "type": "file", "collection": ""}}]}, {"type": "extension", "attrs": {"extensionType": "com.example", "extensionKey": "chart"}}, {"type": "paragraph", "content": [{"type": "text", "text": "Look at "}, {"type": "mediaInline", "attrs": {"id": "4", "type": "file", "collection": ""}}, {"type": "text", "text": " here"}]}, {"type": "bulletList", "content": [{"type": "listItem", "content": [{"type": "mediaSingle", "content": [{"type": "media", "attrs": {"id": "5", "type": "file", "collection": ""}}]}]}, {"type": "listItem", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "text"}]}]}]}, {"type": "somethingNew"}, {"type": "paragraph"}]},
+      "markdown": "[[jira:unsupported]]\n\nThe caption\n\n[[jira:unsupported]]\n\nLook at  here\n\n[[jira:unsupported]]\n\n- [[jira:unsupported]]\n- text\n\n[[jira:unsupported]]",
+      "drawn": [{"kind": "unsupported"}, {"kind": "paragraph", "children": ["The caption"]}, {"kind": "unsupported"}, {"kind": "paragraph", "children": ["Look at  here"]}, {"kind": "unsupported"}, {"kind": "list", "start": null, "items": [[{"kind": "unsupported"}], [{"kind": "paragraph", "children": ["text"]}]]}, {"kind": "unsupported"}]
+    },
+    {
+      "name": "brackets that would take bold apart",
+      "adf": {"type": "doc", "version": 1, "content": [{"type": "paragraph", "content": [{"type": "text", "text": "["}, {"type": "text", "text": "WIP]", "marks": [{"type": "strong"}]}, {"type": "text", "text": " x"}]}, {"type": "paragraph", "content": [{"type": "text", "text": "[a "}, {"type": "text", "text": "b ", "marks": [{"type": "strong"}]}, {"type": "text", "text": "c", "marks": [{"type": "strong"}, {"type": "link", "attrs": {"href": "https://example.org/a"}}]}, {"type": "text", "text": " d", "marks": [{"type": "strong"}]}]}, {"type": "paragraph", "content": [{"type": "text", "text": "[x] "}, {"type": "text", "text": "fine", "marks": [{"type": "strong"}]}, {"type": "text", "text": ", [see "}, {"type": "text", "text": "this", "marks": [{"type": "strong"}]}, {"type": "text", "text": "]"}]}]},
+      "markdown": "\\[**WIP]** x\n\n\\[a **b [c](https://example.org/a) d**\n\n[x] **fine**, [see **this**]",
+      "drawn": [{"kind": "paragraph", "children": ["[", {"kind": "bold", "children": ["WIP]"]}, " x"]}, {"kind": "paragraph", "children": ["[a ", {"kind": "bold", "children": ["b ", {"kind": "link", "url": "https://example.org/a", "children": ["c"]}, " d"]}]}, {"kind": "paragraph", "children": ["[x] ", {"kind": "bold", "children": ["fine"]}, ", [see ", {"kind": "bold", "children": ["this"]}, "]"]}]
+    },
+    {
+      "name": "brackets that are text themselves between bold and the one before",
+      "adf": {"type": "doc", "version": 1, "content": [{"type": "paragraph", "content": [{"type": "text", "text": "a [b](c "}, {"type": "text", "text": "d", "marks": [{"type": "strong"}, {"type": "link", "attrs": {"href": "https://example.org/e"}}]}]}, {"type": "paragraph", "content": [{"type": "text", "text": "[a [b "}, {"type": "text", "text": "c]", "marks": [{"type": "strong"}]}]}, {"type": "paragraph", "content": [{"type": "text", "text": "[a "}, {"type": "text", "text": "[", "marks": [{"type": "strong"}]}, {"type": "text", "text": "b", "marks": [{"type": "link", "attrs": {"href": "https://example.org/e"}}]}]}]},
+      "markdown": "a \\[b\\](c **[d](https://example.org/e)**\n\n\\[a \\[b **c]**\n\n\\[a **[**[b](https://example.org/e)",
+      "drawn": [{"kind": "paragraph", "children": ["a [b](c ", {"kind": "bold", "children": [{"kind": "link", "url": "https://example.org/e", "children": ["d"]}]}]}, {"kind": "paragraph", "children": ["[a [b ", {"kind": "bold", "children": ["c]"]}]}, {"kind": "paragraph", "children": ["[a ", {"kind": "bold", "children": ["["]}, {"kind": "link", "url": "https://example.org/e", "children": ["b"]}]}]
+    },
+    {
+      "name": "marks of the text beside marks of ours",
+      "adf": {"type": "doc", "version": 1, "content": [{"type": "paragraph", "content": [{"type": "text", "text": "a*"}, {"type": "text", "text": "b", "marks": [{"type": "strong"}]}, {"type": "text", "text": "*c"}]}, {"type": "paragraph", "content": [{"type": "text", "text": "`"}, {"type": "text", "text": "d", "marks": [{"type": "code"}]}, {"type": "text", "text": " e`"}]}, {"type": "paragraph", "content": [{"type": "text", "text": "f\\"}, {"type": "text", "text": "g", "marks": [{"type": "strong"}]}]}, {"type": "paragraph", "content": [{"type": "text", "text": "h"}, {"type": "hardBreak"}, {"type": "text", "text": "- i"}, {"type": "hardBreak"}, {"type": "text", "text": "- ", "marks": [{"type": "strong"}]}, {"type": "text", "text": "j"}]}, {"type": "paragraph", "content": [{"type": "text", "text": "["}, {"type": "text", "text": "k", "marks": [{"type": "link", "attrs": {"href": "https://example.org/a"}}]}, {"type": "text", "text": "]"}]}]},
+      "markdown": "a\\***b**\\*c\n\n\\``d` e\\`\n\nf\\\\**g**\n\nh\n\\- i\n**- **j\n\n[[k](https://example.org/a)]",
+      "drawn": [{"kind": "paragraph", "children": ["a*", {"kind": "bold", "children": ["b"]}, "*c"]}, {"kind": "paragraph", "children": ["`", {"kind": "code", "text": "d"}, " e`"]}, {"kind": "paragraph", "children": ["f\\", {"kind": "bold", "children": ["g"]}]}, {"kind": "paragraph", "children": ["h", {"kind": "break"}, "- i", {"kind": "break"}, {"kind": "bold", "children": ["- "]}, "j"]}, {"kind": "paragraph", "children": ["[", {"kind": "link", "url": "https://example.org/a", "children": ["k"]}, "]"]}]
+    },
+    {
+      "name": "a table",
+      "adf": {"type": "doc", "version": 1, "content": [{"type": "paragraph", "content": [{"type": "text", "text": "Before"}]}, {"type": "table", "attrs": {"layout": "default"}, "content": [{"type": "tableRow", "content": [{"type": "tableHeader", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "Alan"}]}]}, {"type": "tableHeader", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "Tür", "marks": [{"type": "strong"}]}]}]}, {"type": "tableHeader", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "Not"}]}]}]}, {"type": "tableRow", "content": [{"type": "tableCell", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "id"}]}]}, {"type": "tableCell", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "a | b"}]}]}, {"type": "tableCell"}]}, {"type": "tableRow", "content": [{"type": "tableCell", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "name"}]}]}, {"type": "tableCell", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "x|y\\|z", "marks": [{"type": "code"}]}]}]}, {"type": "tableCell", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "See "}, {"type": "text", "text": "this", "marks": [{"type": "link", "attrs": {"href": "https://example.org/a|b"}}]}]}]}]}]}, {"type": "paragraph", "content": [{"type": "text", "text": "After"}]}]},
+      "markdown": "Before\n\n| Alan | **Tür** | Not |\n| --- | --- | --- |\n| id | a \\| b |  |\n| name | `x\\|y\\\\|z` | See [this](https://example.org/a\\|b) |\n\nAfter",
+      "drawn": [{"kind": "paragraph", "children": ["Before"]}, {"kind": "table", "head": [["Alan"], [{"kind": "bold", "children": ["Tür"]}], ["Not"]], "rows": [[["id"], ["a | b"], []], [["name"], [{"kind": "code", "text": "x|y\\|z"}], ["See ", {"kind": "link", "url": "https://example.org/a|b", "children": ["this"]}]]]}, {"kind": "paragraph", "children": ["After"]}]
+    },
+    {
+      "name": "a table whose first row is not marked, with cells of several blocks",
+      "adf": {"type": "doc", "version": 1, "content": [{"type": "table", "content": [{"type": "tableRow", "content": [{"type": "tableCell", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "- a"}]}, {"type": "paragraph", "content": [{"type": "text", "text": "b"}]}]}, {"type": "tableCell", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "c\\"}]}]}]}, {"type": "tableRow", "content": [{"type": "tableCell", "content": [{"type": "bulletList", "content": [{"type": "listItem", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "one"}]}]}, {"type": "listItem", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "two"}]}]}]}, {"type": "paragraph", "content": [{"type": "text", "text": "three"}]}]}, {"type": "tableCell", "content": [{"type": "codeBlock", "content": [{"type": "text", "text": "{\n  \"a\": 1\n}"}]}, {"type": "heading", "attrs": {"level": 3}, "content": [{"type": "text", "text": "four"}]}]}]}, {"type": "tableRow", "content": [{"type": "tableCell", "content": [{"type": "mediaSingle", "content": [{"type": "media", "attrs": {"id": "1", "type": "file", "collection": ""}}]}]}, {"type": "tableCell", "content": [{"type": "rule"}, {"type": "paragraph", "content": [{"type": "text", "text": "[x](y) **z** `w`"}]}]}]}]}]},
+      "markdown": "| - a b | c\\ |\n| --- | --- |\n| one two three | `{ \"a\": 1 }` four |\n|  | [x\\](y) \\*\\*z\\*\\* \\`w\\` |\n\n[[jira:unsupported]]",
+      "drawn": [{"kind": "table", "head": [["- a b"], ["c\\"]], "rows": [[["one two three"], [{"kind": "code", "text": "{ \"a\": 1 }"}, " four"]], [[], ["[x](y) **z** `w`"]]]}, {"kind": "unsupported"}]
+    },
+    {
+      "name": "cells that are as large as several",
+      "adf": {"type": "doc", "version": 1, "content": [{"type": "table", "content": [{"type": "tableRow", "content": [{"type": "tableHeader", "attrs": {"colspan": 2}, "content": [{"type": "paragraph", "content": [{"type": "text", "text": "a"}]}]}, {"type": "tableHeader", "attrs": {"rowspan": 3}, "content": [{"type": "paragraph", "content": [{"type": "text", "text": "b"}]}]}]}, {"type": "tableRow", "content": [{"type": "tableCell", "attrs": {"rowspan": 2}, "content": [{"type": "paragraph", "content": [{"type": "text", "text": "c"}]}]}, {"type": "tableCell", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "d"}]}]}]}, {"type": "tableRow", "content": [{"type": "tableCell", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "e"}]}]}]}, {"type": "tableRow", "content": [{"type": "tableCell", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "f"}]}]}, {"type": "tableCell", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "g"}]}]}, {"type": "tableCell", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "h"}]}]}]}]}]},
+      "markdown": "| a |  | b |\n| --- | --- | --- |\n| c | d |\n|  | e |\n| f | g | h |",
+      "drawn": [{"kind": "table", "head": [["a"], [], ["b"]], "rows": [[["c"], ["d"]], [[], ["e"]], [["f"], ["g"], ["h"]]]}]
+    },
+    {
+      "name": "rows of different lengths, and a table in a list",
+      "adf": {"type": "doc", "version": 1, "content": [{"type": "bulletList", "content": [{"type": "listItem", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "a"}]}, {"type": "table", "content": [{"type": "tableRow", "content": [{"type": "tableHeader", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "b"}]}]}]}, {"type": "tableRow", "content": [{"type": "tableCell", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "c"}]}]}, {"type": "tableCell", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "d"}]}]}]}]}]}, {"type": "listItem", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "e"}]}]}]}, {"type": "table", "content": [{"type": "tableRow", "content": [{"type": "tableHeader", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "alone"}]}]}]}]}, {"type": "table", "content": [{"type": "tableRow", "content": [{"type": "tableCell"}]}]}]},
+      "markdown": "- a\n\n  | b |  |\n  | --- | --- |\n  | c | d |\n- e\n\n| alone |\n| --- |",
+      "drawn": [{"kind": "list", "start": null, "items": [[{"kind": "paragraph", "children": ["a"]}, {"kind": "table", "head": [["b"], []], "rows": [[["c"], ["d"]]]}], [{"kind": "paragraph", "children": ["e"]}]]}, {"kind": "table", "head": [["alone"]], "rows": []}]
+    },
+    {
+      "name": "rules, and text that looks like one",
+      "adf": {"type": "doc", "version": 1, "content": [{"type": "paragraph", "content": [{"type": "text", "text": "a"}]}, {"type": "rule"}, {"type": "paragraph", "content": [{"type": "text", "text": "---"}]}, {"type": "paragraph", "content": [{"type": "text", "text": "| a |"}, {"type": "hardBreak"}, {"type": "text", "text": "| --- |"}]}]},
+      "markdown": "a\n\n---\n\n\\---\n\n| a |\n\\| --- |",
+      "drawn": [{"kind": "paragraph", "children": ["a"]}, {"kind": "rule"}, {"kind": "paragraph", "children": ["---"]}, {"kind": "paragraph", "children": ["| a |", {"kind": "break"}, "| --- |"]}]
+    }
+  ]
+}

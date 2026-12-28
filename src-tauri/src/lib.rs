@@ -5,7 +5,6 @@ mod commands;
 mod files;
 mod fonts;
 pub mod git;
-#[cfg(test)]
 mod jira;
 mod keep_awake;
 #[cfg(any(windows, all(test, target_os = "linux")))]
@@ -138,6 +137,10 @@ pub fn run() {
             commands::claude_type,
             commands::claude_answers,
             commands::claude_explain,
+            commands::jira_check,
+            commands::jira_list,
+            commands::jira_issue,
+            commands::jira_cancel,
             commands::open_web_url,
             commands::find_files,
             commands::open_file,
@@ -154,9 +157,10 @@ pub fn run() {
         .expect("error while running Terminus")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
-                // It would go on by itself, for an answer nobody reads.
+                // They would go on by themselves, for an answer nobody reads.
                 let state = app.state::<SharedAppState>();
                 state.claude_search().cancel_all();
+                state.jira().close();
                 state.clipboard().close();
             }
         });

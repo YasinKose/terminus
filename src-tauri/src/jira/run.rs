@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use parking_lot::{Condvar, Mutex};
 
+use super::error;
 use crate::claude::find_program;
 use crate::pipes::{in_own_group, ChildGroup, Heard};
 use crate::pty::LoginEnvironment;
@@ -29,6 +30,8 @@ pub(crate) enum Lane {
     Connection,
     List,
     Detail,
+    /// To read the statuses of a project, and to change that of an issue.
+    #[cfg_attr(not(test), allow(dead_code))]
     Status,
 }
 
@@ -127,9 +130,7 @@ impl JiraRuns {
         env: &LoginEnvironment,
         args: &[&str],
     ) -> Result<Output, ErrorPayload> {
-        if run.is_cancelled() {
-            return Err(cancelled());
-        }
+        run.proceed()?;
         let mut command = command(&acli(env)?, env, args);
         // Given back only after the call has ended: it is dropped last.
         let _place = self.places.take(run)?;
@@ -146,9 +147,7 @@ impl JiraRuns {
             // Looked at first: nothing is added after that.
             let is_whole = stdout.ended() && stderr.ended();
             let said = stdout.bytes.lock().len() + stderr.bytes.lock().len();
-            if run.is_cancelled() {
-                return Err(cancelled());
-            }
+            run.proceed()?;
             if said > MAX_SAID_BYTES {
                 return Err(error("JIRA_LIMIT", "acli said too much"));
             }
@@ -183,12 +182,18 @@ impl Run {
         self.cancelled.load(Ordering::SeqCst)
     }
 
-    fn start(&self, command: &mut Command) -> Result<(Call<'_>, Pipes), ErrorPayload> {
-        // Held until the child is known, so that a cancel cannot miss it.
-        let mut call = self.call.lock();
+    /// An error once nobody waits for it any more.
+    pub(crate) fn proceed(&self) -> Result<(), ErrorPayload> {
         if self.is_cancelled() {
             return Err(cancelled());
         }
+        Ok(())
+    }
+
+    fn start(&self, command: &mut Command) -> Result<(Call<'_>, Pipes), ErrorPayload> {
+        // Held until the child is known, so that a cancel cannot miss it.
+        let mut call = self.call.lock();
+        self.proceed()?;
         let mut child = command.spawn().map_err(failed)?;
         let pipes = (child.stdout.take(), child.stderr.take());
         *call = Some(ChildGroup::new(child));
@@ -250,9 +255,7 @@ impl Places {
     fn take(&self, run: &Run) -> Result<Place<'_>, ErrorPayload> {
         let mut taken = self.taken.lock();
         loop {
-            if run.is_cancelled() {
-                return Err(cancelled());
-            }
+            run.proceed()?;
             if *taken < MAX_CALLS {
                 *taken += 1;
                 return Ok(Place(self));
@@ -295,15 +298,6 @@ fn command(acli: &Path, env: &LoginEnvironment, args: &[&str]) -> Command {
         .stderr(Stdio::piped());
     in_own_group(&mut command);
     command
-}
-
-fn error(code: &'static str, message: impl Into<String>) -> ErrorPayload {
-    ErrorPayload {
-        code,
-        message: message.into(),
-        details: None,
-        recoverable: true,
-    }
 }
 
 fn cancelled() -> ErrorPayload {
@@ -714,10 +708,14 @@ mod tests {
         let malformed = ask("malformed");
         assert!(malformed.status.success());
         assert_eq!(malformed.stdout, br#"[{"key": "ABC-1", "fields": {"#);
-        let refused = ask("unauthorized");
+        let refused = ask("jira");
         assert_eq!(refused.status.code(), Some(1));
         assert_eq!(refused.stdout, b"");
-        assert!(refused.stderr.starts_with(b"Error: unauthorized"));
+        let said = String::from_utf8(refused.stderr).unwrap();
+        assert!(
+            said.starts_with("\u{2717} Error: unknown command"),
+            "{said}"
+        );
     }
 
     #[test]

@@ -124,6 +124,68 @@ fn is_of_acli(reason: &str) -> bool {
         || reason.ends_with("EOF")
         || reason.starts_with("panic:")
         || reason.starts_with("fatal error:")
+        || is_no_answer(&reason.to_ascii_lowercase())
+}
+
+/// Whether something before Jira has answered, or nobody can read what came. Jira
+/// can have the change by then, or still make it. `reason` is in small letters.
+fn is_no_answer(reason: &str) -> bool {
+    const SIGNS: [&str; 13] = [
+        "internal server error",
+        "bad gateway",
+        "service unavailable",
+        "gateway timeout",
+        "gateway time-out",
+        "giving up after",
+        // With what it is, unlike in a sentence about a field.
+        "invalid character '",
+        "unexpected end of json input",
+        "cannot unmarshal",
+        "error reading response body",
+        "failed to generate json",
+        "<html",
+        "<!doctype",
+    ];
+    SIGNS.iter().any(|sign| reason.contains(sign)) || has_unclear_status(reason)
+}
+
+/// Whether it has the number of an HTTP status that leaves open what was done. A
+/// sentence of Jira can have such a number, too, so it counts only where a status
+/// is: after a word for it, before its own words, or as all that is said, also
+/// after a colon. Some statuses have no words.
+fn has_unclear_status(reason: &str) -> bool {
+    const ITS_WORDS: [&str; 9] = [
+        "service temporarily unavailable",
+        "request timeout",
+        "request time-out",
+        "too early",
+        "too many requests",
+        "not implemented",
+        "proxy error",
+        "http version not supported",
+        "insufficient storage",
+    ];
+    let is_unclear = |word: &str| {
+        let is_number = word.len() == 3 && word.bytes().all(|byte| byte.is_ascii_digit());
+        is_number && (word.starts_with('5') || ["408", "425", "429"].contains(&word))
+    };
+    let words: Vec<&str> = reason
+        .split(|char: char| char.is_whitespace() || matches!(char, ':' | '=' | '"' | '(' | ')'))
+        .map(|word| word.trim_end_matches(['.', ',']))
+        .filter(|word| !word.is_empty())
+        .collect();
+    let is_status = |at: usize| match &words[..at] {
+        [.., "status" | "statuscode"] | [.., "status", "code"] | [.., "http", "error"] => true,
+        [.., before] if before.starts_with("http") => true,
+        _ => {
+            // As many as the longest of them has.
+            let after: Vec<&str> = words[at + 1..].iter().take(4).copied().collect();
+            let after = after.join(" ");
+            ITS_WORDS.iter().any(|its| after.starts_with(its))
+        }
+    };
+    let last = reason.rsplit(':').next().unwrap_or_default();
+    is_unclear(last.trim()) || (0..words.len()).any(|at| is_unclear(words[at]) && is_status(at))
 }
 
 /// Why a report says that nothing has changed.
@@ -1074,6 +1136,71 @@ mod tests {
         ] {
             let output = ended(false, stdout, stderr);
             assert_eq!(told(output), refused(sentence), "{stdout} {stderr}");
+        }
+
+        // However it comes: with an error, or well with a report.
+        let both = |said: &str| {
+            let report = json!({ "results": [{ "status": "FAILURE", "message": said }] });
+            [
+                ended(false, "", &format!("✗ Error: {said}")),
+                ended(true, &report.to_string(), ""),
+            ]
+        };
+        // Something between here and Jira has answered, or nobody can read what
+        // Jira has. It can still do it.
+        for unclear in [
+            "504 Gateway Timeout",
+            "502 Bad Gateway",
+            "500 Internal Server Error",
+            "503 Service Temporarily Unavailable",
+            "504 Gateway Time-out",
+            "408 Request Timeout",
+            "425 Too Early",
+            "429 Too Many Requests",
+            "HTTP/1.1 504 Gateway Timeout",
+            "HTTP/2 503",
+            "http 502",
+            "status code 500",
+            "unexpected status code: 429",
+            "the server has answered with status=503, try again",
+            "504",
+            "Failure: ABC-1 can't be transitioned: 504 Gateway Timeout",
+            // Cloudflare has numbers without words.
+            "Failure: ABC-1 can't be transitioned: 524 ",
+            "PUT https://example.org giving up after 5 attempt(s): unexpected HTTP status 503",
+            "giving up after 5 attempt(s)",
+            "Bad Gateway",
+            "invalid character '<' looking for beginning of value",
+            "invalid character 'x' after object key:value pair",
+            "unexpected end of JSON input",
+            "json: cannot unmarshal string into Go value of type jira.Result",
+            "error reading response body",
+            "failed to generate JSON",
+            "<html><head><title>Sorry</title></head></html>",
+            "<!DOCTYPE html>",
+        ] {
+            for output in both(unclear) {
+                assert_eq!(told(output), None, "{unclear}");
+            }
+        }
+        // Jira has numbers and such words, too.
+        for sentence in [
+            "500 karakterden uzun olamaz.",
+            "Açıklama 500 karakterden uzun olamaz.",
+            "The summary can have at most 500 characters.",
+            "The summary can have at most 500",
+            "Epic ABC-504 is closed.",
+            "Sürüm 1.503 yayımlandı.",
+            "Fiyat: 503,50 ya da daha az",
+            "404 Not Found",
+            "400 Bad Request",
+            "status code 409",
+            "The summary contains invalid characters.",
+            "It is too early to close this.",
+        ] {
+            for output in both(sentence) {
+                assert_eq!(told(output), refused(sentence), "{sentence}");
+            }
         }
     }
 

@@ -37,8 +37,9 @@
 //!     - Refused: it ends with an error (`refused`, or `unnamed` with its sentence
 //!       only among what it says), or well with a report of a `failure` or with
 //!       `counts` of none. With `works` it has changed all the same.
-//!     - Nobody knows: it finds no way to Jira (`offline`), `crashes`, or only
-//!       says that it was `vague`ly wrong. Nothing has changed without `works`.
+//!     - Nobody knows: it finds no way to Jira (`offline`), a `gateway` before
+//!       Jira has given up waiting, it `crashes`, or only says that it was
+//!       `vague`ly wrong. Nothing has changed without `works`.
 //!     - It works, but the report is `empty`, `strange` or `broken`, or the issue
 //!       is `lost` afterwards: it cannot be read.
 //!     - `nothing` changes, whatever it says.
@@ -439,7 +440,7 @@ fn change(key: &str, status: &str) -> Answer {
         )
     };
     let is_refused = [
-        "refused", "unnamed", "failure", "counts", "offline", "crashes", "vague",
+        "refused", "unnamed", "failure", "counts", "offline", "gateway", "crashes", "vague",
     ]
     .into_iter()
     .any(moves);
@@ -460,6 +461,10 @@ fn change(key: &str, status: &str) -> Answer {
     if moves("offline") {
         let address = format!("https://{}/rest/api/3/issue/{key}/transitions", site());
         return Err(format!(r#"Post "{address}": dial tcp: lookup example: no such host"#));
+    }
+    if moves("gateway") {
+        let why = format!("Failure: {key} can't be transitioned: 504 Gateway Timeout");
+        return Err(why);
     }
     if moves("crashes") {
         eprintln!("panic: runtime error: invalid memory address\n\ngoroutine 1 [running]:");

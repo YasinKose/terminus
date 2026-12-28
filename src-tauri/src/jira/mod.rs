@@ -1438,6 +1438,7 @@ mod tests {
             "offline,works",
             "crashes,works",
             "vague,works",
+            "gateway,works",
         ];
         for how in [&["", "empty", "strange", "broken"][..], &refusals].concat() {
             let stage = Stage::new();
@@ -1478,6 +1479,7 @@ mod tests {
             ("offline", "JIRA_UNCONFIRMED", None),
             ("crashes", "JIRA_UNCONFIRMED", None),
             ("vague", "JIRA_UNCONFIRMED", None),
+            ("gateway", "JIRA_UNCONFIRMED", None),
             ("refused", REFUSED, SENTENCE),
             ("unnamed", REFUSED, SENTENCE),
             // It says so, but the issue does not.

@@ -309,7 +309,7 @@ describe("a change", () => {
     const rowsBefore = jira().pages.assigned?.value.rows;
     api.move.mockRejectedValueOnce({
       ...jiraError("JIRA_REFUSED"),
-      details: "The field “Reviewer” is required.",
+      details: { sentence: "The field “Reviewer” is required." },
     });
     await user.click(status());
     await user.click(inMenu("In Review")!);
@@ -345,7 +345,7 @@ describe("a change", () => {
     const { user } = await show();
     api.move.mockRejectedValueOnce({
       ...jiraError("JIRA_UNCONFIRMED"),
-      details: "A field is required.",
+      details: { sentence: "A field is required." },
     });
     await user.click(status());
     await user.click(inMenu("In Review")!);

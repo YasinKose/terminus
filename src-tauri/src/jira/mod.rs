@@ -12,6 +12,7 @@ use std::time::{Duration, SystemTime};
 
 use parking_lot::{Mutex, MutexGuard};
 use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::json;
 
 use crate::pty::LoginEnvironment;
 use crate::ErrorPayload;
@@ -464,8 +465,9 @@ impl Jira {
     /// most once. After that the issue itself decides, and only three things come
     /// back: the status that it has now, `JIRA_REFUSED` when it has another one and
     /// Jira has said why, or else `JIRA_UNCONFIRMED`. That sentence of Jira is in the
-    /// details, also when the issue could not be read. Closing the view does not end
-    /// it, but then the issue is not looked at any more.
+    /// details, also when the issue could not be read; a refusal has the status there,
+    /// too, as what the page shows can be older. Closing the view does not end it, but
+    /// then the issue is not looked at any more.
     pub fn change(
         &self,
         env: &LoginEnvironment,
@@ -490,16 +492,21 @@ impl Jira {
             self.expect(context)?;
             Ok::<_, ErrorPayload>(found)
         };
-        let (code, message) = match (read(), &refusal) {
+        let (code, message, present) = match (read(), &refusal) {
             (Ok(found), _) if found.name == status => return Ok(found),
-            (Ok(_), Some(_)) => ("JIRA_REFUSED", "Jira has not changed the status"),
+            (Ok(found), Some(_)) => (
+                "JIRA_REFUSED",
+                "Jira has not changed the status",
+                Some(found),
+            ),
             _ => (
                 "JIRA_UNCONFIRMED",
                 "it is not known whether Jira has changed the status",
+                None,
             ),
         };
         Err(ErrorPayload {
-            details: refusal.map(serde_json::Value::from),
+            details: refusal.map(|sentence| json!({ "sentence": sentence, "status": present })),
             ..error(code, message)
         })
     }
@@ -1485,7 +1492,11 @@ mod tests {
             let refusal = jira.change(&env, &context, "ABC-1", "Done", 2);
             let refusal = refusal.unwrap_err();
             assert_eq!(refusal.code, code, "{how}");
-            assert_eq!(refusal.details, sentence.map(Value::from), "{how}");
+            // Only a refusal says what the issue has instead.
+            let present = json!({ "name": "In Progress", "category": "indeterminate" });
+            let status = (code == REFUSED).then_some(present);
+            let details = json!({ "sentence": sentence, "status": status });
+            assert_eq!(refusal.details, sentence.map(|_| details), "{how}");
             // The issue is read, and nothing sent again.
             assert_eq!((writes(&stage), views(&stage)), (1, 1), "{how}");
         }

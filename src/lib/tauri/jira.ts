@@ -62,6 +62,14 @@ export type JiraIssue = Omit<JiraRow, "mine"> & {
   lacksComments: boolean;
 };
 
+/** What `JIRA_REFUSED` has in its details, and `JIRA_UNCONFIRMED` can have. */
+export type JiraRefusal = {
+  /** Of Jira, in the language of the user's account there. */
+  sentence: string;
+  /** The one that the issue has instead. Only after `JIRA_REFUSED`. */
+  status: JiraStatus | null;
+};
+
 /**
  * Every `number` is higher than that of any earlier request, of whatever kind. A
  * newer one ends the request of its kind before it, which then fails with
@@ -105,8 +113,8 @@ export interface JiraApi {
    * - `JIRA_STATUS`: Rust sends no such name, for example one that begins with "-".
    * - `JIRA_BUSY`: another change still goes on.
    *
-   * The details of `JIRA_REFUSED` are that sentence of Jira. `JIRA_UNCONFIRMED`
-   * has it, too, when Jira gave one and only the issue could not be read.
+   * The details of `JIRA_REFUSED` are a `JiraRefusal`. `JIRA_UNCONFIRMED` has one,
+   * too, when Jira gave a reason and only the issue could not be read.
    */
   move(
     context: JiraContext,

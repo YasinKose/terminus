@@ -1212,7 +1212,7 @@ describe("changing a status", () => {
     api.list.mockClear();
     api.issue.mockClear();
     const { reject, sent } = send();
-    reject({ ...jiraError("JIRA_REFUSED"), details: "Not so." });
+    reject({ ...jiraError("JIRA_REFUSED"), details: { sentence: "Not so." } });
     await sent;
     await settle();
     const rowsAfterRefusal = rows();
@@ -1223,7 +1223,7 @@ describe("changing a status", () => {
     // Beside the question, which is still open.
     expect(move()).toMatchObject({
       state: "refused",
-      error: { details: "Not so." },
+      error: { details: { sentence: "Not so." } },
     });
     expect(news()).toEqual([]);
 
@@ -1234,16 +1234,16 @@ describe("changing a status", () => {
   it("says elsewhere what came of it when the question is gone", async () => {
     const refused = send();
     jira().chooseStatus(null);
-    refused.reject({ ...jiraError("JIRA_REFUSED"), details: "Not so." });
+    refused.reject({ ...jiraError("JIRA_REFUSED"), details: { sentence: "Not so." } });
     await refused.sent;
     expect(news()).toEqual(["error: ABC-1 was not changed"]);
-    expect(said.error.mock.calls[0][1]).toEqual({ description: "Not so." });
+    expect(said.error.mock.calls[0][1]).toMatchObject({ description: "Not so." });
     // The user knows it by now.
     expect(jira().moves).toEqual({});
 
     const unknown = send();
     await jira().select("ABC-2");
-    unknown.reject({ ...UNKNOWN, details: "A field is required." });
+    unknown.reject({ ...UNKNOWN, details: { sentence: "A field is required." } });
     await unknown.sent;
     expect(news()).toContainEqual(
       expect.stringMatching(/^warning: ABC-1: it is not known/),
@@ -1502,7 +1502,7 @@ describe("changing a status", () => {
 
   /** Rust was not to look at the issue then, but it has what Jira has said. */
   it("tells a refusal also when the view was closed meanwhile", async () => {
-    const refused = { ...UNKNOWN, details: "Not so." };
+    const refused = { ...UNKNOWN, details: { sentence: "Not so." } };
     for (const isAsked of [false, true]) {
       said.error.mockClear();
       const { reject, sent } = send();
@@ -1526,13 +1526,13 @@ describe("changing a status", () => {
       if (isAsked) {
         expect(move()).toMatchObject({
           state: "refused",
-          error: { code: "JIRA_REFUSED", details: "Not so." },
+          error: { code: "JIRA_REFUSED", details: { sentence: "Not so." } },
         });
         expect(news()).toEqual([]);
         jira().chooseStatus(null);
       } else {
         expect(news()).toEqual(["error: ABC-1 was not changed"]);
-        expect(said.error.mock.calls[0][1]).toEqual({ description: "Not so." });
+        expect(said.error.mock.calls[0][1]).toMatchObject({ description: "Not so." });
       }
       expect(jira().moves).toEqual({});
     }
@@ -1541,7 +1541,7 @@ describe("changing a status", () => {
   it("believes the issue more than what Jira has said before", async () => {
     const { reject, sent } = send();
     jira().close();
-    reject({ ...UNKNOWN, details: "Not so." });
+    reject({ ...UNKNOWN, details: { sentence: "Not so." } });
     await sent;
     has(REVIEW);
     await jira().open();
@@ -1628,7 +1628,7 @@ describe("changing a status", () => {
         [UNKNOWN, REVIEW, "success: ABC-1 is now In Review"],
         [UNKNOWN, OPEN, expect.stringMatching(/^warning: ABC-1: it is not/)],
         [
-          { ...UNKNOWN, details: "Not so." },
+          { ...UNKNOWN, details: { sentence: "Not so." } },
           OPEN,
           "error: ABC-1 was not changed",
         ],

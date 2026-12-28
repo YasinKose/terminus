@@ -3,6 +3,22 @@
 
 /* The palette says what is dark, not the system. */
 @custom-variant dark (&:where(:root:not([data-scheme="light"]) *));
+/*
+ * For the issue in the header of a pane: only its sign stays, so that the name
+ * of the terminal can be read. In a narrow pane that is while the buttons there
+ * take their place too, in a very narrow one always.
+ */
+@custom-variant sign-only {
+  @container header (width < 320px) {
+    @slot;
+  }
+  @container header (width < 480px) {
+    .group\/pane:hover &,
+    .group\/header:has([data-buttons="stay"], [data-buttons]:focus-within) & {
+      @slot;
+    }
+  }
+}
 
 @theme inline {
   --font-sans: var(--font-ui);

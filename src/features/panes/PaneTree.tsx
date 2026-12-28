@@ -283,8 +283,8 @@ function TerminalLeafView({
             <div
               className={
                 focused
-                  ? "@container/header flex h-8 shrink-0 items-center gap-1 border-b border-border/90 bg-surface-raised px-1.5"
-                  : "@container/header flex h-8 shrink-0 items-center gap-1 border-b border-border/70 bg-chrome/75 px-1.5"
+                  ? "group/header @container/header flex h-8 shrink-0 items-center gap-1 border-b border-border/90 bg-surface-raised px-1.5"
+                  : "group/header @container/header flex h-8 shrink-0 items-center gap-1 border-b border-border/70 bg-chrome/75 px-1.5"
               }
             >
               <button
@@ -324,6 +324,7 @@ function TerminalLeafView({
               ) : null}
               {/* In a narrow pane the name needs the room more. */}
               <div
+                data-buttons={isFocused ? "stay" : "come"}
                 className={cn(
                   "flex shrink-0 items-center gap-1",
                   !isFocused &&

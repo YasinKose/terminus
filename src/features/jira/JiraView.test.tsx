@@ -1288,6 +1288,25 @@ describe("an issue that Claude works on", () => {
     }
   });
 
+  it("still says whose it is when somebody else has it", async () => {
+    const name = "Bora Example";
+    const rows = [
+      jiraRow("ABC-1"),
+      jiraRow("ABC-2", { mine: false, assignee: name }),
+      jiraRow("ABC-3", { mine: false, assignee: null }),
+    ];
+    api.list.mockResolvedValue(page({ rows }));
+    await show();
+    for (const [key, id] of [["ABC-1", "t1"], ["ABC-2", "t2"], ["ABC-3", "t3"]]) {
+      link(key, id);
+    }
+    // The name of the row has it, and the mouse over it shows it.
+    expect(row("ABC-2")).toHaveAccessibleName(/Bora Example$/);
+    expect(within(row("ABC-2")).getByTitle(name)).toHaveTextContent("BE");
+    expect(row("ABC-1")).not.toHaveAccessibleName(/Ada/);
+    expect(row("ABC-3")).toHaveAccessibleName(/Title of ABC-3$/);
+  });
+
   it("does not take one of another site for it", async () => {
     await show();
     act(

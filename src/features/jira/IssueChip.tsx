@@ -29,7 +29,7 @@ export function IssueChip({ link: { site, key, title } }: { link: JiraLink }) {
       type="button"
       aria-label={name}
       title={name}
-      className="flex h-6 min-w-(--chip-width) shrink-[4] items-center gap-1.5 overflow-hidden rounded-md bg-accent/70 px-2 text-left text-[12px]! whitespace-nowrap text-foreground outline-none transition-colors duration-150 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/35 focus-visible:ring-inset @max-[320px]/header:w-[26px] @max-[320px]/header:min-w-0 @max-[320px]/header:shrink-0 @max-[320px]/header:px-1.5"
+      className="flex h-6 min-w-(--chip-width) shrink-[4] items-center gap-1.5 overflow-hidden rounded-md bg-accent/70 px-2 text-left text-[12px]! whitespace-nowrap text-foreground outline-none transition-colors duration-150 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/35 focus-visible:ring-inset sign-only:w-[26px] sign-only:min-w-0 sign-only:shrink-0 sign-only:px-1.5"
       style={
         // The key can be read however long the names beside it are. Letters are
         // a little wider than the digits that `ch` stands for.
@@ -49,11 +49,11 @@ export function IssueChip({ link: { site, key, title } }: { link: JiraLink }) {
       <IssueMark kind="type" name={issueType} />
       <span
         translate="no"
-        className="shrink-0 tabular-nums @max-[320px]/header:hidden"
+        className="shrink-0 tabular-nums sign-only:hidden"
       >
         {key}
       </span>{" "}
-      <span className="min-w-0 truncate text-muted-foreground @max-[320px]/header:hidden">
+      <span className="min-w-0 truncate text-muted-foreground sign-only:hidden">
         {title}
       </span>
     </button>

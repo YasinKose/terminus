@@ -114,6 +114,10 @@ const Issue = memo(function Issue({
         <span title={title} className="min-w-0 flex-1 truncate">
           {title}
         </span>{" "}
+        {hasTerminal && !row.mine && row.assignee ? (
+          // The terminal has the place of the name.
+          <PersonMark name={row.assignee} />
+        ) : null}
         {isGivable || hasTerminal ? (
           // Free for the button that lies over it.
           <span className={cn(END, "@max-[560px]/issues:w-[26px]")} />

@@ -412,6 +412,45 @@ describe("a card that was put into another column", () => {
     expect(jira().moves).toEqual({});
   });
 
+  it("is where the refusal has found it, whatever was asked before", async () => {
+    const older = deferred<JiraIssue>();
+    api.issue.mockReturnValueOnce(older.promise);
+    const { reject, sent } = send();
+    const opened = jira().select("ABC-1");
+    api.issue.mockResolvedValue(jiraIssue("ABC-1", { status: TESTING }));
+    reject(refusal(TESTING));
+    await sent;
+    older.resolve(jiraIssue("ABC-1", { status: OPEN }));
+    await opened;
+    await settle();
+    expect(statusOf("ABC-1")).toBe("Testing");
+    // Asked for once more, as that answer was not taken.
+    expect(jira().detail?.value.status).toEqual(TESTING);
+    expect(api.issue).toHaveBeenCalledTimes(2);
+  });
+
+  it("is where the issue says, once it is read after an unknown end", async () => {
+    api.issue.mockImplementation(async (_context, key) =>
+      jiraIssue(key, { status: TESTING }),
+    );
+    const open = send();
+    open.reject(UNKNOWN);
+    await open.sent;
+    expect(statusOf("ABC-1")).toBe("Open");
+    await jira().select("ABC-1");
+    expect(jira().detail?.value.status).toEqual(TESTING);
+    expect(statusOf("ABC-1")).toBe("Testing");
+
+    // Also when nobody looks at it.
+    const closed = send("ABC-2");
+    jira().close();
+    closed.reject(UNKNOWN);
+    await closed.sent;
+    await jira().open();
+    await settle();
+    expect(statusOf("ABC-2")).toBe("Testing");
+  });
+
   it("goes back with a warning when nobody knows it, until it is read", async () => {
     const { reject, sent } = send();
     reject(UNKNOWN);

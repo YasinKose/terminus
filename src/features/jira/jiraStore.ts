@@ -764,6 +764,7 @@ export const useJiraStore = create<JiraState>((set, get) => {
       succeedMove(move, status);
       return;
     }
+    if (isShownOtherwise(move.key, status)) showStatus(move.key, status);
     const refusal = refusalIn(move.error);
     if (isBeforeUser(move)) {
       setMove(
@@ -900,12 +901,14 @@ export const useJiraStore = create<JiraState>((set, get) => {
   const isSelected = ({ site, key }: JiraTarget) =>
     get().context?.site === site && get().selected === key;
 
-  /** What was asked before a change would show the old status again. */
-  const endOlder = (target: JiraTarget) => {
-    abandon("list");
-    if (!isSelected(target) || get().pending.detail === undefined) return;
-    abandon("detail");
-    toReadAgain.add("detail");
+  /** What was asked before can still have the old status. */
+  const endOlderDetail = (target: JiraTarget): boolean => {
+    const isAsked = isSelected(target) && get().pending.detail !== undefined;
+    if (isAsked) {
+      abandon("detail");
+      toReadAgain.add("detail");
+    }
+    return isAsked;
   };
 
   /** For what the user turns to. */
@@ -1050,6 +1053,7 @@ export const useJiraStore = create<JiraState>((set, get) => {
         const present = statusInJira(error);
         // Somebody else has changed it since it was read here.
         const isNews = present !== null && isShownOtherwise(key, present);
+        const isToRead = present !== null && endOlderDetail(sending);
         // Another account takes the question away.
         if (isBeforeUser(sending) && !isAnotherAccount) {
           setMove({ ...sending, state: "refused", error });
@@ -1060,6 +1064,7 @@ export const useJiraStore = create<JiraState>((set, get) => {
         if (isNews) showStatus(key, present);
         if (isWatched && neededStep(error)) fail("move", error);
         if (isWatched) lookAgain(error);
+        if (isToRead) await turnTo(readIssues);
         return;
       }
 
@@ -1075,7 +1080,8 @@ export const useJiraStore = create<JiraState>((set, get) => {
         set(shownFailures());
         return;
       }
-      endOlder(sending);
+      abandon("list");
+      endOlderDetail(sending);
       if (isWatched && found) {
         succeedMove(sending, found);
       } else {

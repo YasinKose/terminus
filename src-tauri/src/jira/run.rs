@@ -47,6 +47,8 @@ pub(crate) struct JiraRuns {
 struct Requests {
     /// Of each lane, also when it has ended: older ones can come after it.
     newest: HashMap<Lane, Arc<Run>>,
+    /// By a newer one, but still being ended.
+    replaced: Vec<Arc<Run>>,
     /// Cancelled up to here, also ones that have not begun yet.
     cancelled: u64,
     /// The app quits.
@@ -88,10 +90,15 @@ impl JiraRuns {
         } else {
             requests.newest.insert(lane, Arc::clone(&run))
         };
+        requests.replaced.extend(before.clone());
         // Not held any more: the end of a call that is just being started has to
         // wait for that, and the other lanes should not.
         drop(requests);
-        before.iter().for_each(|before| self.end(before));
+        if let Some(before) = before {
+            self.end(&before);
+            let mut requests = self.requests.lock();
+            requests.replaced.retain(|run| !Arc::ptr_eq(run, &before));
+        }
         run
     }
 
@@ -112,7 +119,8 @@ impl JiraRuns {
     pub(crate) fn close(&self) {
         let mut requests = self.requests.lock();
         requests.closed = true;
-        let ended: Vec<_> = requests.newest.values().cloned().collect();
+        let ended = requests.newest.values().chain(&requests.replaced);
+        let ended: Vec<_> = ended.cloned().collect();
         drop(requests);
         ended.iter().for_each(|run| self.end(run));
     }
@@ -522,6 +530,31 @@ mod tests {
             assert!(is_free);
         });
         assert!(slow.is_cancelled());
+    }
+
+    #[test]
+    fn close_also_ends_what_is_just_being_replaced() {
+        let runs = &JiraRuns::default();
+        let slow = runs.begin(Lane::List, 1);
+        std::thread::scope(|scope| {
+            // As while the system starts its process.
+            let starting = slow.call.lock();
+            let newer = scope.spawn(|| drop(runs.begin(Lane::List, 2)));
+            let since = Instant::now();
+            // Only its end is left to do then.
+            while !slow.is_cancelled() && since.elapsed() < SOON {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            let close = scope.spawn(|| runs.close());
+            // It could still be on its way there, which proves nothing wrong.
+            std::thread::sleep(Duration::from_millis(50));
+            let waits = !close.is_finished();
+            // Before it can fail: the others would wait without an end.
+            drop(starting);
+            assert!(waits);
+            newer.join().unwrap();
+        });
+        assert!(runs.requests.lock().replaced.is_empty());
     }
 
     #[test]

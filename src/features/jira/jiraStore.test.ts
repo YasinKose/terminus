@@ -218,6 +218,29 @@ describe("requests", () => {
     expect(state.pending).toEqual({});
   });
 
+  it("ignores late answers also for an issue that is selected again", async () => {
+    await jira().open();
+    const answers = [
+      deferred<JiraIssue>(),
+      deferred<JiraIssue>(),
+      deferred<JiraIssue>(),
+    ];
+    for (const { promise } of answers) api.issue.mockReturnValueOnce(promise);
+    void jira().select("ABC-1");
+    void jira().select("ABC-2");
+    void jira().select("ABC-1");
+
+    answers[1].resolve(jiraIssue("ABC-2"));
+    answers[0].resolve(jiraIssue("ABC-1", { title: "Old" }));
+    await settle();
+    expect(jira().detail).toBeNull();
+
+    answers[2].resolve(jiraIssue("ABC-1", { title: "New" }));
+    await settle();
+    expect(jira().detail?.value.title).toBe("New");
+    expect(jira().pending).toEqual({});
+  });
+
   it("does not show a list under another tab", async () => {
     const assigned = deferred<JiraPage>();
     api.list.mockReturnValueOnce(assigned.promise);
@@ -272,12 +295,16 @@ describe("requests", () => {
     await settle();
     api.issue.mockReturnValueOnce(deferred<JiraIssue>().promise);
     void jira().select("ABC-1");
+    const issue = numbers().at(-1);
     await jira().select(null);
     expect(api.cancel).not.toHaveBeenCalled();
 
     list.resolve(jiraPage("ABC-1"));
     await settle();
     expect(jira().pages.assigned?.value).toEqual(jiraPage("ABC-1"));
+    // Nothing needs the issue any more, and it would keep others waiting.
+    expect(api.cancel).toHaveBeenCalledTimes(1);
+    expect(api.cancel).toHaveBeenCalledWith(issue);
   });
 
   it("never show that they were cancelled", async () => {
@@ -377,6 +404,42 @@ describe("refreshing", () => {
 
     expect(api.list).toHaveBeenCalledTimes(3);
     expect(jira().error).toBeNull();
+  });
+
+  it.each(["JIRA_AUTH", "JIRA_MISSING"])(
+    "tries again what was refused with %s, once the user is back",
+    async (code) => {
+      await jira().open();
+      await jira().select("ABC-1");
+      api.list.mockRejectedValueOnce(jiraError(code));
+      api.issue.mockRejectedValueOnce(jiraError(code));
+      await jira().refresh(true);
+      jira().close();
+
+      await jira().open();
+
+      expect(jira().error).toBeNull();
+      expect(api.list).toHaveBeenCalledTimes(3);
+      expect(api.issue).toHaveBeenCalledTimes(3);
+    },
+  );
+
+  it("shows a list that arrives after a check has failed", async () => {
+    await jira().open();
+    const list = deferred<JiraPage>();
+    api.list.mockReturnValueOnce(list.promise);
+    void jira().refresh(true);
+    api.check.mockRejectedValueOnce(jiraError("JIRA_NETWORK"));
+    await jira().refresh(false);
+    expect(jira().error?.code).toBe("JIRA_NETWORK");
+
+    list.resolve(jiraPage("ABC-9"));
+    await settle();
+
+    expect(jira().pages.assigned?.value).toEqual(jiraPage("ABC-9"));
+    expect(jira().error?.code).toBe("JIRA_NETWORK");
+    expect(jira().pending).toEqual({});
+    expect(api.cancel).not.toHaveBeenCalled();
   });
 
   it("is forced also when the user asks while the connection is checked", async () => {

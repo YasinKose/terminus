@@ -133,10 +133,38 @@ function Install() {
   return (
     <>
       <p>{t("jira.setup.install.page")}</p>
-      <Button type="button" size="sm" onClick={() => openWebUrl(INSTALL_PAGE)}>
-        {t("jira.setup.install.openPage")}
-      </Button>
+      <Action>
+        <Button
+          type="button"
+          size="sm"
+          onClick={() => openWebUrl(INSTALL_PAGE)}
+        >
+          {t("jira.setup.install.openPage")}
+        </Button>
+      </Action>
     </>
+  );
+}
+
+const useIsChecking = () =>
+  useJiraStore((s) => s.pending.check !== undefined);
+
+/** A step can be done by now, which only the next check tells. */
+function Action({ children }: { children: ReactNode }) {
+  const { t } = useTranslation();
+  const isChecking = useIsChecking();
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      {children}
+      <span role="status" className="flex items-center gap-2">
+        {isChecking ? (
+          <>
+            <Spinner />
+            {t("jira.setup.connecting")}
+          </>
+        ) : null}
+      </span>
+    </div>
   );
 }
 
@@ -145,6 +173,7 @@ function Command({ command, label }: { command: string; label: string }) {
   const { t } = useTranslation();
   const workspaceId = useWorkspaceStore((s) => s.activeWorkspaceId);
   const runInNewTerminal = useSnippetStore((s) => s.runInNewTerminal);
+  const isChecking = useIsChecking();
   const [isStarting, setStarting] = useState(false);
   const [isCopied, setCopied] = useState(false);
 
@@ -166,27 +195,29 @@ function Command({ command, label }: { command: string; label: string }) {
       >
         {command}
       </code>
-      {workspaceId ? (
-        <Button
-          type="button"
-          size="sm"
-          disabled={isStarting}
-          onClick={() => void run(workspaceId)}
-        >
-          {label}
-        </Button>
-      ) : (
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          onClick={() => void copy()}
-        >
-          <span aria-live="polite">
-            {t(isCopied ? "jira.setup.copied" : "jira.setup.copy")}
-          </span>
-        </Button>
-      )}
+      <Action>
+        {workspaceId ? (
+          <Button
+            type="button"
+            size="sm"
+            disabled={isStarting || isChecking}
+            onClick={() => void run(workspaceId)}
+          >
+            {label}
+          </Button>
+        ) : (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => void copy()}
+          >
+            <span aria-live="polite">
+              {t(isCopied ? "jira.setup.copied" : "jira.setup.copy")}
+            </span>
+          </Button>
+        )}
+      </Action>
     </>
   );
 }
@@ -200,9 +231,9 @@ function Connecting({ error }: { error: ErrorPayload | null }) {
 
   return (
     <section className="flex min-h-0 flex-1 flex-col items-center justify-center p-6 text-center">
-      {error ? (
+      {isWaiting ? null : (
         <h2 className="text-sm font-semibold">{t("jira.setup.failed")}</h2>
-      ) : null}
+      )}
       <p
         role="status"
         className="mt-1.5 flex max-w-sm items-center gap-2 text-sm leading-6 text-pretty break-words text-muted-foreground"
@@ -216,6 +247,7 @@ function Connecting({ error }: { error: ErrorPayload | null }) {
           size="sm"
           variant="outline"
           className="mt-4"
+          disabled={isAsking}
           onClick={() => void refresh(true)}
         >
           {t("common.actions.retry")}

@@ -31,7 +31,10 @@ export type JiraState = {
   query: string;
   selected: string | null;
   pages: Partial<Record<JiraTab, Cached<JiraPage>>>;
-  /** Never that of another issue than the selected one. */
+  /**
+   * Never that of another issue than the selected one. While none is selected
+   * it can still hold the last one.
+   */
   detail: Cached<JiraIssue> | null;
   /** The numbers of the requests whose answers still count. */
   pending: Partial<Record<Lane, number>>;
@@ -107,6 +110,10 @@ let checking: Promise<void> = Promise.resolve();
 let wish = NO_WISH;
 /** Why the last request of each kind failed, until one succeeds. */
 let failures: Partial<Record<Lane, ErrorPayload>> = {};
+/** Read again, however new the older data is: the last try has failed. */
+const toReadAgain = new Set<Lane>();
+/** The highest number that nobody waits for and that Rust may still work on. */
+let leftOver = 0;
 
 function without<T>(
   entries: Partial<Record<Lane, T>>,
@@ -144,15 +151,26 @@ export const useJiraStore = create<JiraState>((set, get) => {
   const counts = (lane: Lane, number: number) =>
     get().pending[lane] === number;
 
-  const finish = (lane: Lane, result: Partial<JiraState> = {}) =>
+  /** Rust would also end an older one that still counts, so not before that. */
+  const endLeftOver = () => {
+    const isFree = Object.values(get().pending).every((n) => n > leftOver);
+    if (leftOver === 0 || !isFree) return;
+    cancel(leftOver);
+    leftOver = 0;
+  };
+
+  const finish = (lane: Lane, result: Partial<JiraState> = {}) => {
     set(({ pending }) => ({
       ...result,
       pending: without(pending, lane),
       error: firstFailure(),
     }));
+    endLeftOver();
+  };
 
   const succeed = (lane: Lane, result?: Partial<JiraState>) => {
     failures = without(failures, lane);
+    toReadAgain.delete(lane);
     finish(lane, result);
   };
 
@@ -163,6 +181,7 @@ export const useJiraStore = create<JiraState>((set, get) => {
       const isConnection = lane === "check" || neededStep(failure) !== null;
       if (isConnection) isCertain = false;
       failures = { ...failures, [isConnection ? "check" : lane]: failure };
+      toReadAgain.add(lane);
     }
     finish(lane);
   };
@@ -177,12 +196,8 @@ export const useJiraStore = create<JiraState>((set, get) => {
       pending,
     );
     set({ pending: others });
-    // Rust would also end an older one that still counts. Then these end with
-    // the next of their kind, or when the view closes.
-    const through = Math.max(...ended);
-    if (Object.values(others).every((number) => number > through)) {
-      cancel(through);
-    }
+    leftOver = Math.max(leftOver, ...ended);
+    endLeftOver();
   };
 
   const choose = (key: string | null, elsewhere: JiraTarget | null = null) => {
@@ -190,6 +205,7 @@ export const useJiraStore = create<JiraState>((set, get) => {
     if (key !== selected) {
       abandon("detail");
       failures = without(failures, "detail");
+      toReadAgain.delete("detail");
     }
     // Kept without a selection: the same issue is often opened again.
     const isKept = key === null || detail?.value.key === key;
@@ -207,6 +223,7 @@ export const useJiraStore = create<JiraState>((set, get) => {
     if (!isSameSite || known?.generation !== context.generation) {
       abandon("list", "detail");
       failures = {};
+      toReadAgain.clear();
       set({ ...NOTHING_READ, context, error: null });
     }
     // The user can have changed to the site that they were told about.
@@ -242,7 +259,7 @@ export const useJiraStore = create<JiraState>((set, get) => {
 
   const isDue = (lane: "list" | "detail", known?: Cached<unknown> | null) =>
     get().pending[lane] === undefined &&
-    (!known || lane in failures || Date.now() - known.at > MAX_AGE_MS);
+    (!known || toReadAgain.has(lane) || Date.now() - known.at > MAX_AGE_MS);
 
   const readPage = async (force = false, isSecond = false): Promise<void> => {
     const { context, tab, pages } = get();
@@ -332,6 +349,7 @@ export const useJiraStore = create<JiraState>((set, get) => {
       wish = NO_WISH;
       set({ pending: {}, elsewhere: null });
       cancel(lastNumber);
+      leftOver = 0;
     },
 
     refresh: async (force) => {
@@ -352,6 +370,7 @@ export const useJiraStore = create<JiraState>((set, get) => {
       if (tab === get().tab) return;
       abandon("list");
       failures = without(failures, "list");
+      toReadAgain.delete("list");
       set({ tab, error: firstFailure() });
       await turnTo(readPage);
     },
@@ -367,5 +386,7 @@ export function resetJiraStoreForTests(): void {
   isCertain = false;
   wish = NO_WISH;
   failures = {};
+  toReadAgain.clear();
+  leftOver = 0;
   useJiraStore.setState(INITIAL);
 }

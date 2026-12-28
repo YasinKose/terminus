@@ -92,6 +92,31 @@ describe("Setup", () => {
     expect(button("Copied")).toBeVisible();
   });
 
+  it.each([
+    ["JIRA_MISSING", "Install"],
+    ["JIRA_AUTH", "Log in"],
+  ])(
+    "says that it looks again, and opens no second terminal: %s",
+    async (code, label) => {
+      show(code);
+      expect(screen.queryByText("Connecting to Jira…")).toBeNull();
+
+      act(() => useJiraStore.setState({ pending: { check: 1 } }));
+
+      expect(currentStep()).toHaveTextContent("Connecting to Jira…");
+      expect(button(label)).toBeDisabled();
+      fireEvent.click(button(label));
+      expect(runInNewTerminal).not.toHaveBeenCalled();
+    },
+  );
+
+  it("says that it looks again also where no command is offered", () => {
+    show("JIRA_MISSING", "windows");
+    act(() => useJiraStore.setState({ pending: { check: 1 } }));
+    expect(currentStep()).toHaveTextContent("Connecting to Jira…");
+    expect(button("Open the installation page")).toBeEnabled();
+  });
+
   it("does not claim to have copied what was not", async () => {
     useWorkspaceStore.setState({ activeWorkspaceId: null });
     vi.mocked(copyText).mockResolvedValue(false);
@@ -131,6 +156,14 @@ describe("Setup", () => {
     fireEvent.click(button("Retry"));
 
     expect(refresh).toHaveBeenCalledWith(true);
+  });
+
+  it("says one thing at a time while it tries again", () => {
+    show("JIRA_NETWORK");
+    act(() => useJiraStore.setState({ pending: { check: 1 } }));
+    expect(screen.getByRole("status")).toHaveTextContent("Connecting to Jira…");
+    expect(screen.queryByText("Jira could not be read")).toBeNull();
+    expect(button("Retry")).toBeDisabled();
   });
 
   it("shows what the tool said when only that is known", () => {

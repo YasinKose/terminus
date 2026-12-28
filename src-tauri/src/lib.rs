@@ -58,7 +58,10 @@ pub fn run() {
     builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .setup(|app| commands::listen_for_clicks(app.handle()))
+        .setup(|app| {
+            commands::clean_jira_prompts(app.handle());
+            commands::listen_for_clicks(app.handle())
+        })
         .manage(managed_state())
         .manage(commands::SharedFontCatalog::default())
         .manage(commands::UpdateState::default())
@@ -141,6 +144,7 @@ pub fn run() {
             commands::jira_list,
             commands::jira_issue,
             commands::jira_cancel,
+            commands::jira_start,
             commands::open_web_url,
             commands::find_files,
             commands::open_file,

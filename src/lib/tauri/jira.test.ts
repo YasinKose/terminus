@@ -37,4 +37,16 @@ describe("tauriJiraApi", () => {
     await tauriJiraApi.cancel(3);
     expect(invokeMock).toHaveBeenLastCalledWith("jira_cancel", { through: 3 });
   });
+
+  it("starts Claude in a terminal and gives the id of its session", async () => {
+    invokeMock.mockResolvedValue("0b9d6a52-6c1e-4a53-9d0a-0f0c6f4f1a01");
+    const started = tauriJiraApi.start("terminal", "project", "ABC-1", "Text");
+    await expect(started).resolves.toBe("0b9d6a52-6c1e-4a53-9d0a-0f0c6f4f1a01");
+    expect(invokeMock).toHaveBeenLastCalledWith("jira_start", {
+      sessionId: "terminal",
+      projectId: "project",
+      key: "ABC-1",
+      text: "Text",
+    });
+  });
 });

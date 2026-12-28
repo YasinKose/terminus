@@ -1,10 +1,13 @@
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use tauri::State;
+use tauri::{AppHandle, Manager, State};
 
-use crate::jira::{JiraContext, JiraIssue, JiraPage, JiraTab};
+use crate::jira::{
+    can_start, clean_prompts, launch, project_is_gone, JiraContext, JiraIssue, JiraPage, JiraTab,
+};
 use crate::state::{AppState, SharedAppState};
-use crate::ErrorPayload;
+use crate::{AppError, ErrorPayload};
 
 /// Asks `acli` whose Jira it is. Each `number` is higher than those before, and
 /// ends the request of its kind that still runs.
@@ -65,6 +68,49 @@ pub async fn jira_cancel(
     .await
 }
 
+/// Starts Claude with `text`, for the issue `key`, in the terminal `session_id`
+/// that was just opened in the project `project_id`. Gives the id of its session
+/// once it runs, which can take more than a minute. Nothing is typed when the user
+/// has begun to use the terminal.
+#[tauri::command]
+pub async fn jira_start(
+    state: State<'_, SharedAppState>,
+    app: AppHandle,
+    session_id: String,
+    project_id: String,
+    key: String,
+    text: String,
+) -> Result<String, ErrorPayload> {
+    can_start()?;
+    // Now: another shell can take its place while this waits.
+    let session = state.sessions().get_session(&session_id)?;
+    blocking(state, move |state| {
+        let project = state.with_repository(&app, |repo| repo.get_project(&project_id))?;
+        let project = project.ok_or_else(project_is_gone)?;
+        let root = Path::new(&project.canonical_path);
+        launch(state, session, root, &prompts_folder(&app)?, &key, &text)
+    })
+    .await
+}
+
+/// Where the texts lie that are on their way to Claude.
+fn prompts_folder(app: &AppHandle) -> Result<PathBuf, AppError> {
+    let data = app.path().app_data_dir();
+    let data = data.map_err(|e| AppError::Message(format!("no folder for data: {e}")))?;
+    Ok(data.join("jira-prompts"))
+}
+
+/// At the start of the app: one that was killed can have left some.
+pub fn clean_jira_prompts(app: &AppHandle) {
+    let cleaned = prompts_folder(app)
+        .map(|folder| clean_prompts(&folder).map_err(|error| error.to_string()))
+        .unwrap_or_else(|error| Err(error.to_string()));
+    // The next start tries it again.
+    if let Err(error) = cleaned {
+        eprintln!("texts for Claude could not be removed: {error}");
+    }
+}
+
 async fn blocking<T: Send + 'static>(
     state: State<'_, SharedAppState>,
     task: impl FnOnce(&AppState) -> Result<T, ErrorPayload> + Send + 'static,
@@ -75,7 +121,7 @@ async fn blocking<T: Send + 'static>(
         Err(ErrorPayload {
             code: "JIRA_PROCESS",
             // Its reason could hold a text of Jira.
-            message: "the work with acli has stopped unexpectedly".into(),
+            message: "the work for Jira has stopped unexpectedly".into(),
             details: None,
             recoverable: true,
         })

@@ -5,6 +5,7 @@ mod adf;
 mod answers;
 mod dates;
 mod run;
+mod start;
 
 use std::time::{Duration, SystemTime};
 
@@ -15,6 +16,8 @@ use crate::pty::LoginEnvironment;
 use crate::ErrorPayload;
 use answers::{Identity, Own, MAX_COMMENTS};
 use run::{valid_key, JiraRuns, Lane, Run};
+use start::Prompts;
+pub use start::{can_start, clean_prompts, launch, project_is_gone};
 
 /// More are not shown.
 const MAX_ROWS: usize = 200;
@@ -134,6 +137,7 @@ pub struct JiraIssue {
 #[derive(Default)]
 pub struct Jira {
     runs: JiraRuns,
+    prompts: Prompts,
     known: Mutex<Known>,
 }
 
@@ -349,9 +353,7 @@ impl Jira {
         key: &str,
         number: u64,
     ) -> Result<JiraIssue, ErrorPayload> {
-        if !valid_key(key) {
-            return Err(error("JIRA_KEY", "this is not the key of an issue"));
-        }
+        checked_key(key)?;
         let run = self.runs.begin(Lane::Detail, number);
         self.expect(context)?;
         let view = ["jira", "workitem", "view", key];
@@ -399,7 +401,15 @@ impl Jira {
     /// Before the app quits.
     pub fn close(&self) {
         self.runs.close();
+        self.prompts.close();
     }
+}
+
+fn checked_key(key: &str) -> Result<(), ErrorPayload> {
+    if valid_key(key) {
+        return Ok(());
+    }
+    Err(error("JIRA_KEY", "this is not the key of an issue"))
 }
 
 fn error(code: &'static str, message: impl Into<String>) -> ErrorPayload {
@@ -418,8 +428,8 @@ fn or_nothing<'de, D: Deserializer<'de>, T: Deserialize<'de> + Default>(
     Ok(Option::deserialize(value)?.unwrap_or_default())
 }
 
-/// The program of `tests/fixtures/jira_cli.rs` in the place of `acli`. What it
-/// does is chosen by the variables that are described there.
+/// The program of `tests/fixtures/jira_cli.rs` in the place of `acli`, `claude`
+/// and `fish`. What it does is chosen by the variables that are described there.
 #[cfg(test)]
 mod stand_in {
     use std::collections::HashMap;
@@ -435,20 +445,28 @@ mod stand_in {
     /// Only against waiting forever: a loaded computer can be slow.
     const PATIENCE: Duration = Duration::from_secs(40);
 
-    /// Where it is. Built once for all tests.
-    fn folder() -> &'static Path {
+    /// Where they are. Built once for all tests.
+    pub fn folder() -> &'static Path {
         static FOLDER: OnceLock<TempDir> = OnceLock::new();
         let folder = FOLDER.get_or_init(|| {
             let folder = tempfile::tempdir().unwrap();
             let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/jira_cli.rs");
-            let program = format!("acli{}", std::env::consts::EXE_SUFFIX);
+            let program = |name: &str| {
+                let name = format!("{name}{}", std::env::consts::EXE_SUFFIX);
+                folder.path().join(name)
+            };
             let compiler = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
             let built = Command::new(compiler)
                 .args(["--edition", "2021", "-o"])
-                .args([&folder.path().join(program), &source])
+                .args([&program("acli"), &source])
                 .status()
                 .unwrap();
             assert!(built.success());
+            // Not copies: Linux starts no program that somebody still writes, and
+            // other tests start theirs meanwhile.
+            for name in ["claude", "fish"] {
+                std::fs::hard_link(program("acli"), program(name)).unwrap();
+            }
             folder
         });
         folder.path()

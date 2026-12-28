@@ -9,6 +9,8 @@ import type {
 } from "@/lib/tauri/jira";
 
 export const SITE = "https://example.atlassian.net";
+/** Of the session that a start gives. */
+export const CLAUDE_ID = "0b9d6a52-6c1e-4a53-9d0a-0f0c6f4f1a01";
 export const OTHER_SITE = "https://other.atlassian.net";
 
 /** A new `generation` is another account. */
@@ -76,5 +78,6 @@ export function fakeJiraApi() {
     ),
     issue: vi.fn<JiraApi["issue"]>(async (_context, key) => jiraIssue(key)),
     cancel: vi.fn<JiraApi["cancel"]>(async () => undefined),
+    start: vi.fn<JiraApi["start"]>(async () => CLAUDE_ID),
   };
 }

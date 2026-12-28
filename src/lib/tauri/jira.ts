@@ -75,6 +75,28 @@ export interface JiraApi {
   issue(context: JiraContext, key: string, number: number): Promise<JiraIssue>;
   /** Ends the request with this number, and all those before it. */
   cancel(through: number): Promise<void>;
+  /**
+   * Starts Claude with exactly this text in a terminal that was just opened in the
+   * folder of the project. Gives the id of its session once it runs, which can
+   * take more than a minute. `cancel` does not end that; closing the terminal
+   * does. The terminal stays open whatever comes of it.
+   *
+   * After `JIRA_START_UNCONFIRMED` the command was typed, but Claude was not seen;
+   * it can still come up. After any other error nothing was typed:
+   * - `JIRA_START_INPUT`: the user has typed something there.
+   * - `JIRA_START_BUSY`: it came to no prompt, or was closed or restarted.
+   * - `JIRA_START_SHELL`: it has no sh, bash, zsh, or fish from 3.4 on.
+   * - `JIRA_START_FOLDER`: it is not in the folder of the project.
+   * - `JIRA_START_FILE`: the text could not be written to the disk.
+   * - `JIRA_START_TEXT`: not a text that `prepare` calls valid.
+   * - `JIRA_START_UNSUPPORTED`: on Windows.
+   */
+  start(
+    sessionId: string,
+    projectId: string,
+    key: string,
+    text: string,
+  ): Promise<string>;
 }
 
 export const tauriJiraApi: JiraApi = {
@@ -84,4 +106,6 @@ export const tauriJiraApi: JiraApi = {
   issue: (context, key, number) =>
     invoke<JiraIssue>("jira_issue", { context, key, number }),
   cancel: (through) => invoke<void>("jira_cancel", { through }),
+  start: (sessionId, projectId, key, text) =>
+    invoke<string>("jira_start", { sessionId, projectId, key, text }),
 };

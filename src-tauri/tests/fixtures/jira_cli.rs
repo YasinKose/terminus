@@ -5,6 +5,9 @@
 //! rustc --edition 2021 jira_cli.rs -o acli
 //! ```
 //!
+//! Built as `claude` it stands in for Claude Code in a terminal, and as `fish` for
+//! that shell, see [`claude`] and [`fish`].
+//!
 //! What it does is chosen by variables. Without them it says nothing and ends
 //! well.
 //!
@@ -27,7 +30,11 @@
 //! - `JIRA_CLI_FILLS`: two numbers, `out,err`. It says so many bytes there.
 //! - `JIRA_CLI_HOLD`: it ends only when a file with this name is in the folder
 //!   for the notes.
-//! - `JIRA_CLI_DELAY`: it ends only after so many milliseconds more.
+//! - `JIRA_CLI_DELAY`: it ends only after so many milliseconds more. As `claude`
+//!   it waits so long before it says that it runs.
+//! - `JIRA_CLI_SESSION`: as `claude`, the session that it says it has open. It is
+//!   the one that it was told to open without this.
+//! - `JIRA_CLI_FISH`: as `fish`, what it says about its version.
 
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -41,6 +48,13 @@ const MAX_HOLD: Duration = Duration::from_secs(120);
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    let program = std::env::current_exe().unwrap();
+    match program.file_stem().and_then(|name| name.to_str()) {
+        Some("claude") => return claude(&args),
+        #[cfg(unix)]
+        Some("fish") => return fish(&args),
+        _ => {}
+    }
     if args == [DESCENDANT] {
         hold(DESCENDANT);
         return ExitCode::SUCCESS;
@@ -63,6 +77,63 @@ fn main() -> ExitCode {
     }
     note("ended", std::process::id(), &args);
     code
+}
+
+/// Notes its folder and what it was given in the file `claude`, with a NUL after
+/// each, which none of them can hold. Then it writes what Claude Code writes about
+/// itself, and stays until Ctrl+C or the end of the terminal. It never does so in
+/// the records of the user: `CLAUDE_CONFIG_DIR` has to name a folder.
+fn claude(args: &[String]) -> ExitCode {
+    let config = PathBuf::from(std::env::var_os("CLAUDE_CONFIG_DIR").unwrap());
+    if let Some(folder) = notes() {
+        let here = std::env::current_dir().unwrap().display().to_string();
+        let given = [&[here], args].concat().join("\0") + "\0";
+        // Under another name first, so that nobody reads a part of it.
+        std::fs::write(folder.join("claude.new"), given).unwrap();
+        std::fs::rename(folder.join("claude.new"), folder.join("claude")).unwrap();
+    }
+    if let Some(delay) = variable("DELAY") {
+        std::thread::sleep(Duration::from_millis(delay.parse().unwrap()));
+    }
+    let told = args
+        .windows(2)
+        .find(|pair| ["--session-id", "--resume"].contains(&pair[0].as_str()))
+        .map(|pair| pair[1].clone());
+    let session = variable("SESSION").or(told).unwrap();
+    // The first Claude makes them.
+    for folder in ["projects", "sessions"] {
+        std::fs::create_dir_all(config.join(folder)).unwrap();
+    }
+    let process = std::process::id();
+    let about = format!(
+        r#"{{"pid":{process},"sessionId":"{session}","kind":"interactive","entrypoint":"cli","status":"idle"}}"#
+    );
+    let file = config.join("sessions").join(format!("{process}.json"));
+    std::fs::write(file, about).unwrap();
+    println!("ready");
+    let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
+    ExitCode::SUCCESS
+}
+
+/// Says its version, or asks for one command with the terminal set as fish does,
+/// and becomes that.
+#[cfg(unix)]
+fn fish(args: &[String]) -> ExitCode {
+    use std::io::Read;
+    use std::os::unix::process::CommandExt;
+
+    if args == ["--version"] {
+        println!("{}", variable("FISH").unwrap_or_default());
+        return ExitCode::SUCCESS;
+    }
+    let set = |modes: &[&str]| assert!(Command::new("stty").args(modes).status().unwrap().success());
+    set(&["-icanon", "-echo", "-icrnl", "isig", "opost"]);
+    let keys = std::io::stdin().bytes().map(Result::unwrap);
+    let command: Vec<u8> = keys.take_while(|key| *key != b'\r').collect();
+    set(&["sane"]);
+    let command = format!("exec {}", String::from_utf8(command).unwrap());
+    let error = Command::new("/bin/sh").args(["-c", &command]).exec();
+    panic!("{error}");
 }
 
 fn variable(name: &str) -> Option<String> {

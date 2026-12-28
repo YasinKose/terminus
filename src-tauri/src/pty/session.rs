@@ -1013,7 +1013,8 @@ impl PtySession {
         })
     }
 
-    fn at_prompt(&self) -> bool {
+    /// Whether the shell tells that it waits for a command.
+    pub(crate) fn at_prompt(&self) -> bool {
         self.prompt().is_some()
     }
 

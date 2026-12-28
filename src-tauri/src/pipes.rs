@@ -97,14 +97,11 @@ impl ChildGroup {
 }
 
 /// For what is still in the pipe when a program has ended.
-#[cfg(any(windows, test))]
 const LAST_WORDS: Duration = Duration::from_millis(500);
-#[cfg(any(windows, test))]
 const MAX_SAID_BYTES: usize = 1024 * 1024;
 
 /// What a short command says within `patience`, or until `is_enough`. It is
 /// ended then: it can wait for something that it started, or never end.
-#[cfg(any(windows, test))]
 pub(crate) fn said_by(
     mut command: Command,
     patience: Duration,

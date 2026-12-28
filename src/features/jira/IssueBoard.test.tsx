@@ -702,6 +702,33 @@ describe("a card that was dropped", () => {
     expect(screen.getByRole("region", { name: "Jira" })).toHaveFocus();
   });
 
+  it("is brought into sight with its question", async () => {
+    const seen = vi.fn();
+    Element.prototype.scrollIntoView = function (this: Element) {
+      seen(this.querySelector("[data-jira-question]") !== null && this.tagName);
+    };
+    try {
+      await show();
+      drop("ABC-1", "In Review");
+      expect(seen).toHaveBeenCalledWith("LI");
+    } finally {
+      Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+    }
+  });
+
+  it("takes no keyboard when the user comes back to its tab", async () => {
+    const { user } = await show();
+    answersLater();
+    drop("ABC-1", "In Review");
+    await user.click(answer("Change"));
+    await act(() => jira().changeTab("team"));
+    const search = screen.getByRole("textbox", { name: /Search/ });
+    act(() => search.focus());
+    await act(() => jira().changeTab("assigned"));
+    expect(question()).toHaveTextContent("Changing…");
+    expect(search).toHaveFocus();
+  });
+
   it("goes back when an issue covers the board", async () => {
     stubWorkspaceWidth(500);
     await show();

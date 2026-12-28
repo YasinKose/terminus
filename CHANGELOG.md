@@ -1,5 +1,47 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- A small editor beside the terminals: open, change, and save text files of the
+  project. Show it with the button in the title bar, **⌘E** (elsewhere
+  Ctrl+Shift+E), or the command palette. Open files from its tree or from the Git
+  panel. It has tabs, search and replace, and folding.
+- A file is written only when you save it: with **⌘S** (elsewhere Ctrl+S) in the
+  text, or with **Save** when Terminus asks before it closes.
+- Terminus asks before unsaved text is lost: when you close its tab or project,
+  quit, or install an update. It cannot ask when the system ends it (logging out,
+  shutting down, **Quit** in the menu of the Dock icon, a crash). The text is
+  lost then.
+- Changes from outside are shown while the editor is on screen; Terminus looks
+  every few seconds. With changes of your own it asks you and can show the
+  difference. A save does not replace a newer version of the file without asking
+  you; only what another program writes in the very moment of the save can be
+  lost. When a file is deleted outside while it is open, saving asks before it
+  creates the file again.
+- Moving left from the editor goes to the terminal, and moving right from the
+  last terminal goes into the editor.
+- Limits:
+  - Text files in UTF-8 up to 2 MiB; other files are not shown.
+  - Files with mixed line endings, files that you may not change, and files that
+    were deleted before you opened them (shown as in the last commit) are read
+    only.
+  - A folder shows up to 2,000 entries, and nothing inside of `.git`.
+  - Files cannot be created, renamed, or deleted.
+  - Open files are not opened again after a restart.
+  - A save keeps the permissions of a file, but not its owner, group, access
+    lists, Finder tags, or other hard links to it.
+  - A file that was deleted outside cannot be created again on a file system
+    without hard links, such as exFAT.
+
+### Changed
+
+- A file that you open from the Git panel now stands beside the terminals and can
+  be changed. It covers them only when there is no room for both.
+- The shortcut that closes a terminal closes the open file instead when the
+  keyboard is in the editor or the editor covers the terminals.
+
 ## 0.7.1 — 2026-12-26
 
 ### Changed

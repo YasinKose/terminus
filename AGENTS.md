@@ -4,7 +4,7 @@
 
 **v0.1 (agent-closed core):** macOS-first local terminal workspace (projects → workspaces → split panes). Not an IDE.
 
-**v0.2 (active):** multi-OS + Git UI (light) + tasks + snippets + optional tmux bridge + in-app updates.  
+**v0.2 (active):** multi-OS + Git UI (light) + tasks + snippets + optional tmux bridge + in-app updates + a small editor beside the terminals.  
 **v0.3+:** SSH/remote, AI, notarization/Homebrew, etc. — park until designed.
 
 Repository-level product boundaries live in this file and `CLAUDE.md`.
@@ -58,7 +58,13 @@ cargo test --manifest-path src-tauri/Cargo.toml
 ## Scope discipline
 
 - Keep v0.2 focused on multi-OS local terminals, light Git, tasks, snippets,
-  and the optional tmux bridge.
-- SSH/remote, AI, notarization, distribution channels, plugins, and editor
-  surfaces require explicit product design before implementation.
+  the optional tmux bridge, and the small editor.
+- The small editor opens, changes, and saves text files of the project (UTF-8, up
+  to 2 MiB). No autocompletion, language server, debugger, or file management
+  (create, rename, delete). Only a save that the user asks for writes, and it
+  names the version that the user has seen, so another one is not replaced. Only
+  Rust touches the files, after it has checked the path. The text of files stays
+  out of Zustand. CodeMirror is loaded with the first file, not at start.
+- SSH/remote, AI, notarization, distribution channels, plugins, and IDE surfaces
+  beyond the small editor require explicit product design before implementation.
 - Do not reintroduce tracked `docs/` or `legacy/` trees.

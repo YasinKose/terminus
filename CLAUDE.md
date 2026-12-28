@@ -19,12 +19,19 @@ archived `legacy/` trees are intentionally excluded from version control.
 - AI agents that Terminus starts, coordinates, or decides for; chat; “agent IDE”  
 - Custom Terminus background daemon (product)  
 - Developer ID signing, notarization, Homebrew distribution  
-- Plugin marketplace, editor/IDE surfaces  
+- Plugin marketplace, IDE surfaces beyond the small editor  
 
 ### In v0.2 (allowed — design first)
 
 - Multi-OS runtime  
 - Git UI (light workbench)  
+- **Small editor** beside the terminals: open, change, and save text files of the
+  project (UTF-8, up to 2 MiB). No autocompletion, language server, debugger, or
+  file management (create, rename, delete). Rules for later work: only a save
+  that the user asks for writes, and it names the version that the user has seen,
+  so another one is not replaced; only Rust touches the files, after it has
+  checked the path; the text of files stays out of Zustand; CodeMirror is loaded
+  with the first file, not at start.
 - Tasks, snippets (+ optional Makefile import)  
 - Optional tmux **bridge** (user’s tmux; not a Terminus daemon)
 - In-app updates from signed GitHub releases: explicit download and install,

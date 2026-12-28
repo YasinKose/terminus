@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
@@ -55,6 +55,19 @@ describe("App", () => {
   it("renders the empty project state", () => {
     render(<App autoBootstrap={false} />);
     expect(screen.getByRole("button", { name: /open project/i })).toBeVisible();
+  });
+
+  it("never offers to reload the page, which would lose unsaved text", () => {
+    const { unmount } = render(<App autoBootstrap={false} />);
+    const press = () => fireEvent.contextMenu(screen.getByRole("heading"));
+    expect(press()).toBe(false);
+    unmount();
+    // Also when something went wrong, and while Terminus starts.
+    act(() => {
+      useRecoveryStore.setState({ status: { kind: "loading" } });
+    });
+    render(<App interceptWindowClose={false} />);
+    expect(fireEvent.contextMenu(screen.getByRole("main"))).toBe(false);
   });
 
   it("rerenders the empty project state in Turkish", async () => {

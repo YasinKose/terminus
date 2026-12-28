@@ -19,6 +19,14 @@ describe("desktop platform configuration", () => {
     expect(config.bundle.targets).toBe("all");
   });
 
+  it("does not reload the page on Windows, which would lose unsaved text", () => {
+    // F5 and Ctrl+R are keys of the browser there. Now they go to the terminal.
+    const { windows } = json("src-tauri/tauri.conf.json").app;
+    expect(windows[0].browserAcceleratorKeys).toBe(false);
+    // Its windows would replace the shared ones.
+    expect(json("src-tauri/tauri.windows.conf.json").app?.windows).toBeUndefined();
+  });
+
   it("isolates macOS overlay chrome from Linux and Windows bundles", () => {
     const mac = json("src-tauri/tauri.macos.conf.json");
     const linux = json("src-tauri/tauri.linux.conf.json");

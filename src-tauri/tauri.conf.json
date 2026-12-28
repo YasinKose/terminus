@@ -20,7 +20,8 @@
         "minHeight": 520,
         "resizable": true,
         "fullscreen": false,
-        "decorations": true
+        "decorations": true,
+        "browserAcceleratorKeys": false
       }
     ],
     "security": {

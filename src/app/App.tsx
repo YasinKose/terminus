@@ -22,6 +22,7 @@ import { useCloseRequestStore } from "@/stores/closeRequestStore";
 import { Spinner } from "@/components/Spinner";
 import { Button } from "@/components/ui/button";
 import { reportError } from "@/lib/errors";
+import { keepWebViewMenuAway } from "@/lib/utils/webViewMenu";
 import { useTranslation } from "react-i18next";
 
 export type AppProps = {
@@ -42,6 +43,8 @@ export function App({
   const bootstrap = useProjectStore((s) => s.bootstrap);
   const applyReadyState = useProjectStore((s) => s.applyReadyState);
   const recoveryStatus = useRecoveryStore((s) => s.status);
+
+  useEffect(keepWebViewMenuAway, []);
 
   useEffect(() => {
     if (!autoBootstrap || bootstrapped) return;

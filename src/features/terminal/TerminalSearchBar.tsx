@@ -1,6 +1,7 @@
 import { CaretDownIcon, CaretUpIcon, XIcon } from "@/components/icons";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { preventWebViewMenu } from "@/lib/utils/webViewMenu";
 import type {
   TerminalRuntimeHandle,
   TerminalSearchDirection,
@@ -74,7 +75,11 @@ export function TerminalSearchBar({
       role="search"
       className="absolute top-2 right-3 z-10 flex items-center gap-1 rounded-lg border border-border bg-surface-raised px-2 py-1 shadow-panel"
       // The menu of the terminal would paste into that, and not in here.
-      onContextMenu={(event) => event.stopPropagation()}
+      onContextMenu={(event) => {
+        event.stopPropagation();
+        // The page does not see it any more.
+        preventWebViewMenu(event.nativeEvent);
+      }}
     >
       <input
         ref={inputRef}

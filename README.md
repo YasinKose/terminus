@@ -151,13 +151,14 @@ Linux `.deb` installations are told about new versions but are updated by hand.
 - **Everything with the mouse too** — the right mouse button on a terminal
   copies, pastes, opens links and files, shows its folder, and moves it.
 - **A small editor beside the terminals** — open, change, and save text files of
-  the project. Show it with the button in the title bar, **⌘E** (elsewhere
-  Ctrl+Shift+E), or the command palette, and open files from its tree or from the
-  Git panel. A file is written only when you save it: with **⌘S** (elsewhere
-  Ctrl+S) in the text, or with *Save* when Terminus asks before it closes.
-  Terminus asks before unsaved text is lost, but it cannot ask when the system
-  ends it (logging out, shutting down, *Quit* in the menu of the Dock icon, a
-  crash). Open files are not opened again after a restart.
+  the project, with syntax highlighting, search and replace, and folding. Show it
+  with the button in the title bar, **⌘E** (elsewhere Ctrl+Shift+E), or the
+  command palette, and open files from its tree or from the Git panel. A file is
+  written only when you save it: with **⌘S** (elsewhere Ctrl+S) in the text, or
+  with *Save* when Terminus asks before it closes. Terminus asks before unsaved
+  text is lost, but it cannot ask when the system ends it (logging out, shutting
+  down, *Quit* in the menu of the Dock icon, a crash). Open files are not opened
+  again after a restart.
 - **Changes from outside** — while the editor is on screen, Terminus looks for
   them every few seconds and shows them. When you have changes of your own, it
   asks you and can show the difference. A save does not replace a newer version
@@ -167,11 +168,12 @@ Linux `.deb` installations are told about new versions but are updated by hand.
 - **Limits of the editor** — text files in UTF-8 up to 2 MiB; other files are not
   shown. Files with mixed line endings, files that you may not change, and files
   that were deleted before you opened them (shown as in the last commit) are read
-  only. A folder shows up to 2,000 entries, and nothing
-  inside of `.git`. It cannot create, rename, or delete files. A save keeps the
-  permissions of a file, but not its owner, group, access lists, Finder tags, or
-  other hard links to it. A file that was deleted outside cannot be created again
-  on a file system without hard links, such as exFAT.
+  only. A folder shows up to 2,000 entries, and nothing inside of `.git`. It makes
+  no new files, and does not rename or delete any; only a file that was deleted
+  while it was open can be created again. A save keeps the permissions of a file,
+  but not its owner, group, access lists, Finder tags, or other hard links to it.
+  A file that was deleted outside cannot be created again on a file system without
+  hard links, such as exFAT.
 - **Project-local tasks** — maintain a small board stored with the project.
 - **Reusable snippets** — manage snippets, discover optional Makefile targets,
   and run them in the focused or in a new terminal, or only write them there.

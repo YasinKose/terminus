@@ -7,7 +7,7 @@
 - A small editor beside the terminals: open, change, and save text files of the
   project. Show it with the button in the title bar, **⌘E** (elsewhere
   Ctrl+Shift+E), or the command palette. Open files from its tree or from the Git
-  panel. It has tabs, search and replace, and folding.
+  panel. It has tabs, syntax highlighting, search and replace, and folding.
 - A file is written only when you save it: with **⌘S** (elsewhere Ctrl+S) in the
   text, or with **Save** when Terminus asks before it closes.
 - Terminus asks before unsaved text is lost: when you close its tab or project,
@@ -28,7 +28,8 @@
     were deleted before you opened them (shown as in the last commit) are read
     only.
   - A folder shows up to 2,000 entries, and nothing inside of `.git`.
-  - Files cannot be created, renamed, or deleted.
+  - It makes no new files, and does not rename or delete any. Only a file that
+    was deleted while it was open can be created again.
   - Open files are not opened again after a restart.
   - A save keeps the permissions of a file, but not its owner, group, access
     lists, Finder tags, or other hard links to it.
@@ -40,7 +41,8 @@
 - A file that you open from the Git panel now stands beside the terminals and can
   be changed. It covers them only when there is no room for both.
 - The shortcut that closes a terminal closes the open file instead when the
-  keyboard is in the editor or the editor covers the terminals.
+  keyboard is in the editor or the editor covers the terminals. When no file is
+  open, it closes the editor.
 
 ## 0.7.1 — 2026-12-26
 

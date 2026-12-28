@@ -352,7 +352,6 @@ export function AppShell({
                             void openFile(
                               { projectId: activeProjectId, root },
                               file.path,
-                              file.status,
                             );
                             focusEditor();
                           }}

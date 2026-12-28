@@ -219,7 +219,7 @@
         "splitHorizontal": "“Yeni terminal” ile aynı işi yapar: sağa bir terminal daha açar.",
         "splitVertical": "Bulunduğunuz terminalin altına, aynı klasörde yeni bir terminal açar.",
         "hidePane": "Terminali ekrandan kaldırır, içinde çalışanlar devam eder. Soldaki listeden geri getirirsiniz.",
-        "closePane": "Terminali kapatır, içinde çalışanlar sonlanır; tmux’takiler devam eder. Onay açıksa önce sorar. Düzenleyicideyken veya düzenleyici terminalleri örtüyorsa bunun yerine açık dosyayı kapatır.",
+        "closePane": "Terminali kapatır, içinde çalışanlar sonlanır; tmux’takiler devam eder. Onay açıksa önce sorar. Düzenleyicideyken veya düzenleyici terminalleri örtüyorsa bunun yerine açık dosyayı, açık dosya yoksa düzenleyiciyi kapatır.",
         "switchTerminal": "Kısa basış, son kullandığınız terminale götürür. Son tuş dışındakileri basılı tutarsanız tüm terminaller listelenir; son tuşa her basışta ilerlersiniz, ötekileri bırakınca seçilene geçilir. Shift geriye gider.",
         "previousTerminal": "Listeden, bir bildirimden veya aramadan geçtiyseniz, geldiğiniz terminale döner. Yeniden basınca ondan öncekine gider.",
         "focusPaneLeft": "Ekranda solda duran terminale geçer. Düzenleyiciden yanındaki terminale döner.",
@@ -621,7 +621,7 @@
       "title_other": "{{count}} dosya kaydedilsin mi?",
       "description": "Kaydetmezseniz değişiklikleriniz kaybolur.",
       "more": "ve {{count}} dosya daha",
-      "discard": "Kaydetme",
+      "discard": "Değişiklikleri at",
       "slow": "Kaydetme beklenenden uzun sürüyor. İptal ederseniz hiçbir şey kapanmaz, metniniz burada kalır."
     },
     "search": {

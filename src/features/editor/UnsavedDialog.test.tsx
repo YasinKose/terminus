@@ -191,7 +191,7 @@ it("has its words in Turkish", async () => {
   ).toBeVisible();
   const { getAllByRole } = within(screen.getByRole("alertdialog"));
   expect(getAllByRole("button").map((item) => item.textContent)).toEqual([
-    "Kaydetme",
+    "Değişiklikleri at",
     "İptal",
     "Kaydet",
   ]);

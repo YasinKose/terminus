@@ -31,8 +31,6 @@ export type EditorTab = {
   projectId: string;
   root: string;
   path: string;
-  /** What the Git panel said about the file when it was opened there. */
-  gitStatus: string | null;
   phase: "loading" | "ready" | "failed";
   /** For the user: why it could not be read, or was not saved. */
   problem: string | null;
@@ -89,12 +87,7 @@ export type EditorStoreState = {
   setOpen: (isOpen: boolean) => void;
   setShare: (share: number) => void;
   setWantsTree: (wants: boolean) => void;
-  /** Without a `gitStatus` the known one stays. */
-  openFile: (
-    place: EditorPlace,
-    path: string,
-    gitStatus?: string | null,
-  ) => Promise<void>;
+  openFile: (place: EditorPlace, path: string) => Promise<void>;
   selectTab: (id: string) => void;
   /** Asks nothing: unsaved text is gone. */
   dropTab: (id: string) => void;
@@ -128,7 +121,7 @@ let api: EditorApi = tauriEditorApi;
 export const editorApi = (): EditorApi => api;
 
 type Documents = typeof import("./documents");
-/** CodeMirror comes with the first file, not when Terminus starts. */
+/** CodeMirror is loaded when the editor is first shown, not at start. */
 let documents: Documents | null = null;
 const loadDocuments = async (): Promise<Documents> =>
   (documents ??= await import("./documents"));
@@ -389,7 +382,7 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
     saveSetting(TREE_KEY, wantsTree);
   },
 
-  openFile: async (place, path, gitStatus) => {
+  openFile: async (place, path) => {
     const { projectId, root } = place;
     const key = fileKey({ root, path });
     const known = get().tabs.find(
@@ -402,7 +395,6 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
         projectId,
         root,
         path,
-        gitStatus: null,
         phase: "loading",
         problem: null,
         file: null,
@@ -415,7 +407,6 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
       };
       set((s) => ({ tabs: [...s.tabs, tab] }));
     }
-    if (gitStatus !== undefined) change(id, { gitStatus });
     get().selectTab(id);
     get().setOpen(true);
     if (known && known.phase !== "failed") return;

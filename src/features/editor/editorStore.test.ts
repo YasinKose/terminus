@@ -102,7 +102,7 @@ describe("opening files", () => {
   it("shows the text of a file with what Save expects", async () => {
     store().setOpen(false);
     useEditorStore.setState({ openedLast: "panel" });
-    await store().openFile(shop, "a.ts", "modified");
+    await store().openFile(shop, "a.ts");
 
     expect(api.read).toHaveBeenCalledExactlyOnceWith(shop, "a.ts");
     const tab = tabFor("a.ts");
@@ -111,7 +111,6 @@ describe("opening files", () => {
       projectId: "shop",
       root: "/shop",
       path: "a.ts",
-      gitStatus: "modified",
       phase: "ready",
       problem: null,
       file: {
@@ -139,7 +138,7 @@ describe("opening files", () => {
   it("has one tab and one read for a file, also while it loads", async () => {
     const reading = deferred<TextFile>();
     api.read.mockReturnValueOnce(reading.promise);
-    const first = store().openFile(shop, "a.ts", "modified");
+    const first = store().openFile(shop, "a.ts");
     expect(tabFor("a.ts").phase).toBe("loading");
     const second = store().openFile(shop, "a.ts");
     reading.resolve(fileOf("a.ts"));
@@ -154,14 +153,6 @@ describe("opening files", () => {
     expect(api.read).toHaveBeenCalledTimes(2);
     expect(store().selected).toEqual({ shop: tabFor("a.ts").id });
     expect(store().isOpen).toBe(true);
-  });
-
-  it("notes a new Git status and keeps the known one without", async () => {
-    await store().openFile(shop, "a.ts", "modified");
-    await store().openFile(shop, "a.ts");
-    expect(tabFor("a.ts").gitStatus).toBe("modified");
-    await store().openFile(shop, "a.ts", null);
-    expect(tabFor("a.ts").gitStatus).toBeNull();
   });
 
   it("tells the same path in another worktree or project apart", async () => {
@@ -185,9 +176,9 @@ describe("opening files", () => {
       on("macos");
       const place = at("/işler".normalize("NFD"));
       const id = await open(apart, place);
-      await store().openFile(at("/işler".normalize("NFC")), together, "added");
+      await store().openFile(at("/işler".normalize("NFC")), together);
       expect(store().tabs).toMatchObject([
-        { id, root: place.root, path: apart, gitStatus: "added" },
+        { id, root: place.root, path: apart },
       ]);
       expect(api.read).toHaveBeenCalledExactlyOnceWith(place, apart);
       await open("other.md");

@@ -86,6 +86,21 @@ describe("rowsOf", () => {
     ).toEqual(["problem "]);
   });
 
+  it("has every entry of the largest folder, and then the row about the rest", () => {
+    const entries = Array.from({ length: 2000 }, (_, n) => entry(`f${n}`));
+    const rows = rowsOf({
+      folders: { "": listing(folder("test")), test: { entries, isCut: true } },
+      opened: { test: true },
+      problems: {},
+    });
+    expect(paths(rows)).toEqual([
+      "test",
+      ...entries.map(({ name }) => `test/${name}`),
+      "cut test",
+    ]);
+    expect(rows[2000]).toMatchObject({ position: 2000, count: 2000, level: 2 });
+  });
+
   it("takes no folder for opened because of its name", () => {
     const names = ["__proto__", "constructor", "toString"];
     const folders = { "": listing(...names.map((name) => folder(name))) };

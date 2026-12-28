@@ -125,15 +125,26 @@ describe("rows", () => {
     expect(disk.list).toHaveBeenCalledOnce();
   });
 
-  it("say that a folder has more than it shows", async () => {
-    folders["/shop/test"] = Array.from({ length: 2001 }, (_, n) => `f${n}`);
+  it("are all drawn, and say that a folder has more than it shows", async () => {
     await show();
     const test = item("test");
-    await userEvent.click(test);
-    // By role, jsdom would look at the styles of each.
-    expect(tree().querySelectorAll("[role=treeitem]")).toHaveLength(2004);
-    expect(screen.getByText(/first 2,000/)).toBeVisible();
+    const shown = tree();
+    // More than the 500 of the Git panel. Drawing the 2,000 that a folder can
+    // have takes too long here: the test of `rowsOf` has them.
+    const plain = { isFolder: false, isIgnored: false, opens: true };
+    const entries = Array.from({ length: 600 }, (_, n) => ({
+      ...plain,
+      name: `f${n}`,
+    }));
+    disk.list.mockResolvedValueOnce({ entries, isCut: true });
+    fireEvent.click(test);
+    await settle();
+    // Neither by role nor by text: that would look at every row.
+    expect(shown.querySelectorAll("[role=treeitem]")).toHaveLength(604);
     expect(test).toHaveAccessibleDescription(/first 2,000/);
+    const note = document.getElementById(test.getAttribute("aria-describedby")!);
+    expect(note).toBeVisible();
+    expect(note?.previousElementSibling).toHaveTextContent("f599");
   });
 
   it("say why a folder cannot be read, in its place", async () => {

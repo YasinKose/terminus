@@ -4,7 +4,7 @@ import { Spinner } from "@/components/Spinner";
 import { Button } from "@/components/ui/button";
 import type { JiraPage } from "@/lib/tauri/jira";
 import { openWebUrl } from "@/lib/tauri/links";
-import { useJiraStore } from "./jiraStore";
+import { teamScope, useJiraStore } from "./jiraStore";
 
 /** Why no issue is there. A list that could not be read is not an empty one. */
 export function EmptyList({
@@ -18,6 +18,7 @@ export function EmptyList({
   const tab = useJiraStore((s) => s.tab);
   const query = useJiraStore((s) => s.query.trim());
   const site = useJiraStore((s) => s.context?.site);
+  const scope = useJiraStore(teamScope);
   const { changeTab } = useJiraStore.getState();
 
   if (!page) {
@@ -41,8 +42,8 @@ export function EmptyList({
     return (
       <Message
         action={
-          <Small onClick={() => void changeTab("sprint")}>
-            {t("jira.empty.toSprint")}
+          <Small onClick={() => void changeTab("team")}>
+            {t(`jira.empty.toTeam.${scope}`)}
           </Small>
         }
       >
@@ -50,7 +51,11 @@ export function EmptyList({
       </Message>
     );
   }
-  if (!page.noProjects) return <Message>{t("jira.empty.sprint")}</Message>;
+  if (!page.noProjects) {
+    return (
+      <Message>{t(`jira.empty.team.${page.scope ?? "sprint"}`)}</Message>
+    );
+  }
   return (
     <Message
       action={

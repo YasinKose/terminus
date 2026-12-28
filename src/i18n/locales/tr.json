@@ -1227,7 +1227,12 @@
       "label": "Jira",
       "tabs": "Hangi işler",
       "assigned": "Bana atananlar",
-      "sprint": "Aktif sprint",
+      "team": "Ekip",
+      "teamOf": {
+        "sprint": "Projelerinizdeki aktif sprintlerin tüm işleri",
+        "open": "Projelerinizdeki bitmemiş tüm işler",
+        "unknown": "Çalıştığınız projelerde ekibin işleri"
+      },
       "search": "Ara",
       "searchLabel": "İşlerde ara",
       "list": "Liste",
@@ -1242,8 +1247,15 @@
     },
     "empty": {
       "assigned": "Size atanmış açık iş yok.",
-      "toSprint": "Aktif sprinte git",
-      "sprint": "Aktif sprintte iş yok.",
+      "toTeam": {
+        "sprint": "Aktif sprinte git",
+        "open": "Ekibin açık işlerine git",
+        "unknown": "Ekibin işlerine git"
+      },
+      "team": {
+        "sprint": "Aktif sprintte iş yok.",
+        "open": "Projelerinizde açık iş yok."
+      },
       "noProjects": "Size hiç iş atanmamış, bu yüzden hangi projelerin sizin olduğu bilinmiyor."
     },
     "lost": {

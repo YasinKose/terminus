@@ -17,6 +17,7 @@ import {
   jiraRow,
   OTHER_SITE,
   SITE,
+  teamPage,
 } from "@/test/jiraApi";
 import * as detection from "@/platform/detection";
 import { stubWorkspaceWidth } from "@/test/workspaceWidth";
@@ -208,7 +209,7 @@ describe("the list", () => {
     expect(
       screen.getByRole("tab", { name: "Bana atananlar 200+" }),
     ).toBeVisible();
-    expect(screen.getByRole("tab", { name: "Aktif sprint" })).toBeVisible();
+    expect(screen.getByRole("tab", { name: "Ekip" })).toBeVisible();
   });
 
   it("does not draw a row again when another one is chosen", async () => {
@@ -237,13 +238,28 @@ describe("the list", () => {
 
     await user.keyboard("{ArrowRight}");
 
-    const sprint = screen.getByRole("tab", { name: "Active sprint 5" });
-    expect(sprint).toHaveFocus();
-    expect(sprint).toHaveAttribute("aria-selected", "true");
-    expect(api.list.mock.lastCall?.[1]).toBe("sprint");
-    expect(screen.getByRole("tabpanel")).toHaveAccessibleName(
-      "Active sprint 5",
+    const team = screen.getByRole("tab", { name: "Team 5" });
+    expect(team).toHaveFocus();
+    expect(team).toHaveAttribute("aria-selected", "true");
+    expect(api.list.mock.lastCall?.[1]).toBe("team");
+    expect(screen.getByRole("tabpanel")).toHaveAccessibleName("Team 5");
+  });
+
+  it.each([
+    [null, "The issues of your team in the projects you work in"],
+    ["sprint", "All issues of the active sprints in your projects"],
+    ["open", "All unfinished issues in your projects"],
+  ] as const)("tells what the team is shown for %s", async (scope, tip) => {
+    await show();
+    act(() =>
+      useJiraStore.setState(({ pages }) => ({
+        pages: scope
+          ? { ...pages, team: { value: teamPage(scope), at: Date.now() } }
+          : pages,
+      })),
     );
+    act(() => screen.getByRole("tab", { name: /^Team/ }).focus());
+    expect(screen.getByRole("tooltip")).toHaveTextContent(tip);
   });
 });
 
@@ -784,7 +800,7 @@ describe("giving an issue to Claude", () => {
     );
     await show();
     await act(() => jira().select("ABC-1"));
-    await act(() => jira().changeTab("sprint"));
+    await act(() => jira().changeTab("team"));
     expect(box()).toBeVisible();
     // Finished since the list was read.
     api.issue.mockResolvedValue(jiraIssue("ABC-1", { status: DONE }));
@@ -934,25 +950,39 @@ describe("nothing to show", () => {
 
     api.list.mockResolvedValueOnce({ ...jiraPage(), noProjects: true });
     await user.click(
-      screen.getByRole("button", { name: "Go to the active sprint" }),
+      screen.getByRole("button", { name: "Go to the issues of the team" }),
     );
-    expect(jira().tab).toBe("sprint");
+    expect(jira().tab).toBe("team");
     expect(screen.getByText(/No issue was ever assigned to you/)).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Open in Jira" }));
     expect(openWebUrl).toHaveBeenCalledWith(SITE);
 
-    api.list.mockResolvedValueOnce(jiraPage());
-    await act(() => jira().refresh(true));
-    expect(
-      screen.getByText("There are no issues in the active sprint."),
-    ).toBeVisible();
+    for (const [scope, nothing, link] of [
+      [
+        "sprint",
+        "There are no issues in the active sprint.",
+        "Go to the active sprint",
+      ],
+      [
+        "open",
+        "There are no open issues in your projects.",
+        "Go to the open issues of the team",
+      ],
+    ] as const) {
+      api.list.mockResolvedValueOnce(teamPage(scope));
+      await act(() => jira().refresh(true));
+      expect(screen.getByText(nothing)).toBeVisible();
+      await user.click(screen.getByRole("tab", { name: /^Assigned/ }));
+      await user.click(screen.getByRole("button", { name: link }));
+      expect(jira().tab).toBe("team");
+    }
   });
 
   it("is not claimed of a list that could not be read", async () => {
     const { user } = await show();
     api.list.mockRejectedValueOnce(jiraError("JIRA_NETWORK"));
-    await user.click(screen.getByRole("tab", { name: "Active sprint" }));
-    expect(screen.queryByText(/active sprint\./)).toBeNull();
+    await user.click(screen.getByRole("tab", { name: "Team" }));
+    expect(screen.queryByText(/There are no/)).toBeNull();
     expect(
       screen.getByText("This list has not been read yet."),
     ).toBeVisible();

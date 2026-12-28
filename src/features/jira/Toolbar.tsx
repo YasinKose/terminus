@@ -6,12 +6,17 @@ import {
   ListBulletsIcon,
   MagnifyingGlassIcon,
 } from "@/components/icons";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import type { JiraTab } from "@/lib/tauri/jira";
 import { cn } from "@/lib/utils/cn";
 import { JiraButton } from "./JiraButton";
-import { useJiraStore } from "./jiraStore";
+import { teamScope, useJiraStore } from "./jiraStore";
 
-const TABS: JiraTab[] = ["assigned", "sprint"];
+const TABS: JiraTab[] = ["assigned", "team"];
 
 export const tabId = (tab: JiraTab) => `jira-tab-${tab}`;
 
@@ -83,6 +88,7 @@ function Tabs({ panelId }: { panelId: string }) {
   const { t } = useTranslation();
   const chosen = useJiraStore((s) => s.tab);
   const pages = useJiraStore((s) => s.pages);
+  const scope = useJiraStore(teamScope);
   const { changeTab } = useJiraStore.getState();
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
@@ -105,7 +111,7 @@ function Tabs({ panelId }: { panelId: string }) {
         const page = pages[tab]?.value;
         const isChosen = tab === chosen;
         const name = t(`jira.view.${tab}`);
-        return (
+        const button = (
           <button
             key={tab}
             type="button"
@@ -139,6 +145,15 @@ function Tabs({ panelId }: { panelId: string }) {
               </span>
             ) : null}
           </button>
+        );
+        if (tab === "assigned") return button;
+        return (
+          <Tooltip key={tab}>
+            <TooltipTrigger asChild>{button}</TooltipTrigger>
+            <TooltipContent side="bottom" sideOffset={4}>
+              {t(`jira.view.teamOf.${scope}`)}
+            </TooltipContent>
+          </Tooltip>
         );
       })}
     </div>

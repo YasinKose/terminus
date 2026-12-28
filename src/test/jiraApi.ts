@@ -32,7 +32,14 @@ export const jiraPage = (...keys: string[]): JiraPage => ({
   rows: keys.map((key) => jiraRow(key)),
   more: false,
   noProjects: false,
+  scope: null,
 });
+
+/** The second tab of a Jira with sprints, or of one without them. */
+export const teamPage = (
+  scope: JiraPage["scope"],
+  ...keys: string[]
+): JiraPage => ({ ...jiraPage(...keys), scope });
 
 export function jiraIssue(
   key: string,
@@ -63,7 +70,9 @@ export function fakeJiraApi() {
   return {
     check: vi.fn<JiraApi["check"]>(async () => jiraContext()),
     list: vi.fn<JiraApi["list"]>(async (_context, tab) =>
-      tab === "assigned" ? jiraPage("ABC-1", "ABC-2") : jiraPage("ABC-3"),
+      tab === "assigned"
+        ? jiraPage("ABC-1", "ABC-2")
+        : teamPage("sprint", "ABC-3"),
     ),
     issue: vi.fn<JiraApi["issue"]>(async (_context, key) => jiraIssue(key)),
     cancel: vi.fn<JiraApi["cancel"]>(async () => undefined),

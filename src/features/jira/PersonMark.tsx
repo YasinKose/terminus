@@ -14,8 +14,8 @@ const OWN_COLOR = "bg-[oklch(from_var(--primary)_0.79_0.12_h)]";
 
 /** What the user is called in Jira, as far as their issues tell. */
 const useOwnName = () =>
-  useJiraStore(({ pages: { assigned, sprint } }) => {
-    const own = [assigned, sprint].flatMap((page) => page?.value.rows ?? []);
+  useJiraStore(({ pages: { assigned, team } }) => {
+    const own = [assigned, team].flatMap((page) => page?.value.rows ?? []);
     return own.find(({ mine }) => mine)?.assignee ?? null;
   });
 

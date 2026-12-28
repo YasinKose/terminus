@@ -57,6 +57,14 @@ pub(super) fn said(output: Output) -> Result<Vec<u8>, ErrorPayload> {
     ))
 }
 
+/// Whether a query was refused because this Jira knows no sprints. Its sentence
+/// is in the language of the account, but the name of the field is in each.
+pub(super) fn has_no_sprints(error: &ErrorPayload) -> bool {
+    error.code == "JIRA_RESPONSE"
+        && error.message.starts_with("failed to parse JQL query")
+        && error.message.to_lowercase().contains("sprint")
+}
+
 /// Without colours, and without all that nobody sees.
 fn plain(said: &[u8]) -> String {
     let said = String::from_utf8_lossy(said);

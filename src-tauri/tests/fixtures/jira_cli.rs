@@ -21,8 +21,9 @@
 //!   - `JIRA_CLI_COMMENTS`: two numbers, `given,all`. An issue has all of them,
 //!     and gives the first ones; `2,2` without it.
 //!   - `JIRA_CLI_FAILS`: what goes wrong, with commas: there is no `login` or no
-//!     `network`; Jira refuses each `sprint`, `issue` or list of `comments`. Its
-//!     sentences are Turkish with `turkish`, as for an account in that language.
+//!     `network`; Jira refuses each `sprint`, `issue`, list of `comments`, or
+//!     query for `projects`. Its sentences are Turkish with `turkish`, as for an
+//!     account in that language.
 //! - `JIRA_CLI_FILLS`: two numbers, `out,err`. It says so many bytes there.
 //! - `JIRA_CLI_HOLD`: it ends only when a file with this name is in the folder
 //!   for the notes.
@@ -195,6 +196,12 @@ fn search(query: &str, limit: usize) -> Answer {
     }
     let refused = |why: String| Err(format!("failed to parse JQL query: {why}"));
     let is_sprint = query.contains("sprint in openSprints()");
+    if query.starts_with("project in ") && fails("projects") {
+        return refused(sentence(
+            "The value 'ABC' does not exist for the field 'project'.",
+            "'project' alanı için 'ABC' değeri mevcut değil.",
+        ));
+    }
     if is_sprint && fails("sprint") {
         return refused(sentence(
             "Field 'sprint' does not exist or you do not have permission to view it.",

@@ -90,6 +90,10 @@ export function rowOf(
   return rows.find((row) => row.key === key) ?? null;
 }
 
+/** What the second tab is about, as far as it is known. */
+export const teamScope = ({ pages }: Pick<JiraState, "pages">) =>
+  pages.team?.value.scope ?? "unknown";
+
 /** All that belongs to one account, and goes when another one is connected. */
 const NOTHING_READ = {
   pages: {},

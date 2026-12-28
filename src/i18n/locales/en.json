@@ -1229,7 +1229,12 @@
       "label": "Jira",
       "tabs": "Which issues",
       "assigned": "Assigned to me",
-      "sprint": "Active sprint",
+      "team": "Team",
+      "teamOf": {
+        "sprint": "All issues of the active sprints in your projects",
+        "open": "All unfinished issues in your projects",
+        "unknown": "The issues of your team in the projects you work in"
+      },
       "search": "Search",
       "searchLabel": "Search issues",
       "list": "List",
@@ -1244,8 +1249,15 @@
     },
     "empty": {
       "assigned": "No open issues are assigned to you.",
-      "toSprint": "Go to the active sprint",
-      "sprint": "There are no issues in the active sprint.",
+      "toTeam": {
+        "sprint": "Go to the active sprint",
+        "open": "Go to the open issues of the team",
+        "unknown": "Go to the issues of the team"
+      },
+      "team": {
+        "sprint": "There are no issues in the active sprint.",
+        "open": "There are no open issues in your projects."
+      },
       "noProjects": "No issue was ever assigned to you, so it is not known which projects are yours."
     },
     "lost": {

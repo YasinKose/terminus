@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 
-export type JiraTab = "assigned" | "sprint";
+export type JiraTab = "assigned" | "team";
 
 /** Whose Jira it is; the `generation` is another one for another account. */
 export type JiraContext = { site: string; generation: number };
@@ -29,6 +29,11 @@ export type JiraPage = {
   more: boolean;
   /** Nothing was ever assigned to the user, so no project is known. */
   noProjects: boolean;
+  /**
+   * What the page of the team has: all issues of the active sprints, or the open
+   * ones where Jira has no sprints. Null for the other page and without projects.
+   */
+  scope: "sprint" | "open" | null;
 };
 
 export type JiraComment = {

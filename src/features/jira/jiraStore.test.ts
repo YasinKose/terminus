@@ -11,6 +11,7 @@ import {
   jiraRow,
   OTHER_SITE,
   SITE,
+  teamPage,
 } from "@/test/jiraApi";
 import {
   resetJiraStoreForTests,
@@ -97,14 +98,14 @@ describe("opening", () => {
     api.check.mockReturnValueOnce(answer.promise);
     void jira().open();
     void jira().select("ABC-2");
-    void jira().changeTab("sprint");
+    void jira().changeTab("team");
     await settle();
     expect(requests()).toBe(1);
 
     answer.resolve(jiraContext());
     await settle();
 
-    expect(api.list.mock.calls.map(([, tab]) => tab)).toEqual(["sprint"]);
+    expect(api.list.mock.calls.map(([, tab]) => tab)).toEqual(["team"]);
   });
 
   it("is ready for a view that React mounts twice", async () => {
@@ -150,7 +151,7 @@ describe("closing", () => {
     await jira().refresh(false);
     await jira().refresh(true);
     await jira().select("ABC-1");
-    await jira().changeTab("sprint");
+    await jira().changeTab("team");
     expect(requests()).toBe(1);
     expect(jira().context).toBeNull();
   });
@@ -249,13 +250,13 @@ describe("requests", () => {
     api.list.mockReturnValueOnce(assigned.promise);
     void jira().open();
     await settle();
-    await jira().changeTab("sprint");
+    await jira().changeTab("team");
 
     assigned.resolve(jiraPage("ABC-1"));
     await settle();
 
     expect(jira().pages.assigned).toBeUndefined();
-    expect(jira().pages.sprint?.value).toEqual(jiraPage("ABC-3"));
+    expect(jira().pages.team?.value).toEqual(teamPage("sprint", "ABC-3"));
   });
 
   it("are not started again by a window that comes and goes", async () => {
@@ -483,17 +484,17 @@ describe("without a connection", () => {
       const before = requests();
 
       await jira().select("ABC-1");
-      await jira().changeTab("sprint");
+      await jira().changeTab("team");
       expect(requests()).toBe(before);
       expect(jira().selected).toBe("ABC-1");
-      expect(jira().tab).toBe("sprint");
+      expect(jira().tab).toBe("team");
 
       // The user has logged in meanwhile.
       await jira().refresh(true);
       expect(api.check).toHaveBeenCalledTimes(2);
       expect(jira().error).toBeNull();
       expect(jira().detail?.value.key).toBe("ABC-1");
-      expect(jira().pages.sprint).toBeDefined();
+      expect(jira().pages.team).toBeDefined();
     },
   );
 
@@ -650,7 +651,7 @@ describe("what the lists know of an issue", () => {
     await jira().open();
     expect(rowOf(jira(), "ABC-1")?.mine).toBe(true);
     later(1000);
-    await jira().changeTab("sprint");
+    await jira().changeTab("team");
     expect(rowOf(jira(), "ABC-1")?.mine).toBe(false);
     expect(rowOf(jira(), "ABC-2")?.mine).toBe(true);
     expect(rowOf(jira(), "ABC-9")).toBeNull();

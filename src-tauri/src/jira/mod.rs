@@ -6,7 +6,7 @@ mod answers;
 mod dates;
 mod run;
 
-use parking_lot::Mutex;
+use parking_lot::{Mutex, MutexGuard};
 use serde::{Deserialize, Serialize};
 
 use crate::pty::LoginEnvironment;
@@ -26,7 +26,17 @@ const ISSUE_FIELDS: &str = "key,summary,status,issuetype,priority,assignee,paren
 #[serde(rename_all = "lowercase")]
 pub enum JiraTab {
     Assigned,
+    Team,
+}
+
+/// Which issues of the team a page has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum JiraScope {
+    /// All of the active sprints.
     Sprint,
+    /// The unfinished ones: this Jira has no sprints.
+    Open,
 }
 
 /// Whose Jira it is. Another account has another `generation`.
@@ -76,6 +86,8 @@ pub struct JiraPage {
     pub more: bool,
     /// Nothing was ever assigned to the user, so no project is known.
     pub no_projects: bool,
+    /// Only of the team, and only when a project is known.
+    pub scope: Option<JiraScope>,
 }
 
 #[derive(Debug, Serialize)]
@@ -125,6 +137,8 @@ pub struct Jira {
 struct Known {
     who: Option<Identity>,
     generation: u64,
+    /// Jira has refused to look for them. Not every one has sprints.
+    has_no_sprints: bool,
 }
 
 impl Jira {
@@ -145,6 +159,7 @@ impl Jira {
             *known = Known {
                 who: Some(who),
                 generation: known.generation + 1,
+                has_no_sprints: false,
             };
         }
         Ok(JiraContext {
@@ -153,19 +168,21 @@ impl Jira {
         })
     }
 
-    /// Nothing is read for an account that is another one by now, and nothing of
-    /// it is shown for this one.
-    fn expect(&self, context: &JiraContext) -> Result<(), ErrorPayload> {
+    /// What is known of this account, unless it is another one by now.
+    fn known_of(&self, context: &JiraContext) -> Result<MutexGuard<'_, Known>, ErrorPayload> {
         let known = self.known.lock();
-        let is_known = known.generation == context.generation
-            && known
-                .who
-                .as_ref()
-                .is_some_and(|who| who.site == context.site);
+        let is_site = |who: &Identity| who.site == context.site;
+        if known.generation == context.generation && known.who.as_ref().is_some_and(is_site) {
+            return Ok(known);
+        }
         let message = "acli is logged in to another Jira account by now";
-        is_known
-            .then_some(())
-            .ok_or_else(|| error("JIRA_CONTEXT", message))
+        Err(error("JIRA_CONTEXT", message))
+    }
+
+    /// Nothing is read for another account, and nothing of it is shown for this
+    /// one.
+    fn expect(&self, context: &JiraContext) -> Result<(), ErrorPayload> {
+        self.known_of(context).map(drop)
     }
 
     pub fn list(
@@ -179,7 +196,7 @@ impl Jira {
         self.expect(context)?;
         let page = match tab {
             JiraTab::Assigned => self.assigned(&run, env),
-            JiraTab::Sprint => self.sprint(&run, env),
+            JiraTab::Team => self.team(&run, env, context),
         }?;
         self.expect(context)?;
         Ok(page)
@@ -190,27 +207,49 @@ impl Jira {
         self.page(run, env, query, |_| true)
     }
 
-    /// Everybody's issues, also the finished ones.
-    fn sprint(&self, run: &Run, env: &LoginEnvironment) -> Result<JiraPage, ErrorPayload> {
-        let own = self.search(
-            run,
-            env,
-            "assignee = currentUser()",
-            "key,assignee",
-            MAX_OWN,
-        )?;
+    /// Everybody's issues, in the projects in which the user has some.
+    fn team(
+        &self,
+        run: &Run,
+        env: &LoginEnvironment,
+        context: &JiraContext,
+    ) -> Result<JiraPage, ErrorPayload> {
+        let query = "assignee = currentUser()";
+        let own = self.search(run, env, query, "key,assignee", MAX_OWN)?;
         let Some(own) = answers::own(&own)? else {
             return Ok(JiraPage {
                 rows: Vec::new(),
                 more: false,
                 no_projects: true,
+                scope: None,
             });
         };
         // In quotes, as a project can be called like a word of the query. There
         // are none in it: each comes from a key that was looked at.
         let projects = own.projects.join("\",\"");
-        let query = format!("project in (\"{projects}\") AND sprint in openSprints()");
-        self.page(run, env, &query, |id| id == Some(&own.account_id))
+        let read = |scope: JiraScope| {
+            let which = match scope {
+                JiraScope::Sprint => "sprint in openSprints()",
+                JiraScope::Open => "statusCategory != Done",
+            };
+            let query = format!("project in (\"{projects}\") AND {which}");
+            let page = self.page(run, env, &query, |id| id == Some(&own.account_id))?;
+            Ok(JiraPage {
+                scope: Some(scope),
+                ..page
+            })
+        };
+        let has_no_sprints = self.known_of(context)?.has_no_sprints;
+        if !has_no_sprints {
+            match read(JiraScope::Sprint) {
+                Err(error) if answers::has_no_sprints(&error) => {}
+                answer => return answer,
+            }
+        }
+        let page = read(JiraScope::Open)?;
+        // So that the next time only this is asked.
+        self.known_of(context)?.has_no_sprints = true;
+        Ok(page)
     }
 
     fn page(
@@ -229,6 +268,7 @@ impl Jira {
             rows,
             more,
             no_projects: false,
+            scope: None,
         })
     }
 
@@ -547,7 +587,8 @@ mod tests {
 
         // Everybody's issues, in the projects of the user's own ones.
         let before = calls(&stage).len();
-        let page = jira.list(&env("6"), &context, JiraTab::Sprint, 4).unwrap();
+        let page = jira.list(&env("6"), &context, JiraTab::Team, 4).unwrap();
+        assert_eq!(page.scope, Some(JiraScope::Sprint));
         let sprint = r#"project in ("ABC","DEF") AND sprint in openSprints()"#;
         assert_eq!(
             calls(&stage)[before..],
@@ -564,13 +605,69 @@ mod tests {
         assert_eq!(row(2), (None, false));
 
         let before = calls(&stage).len();
-        let empty = jira.list(&env("0"), &context, JiraTab::Sprint, 5).unwrap();
+        let empty = jira.list(&env("0"), &context, JiraTab::Team, 5).unwrap();
         let searches = calls(&stage).len() - before;
         assert!(empty.no_projects && searches == 1);
         assert!(empty.rows.is_empty() && !empty.more);
         let none = jira.list(&env("0"), &context, JiraTab::Assigned, 6);
         let none = none.unwrap();
         assert!(none.rows.is_empty() && !none.no_projects);
+    }
+
+    #[test]
+    fn shows_the_open_work_where_jira_has_no_sprints() {
+        let own = search("assignee = currentUser()", "key,assignee", "100");
+        let of = |rest: &str| {
+            let query = format!(r#"project in ("ABC","DEF") AND {rest}"#);
+            search(&query, ROW_FIELDS, "201")
+        };
+        let sprint = of("sprint in openSprints()");
+        let open = of("statusCategory != Done");
+        for language in ["", ",turkish"] {
+            let stage = Stage::new();
+            let jira = Jira::default();
+            let fails = format!("sprint{language}");
+            let env = |more: &[(&str, &str)]| {
+                let fails = [("JIRA_CLI_FAILS", fails.as_str())];
+                jira_env(&stage, &[&fails, more].concat())
+            };
+            let context = jira.check(&env(&[]), 1).unwrap();
+            let asked = |env: &LoginEnvironment, context: &JiraContext, number: u64| {
+                let before = calls(&stage).len();
+                let page = jira.list(env, context, JiraTab::Team, number).unwrap();
+                (page, calls(&stage).split_off(before))
+            };
+            let (page, first) = asked(&env(&[("JIRA_CLI_ISSUES", "250")]), &context, 2);
+            assert_eq!(page.scope, Some(JiraScope::Open));
+            assert_eq!((page.rows.len(), page.more), (200, true));
+            assert!(page.rows[0].mine && !page.rows[1].mine);
+            assert_eq!(first, [own.clone(), sprint.clone(), open.clone()]);
+
+            // It is not asked again what was refused, but for another account.
+            let (page, second) = asked(&env(&[]), &context, 3);
+            assert_eq!(page.scope, Some(JiraScope::Open));
+            assert_eq!(second, [own.clone(), open.clone()]);
+            let bob = env(&[("JIRA_CLI_EMAIL", "bob@example.com")]);
+            let context = jira.check(&bob, 4).unwrap();
+            let (_, third) = asked(&bob, &context, 5);
+            assert_eq!(third, [own.clone(), sprint.clone(), open.clone()]);
+        }
+    }
+
+    #[test]
+    fn takes_only_the_lack_of_sprints_for_that() {
+        let stage = Stage::new();
+        let jira = Jira::default();
+        let context = jira.check(&jira_env(&stage, &[]), 1).unwrap();
+        for fails in ["projects", "projects,turkish"] {
+            let env = jira_env(&stage, &[("JIRA_CLI_FAILS", fails)]);
+            let before = calls(&stage).len();
+            assert_eq!(
+                code(jira.list(&env, &context, JiraTab::Team, 2)),
+                "JIRA_RESPONSE"
+            );
+            assert_eq!(calls(&stage).len() - before, 2);
+        }
     }
 
     #[test]
@@ -642,7 +739,7 @@ mod tests {
         let context = &jira.check(env, 1).unwrap();
         std::thread::scope(|scope| {
             let held = jira_env(&stage, &[("JIRA_CLI_HOLD", "own")]);
-            let list = scope.spawn(move || jira.list(&held, context, JiraTab::Sprint, 2));
+            let list = scope.spawn(move || jira.list(&held, context, JiraTab::Team, 2));
             stage.wait_until("the own issues", || calls(&stage).len() == 2);
             jira.cancel(4);
             assert_eq!(code(list.join().unwrap()), "JIRA_CANCELLED");
@@ -751,7 +848,7 @@ mod tests {
             let issue = jira.issue(&env, &context, "ABC-1", 2).err();
             let check = jira.check(&env, 2).err();
             let list = |tab| jira.list(&env, &context, tab, 2).err();
-            for error in [issue, check, list(JiraTab::Assigned), list(JiraTab::Sprint)] {
+            for error in [issue, check, list(JiraTab::Assigned), list(JiraTab::Team)] {
                 assert_eq!(error.unwrap().code, code);
             }
         }
@@ -810,16 +907,17 @@ mod tests {
             rows: Vec::new(),
             more: false,
             no_projects: true,
+            scope: None,
         };
         let page = serde_json::to_value(page).unwrap();
         assert_eq!(
             page,
-            json!({ "rows": [], "more": false, "noProjects": true })
+            json!({ "rows": [], "more": false, "noProjects": true, "scope": null })
         );
         let tab = |name: &str| serde_json::from_value::<JiraTab>(json!(name)).unwrap();
         assert_eq!(
-            [tab("assigned"), tab("sprint")],
-            [JiraTab::Assigned, JiraTab::Sprint]
+            [tab("assigned"), tab("team")],
+            [JiraTab::Assigned, JiraTab::Team]
         );
         let context: Value = json!({ "site": "https://example.atlassian.net", "generation": 3 });
         let read: JiraContext = serde_json::from_value(context.clone()).unwrap();
@@ -848,14 +946,18 @@ mod tests {
         };
         println!("  PASS");
         let mut keys = Vec::new();
-        for (tab, number) in [(JiraTab::Assigned, 2), (JiraTab::Sprint, 3)] {
+        for (tab, number) in [(JiraTab::Assigned, 2), (JiraTab::Team, 3)] {
             println!("{tab:?}");
             let page = verdict(jira.list(env, &context, tab, number));
-            let Some(JiraPage { rows, more, .. }) = page else {
+            let Some(JiraPage {
+                rows, more, scope, ..
+            }) = page
+            else {
                 continue;
             };
             let mine = rows.iter().filter(|row| row.mine).count();
-            println!("  PASS rows {} mine {mine} more {more}", rows.len());
+            let count = rows.len();
+            println!("  PASS rows {count} mine {mine} more {more} scope {scope:?}");
             keys.extend(rows.into_iter().map(|row| row.key).take(5));
         }
         println!("issues");

@@ -113,14 +113,14 @@ export function useCardDrag(
       }
       if (point.y < area.top || point.y >= area.bottom) return;
       const step = edgeStep(point.x, area.left, area.right, ms);
-      if (step === 0) return;
-      whole.scrollLeft += step;
-      follow();
+      if (step !== 0) whole.scrollLeft += step;
     };
     let before = 0;
     const run = (now: number) => {
       if (before > 0) scroll(Math.min(now - before, MAX_FRAME_MS));
       before = now;
+      // The columns move also by themselves, as they get wider, or by the wheel.
+      follow();
       frame = requestAnimationFrame(run);
     };
 
@@ -151,8 +151,11 @@ export function useCardDrag(
     const up = (event: PointerEvent) => {
       if (event.pointerId !== pointerId) return;
       if (isCarried) {
-        point = { x: event.clientX, y: event.clientY };
-        follow();
+        // Else it is the column that the user has seen lit.
+        if (event.clientX !== point.x || event.clientY !== point.y) {
+          point = { x: event.clientX, y: event.clientY };
+          follow();
+        }
         swallowClick();
       }
       stop();

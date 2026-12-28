@@ -66,8 +66,10 @@ const settle = () => act(async () => undefined);
 const afterClick = () =>
   act(() => new Promise<void>((done) => setTimeout(done)));
 
+/** How far the columns have moved below the pointer. */
+let shift = 0;
 /** Next to each other from left to right, each 200 wide, with 10 between. */
-const LEFT = (index: number) => 10 + index * 210;
+const LEFT = (index: number) => 10 + index * 210 - shift;
 const box = (x: number, y: number, width: number, height: number) =>
   ({
     x, y, width, height, left: x, top: y, right: x + width, bottom: y + height,
@@ -128,6 +130,9 @@ function drop(key: string, to: string) {
   carry(key, to);
   letGo(over(to));
 }
+/** Time for some pictures of the page. */
+const frames = () =>
+  act(() => new Promise<void>((done) => setTimeout(done, 80)));
 const keyDown = (key: string, more = {}) =>
   fireEvent.keyDown(document.activeElement ?? document.body, {
     key,
@@ -173,6 +178,7 @@ beforeEach(() => {
   api.statuses.mockResolvedValue(ALL);
   setJiraApi(api);
   finds(ROWS);
+  shift = 0;
   onClose.mockReset();
   stubWorkspaceWidth(1200);
   stubLayout();
@@ -398,6 +404,22 @@ describe("a card", () => {
     );
     letGo(over("Done"));
     expect(question()).toHaveAccessibleName(/^XYZ-1/);
+  });
+
+  it("goes to the column that is lit, also when that moves", async () => {
+    await show();
+    const lit = () => nameOf(document.querySelector("[data-over]"));
+    carry("ABC-1", "Doing");
+    expect(lit()).toBe("Doing");
+    const at = over("Doing");
+    // The strips get wider, or the wheel turns, and the pointer stands still.
+    shift = 210;
+    await frames();
+    expect(lit()).toBe("In Review");
+    // Nobody has seen this yet.
+    shift = 420;
+    letGo(at);
+    expect(jira().asked?.to).toEqual(REVIEW);
   });
 
   it("goes back when it is let go beside the columns", async () => {
@@ -751,8 +773,6 @@ describe("near the edge", () => {
   it("scrolls the board and the column under the pointer", async () => {
     await show();
     const list = column("Doing").querySelector("ul")!;
-    const frames = () =>
-      act(() => new Promise<void>((done) => setTimeout(done, 80)));
     carry("ABC-1", "Doing");
     await frames();
     expect([board().scrollLeft, list.scrollTop]).toEqual([0, 0]);

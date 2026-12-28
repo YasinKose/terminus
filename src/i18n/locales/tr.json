@@ -1340,10 +1340,13 @@
       "noFolder": "Açık proje yok",
       "start": "Başlat",
       "failed": "Claude başlatılamadı",
+      "unlinked": "{{key}} terminaline bağlanamadı",
+      "unlinkedText": "Claude bu iş için “{{name}}” terminalinde çalışıyor. İşi yeniden vermeden önce oraya bakın.",
       "copy": "Metni kopyala",
       "copied": "Metin kopyalandı",
       "again": "Yeni bir terminal açılır. Önceki açık kalır.",
       "problem": {
+        "terminal": "Terminal açılamadı. Yeniden deneyin.",
         "unconfirmed": "Claude'un başladığı görülmedi. Nedeni terminalde yazar; işi yeniden vermeden önce oraya bakın.",
         "input": "Claude başlamadan önce terminale bir şey yazdınız. Yeniden deneyin.",
         "busy": "Terminal zamanında hazır olmadı ya da içinde başka bir kabuk başlatıldı. Yeniden deneyin.",

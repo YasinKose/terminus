@@ -91,13 +91,18 @@ const plainTitle = (title: string): string =>
     // Half of an emoji could not be saved, and nothing else with it.
     .replace(/[\ud800-\udbff]$/, "");
 
+/** Only what belongs to letters that are not there. */
+const NOTHING_SEEN = /^[\s\u200c\u200d\ufe0f]*$/;
+
 function parseLink(raw: unknown): JiraLink | null {
   if (typeof raw !== "object" || raw === null) return null;
   const { site, key, title } = raw as Record<string, unknown>;
   if (typeof site !== "string" || !SITE.test(site)) return null;
   if (typeof key !== "string" || !ISSUE_KEY.test(key)) return null;
-  const shown = typeof title === "string" ? plainTitle(title) : "";
-  return shown ? { site, key, title: shown } : null;
+  if (typeof title !== "string") return null;
+  const shown = plainTitle(title);
+  // An issue whose title nobody can see is still that issue.
+  return { site, key, title: NOTHING_SEEN.test(shown) ? key : shown };
 }
 
 const isSameIssue = (link: JiraLink | undefined, { site, key }: JiraTarget) =>

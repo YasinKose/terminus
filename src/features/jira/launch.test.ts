@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   resetClaudeResumeForTests,
@@ -20,12 +21,15 @@ import {
   resetTerminalStoreForTests,
   useTerminalStore,
 } from "@/features/terminal/terminalStore";
-import { resetDefaultTerminalRuntimeRegistryForTests } from "@/features/terminal/runtime";
+import {
+  getDefaultTerminalRuntimeRegistryIfInitialized,
+  resetDefaultTerminalRuntimeRegistryForTests,
+} from "@/features/terminal/runtime";
 import { useUiStore } from "@/features/ui/uiStore";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import i18n from "@/i18n";
 import type { ProjectRecord, WorkspaceRecord } from "@/lib/tauri/contracts";
-import type { PtyApi } from "@/lib/tauri/pty";
+import type { PtyApi, PtyEventHandler, PtySessionState } from "@/lib/tauri/pty";
 import type { WorkspaceApi } from "@/lib/tauri/workspaces";
 import { executeClose, stopTerminal } from "@/stores/executeClose";
 import { fakeClaudeApi } from "@/test/claudeApi";
@@ -79,6 +83,7 @@ const saveSetting = vi.fn(async (_key: string, _value: unknown) => undefined);
 const saveWorkspace = vi.fn(async (record: WorkspaceRecord) => record);
 const addTerminal = vi.spyOn(actions, "addTerminal");
 const showSession = vi.spyOn(actions, "showSession");
+const findRealSession = live.findLiveSession;
 let api: ReturnType<typeof fakeJiraApi>;
 /** The shells that were started in a terminal, and the one that runs. */
 let shells: Record<string, { launches: number; shell: number }>;
@@ -214,7 +219,12 @@ beforeEach(() => {
     projects: [project("shop", "w1"), project("blog", "w2"), project("new", null)],
     activeProjectId: "shop",
   });
-  useUiStore.setState({ jira: {}, keptEmpty: {}, closingWorkspaces: [] });
+  useUiStore.setState({
+    jira: {},
+    keptEmpty: {},
+    closingWorkspaces: [],
+    quitting: false,
+  });
   useWorkspaceStore.setState({
     activeWorkspaceId: "w1",
     workspaces: [
@@ -270,6 +280,33 @@ describe("a start", () => {
     expect(useSettingsStore.getState().jiraFolders).toEqual({
       [`${SITE}/ABC`]: "shop",
     });
+  });
+
+  it("leaves a folder that was chosen for another issue meanwhile", async () => {
+    const start = startLater();
+    const folders = () => useSettingsStore.getState().jiraFolders;
+    const choose = (id: string) =>
+      useSettingsStore.getState().setJiraFolder(SITE, "ABC", id);
+    await choose("shop");
+    launch();
+    await settle();
+    await runShell();
+    await choose("blog");
+    await start.answer();
+    expect(folders()).toEqual({ [`${SITE}/ABC`]: "blog" });
+    // One whose project is gone is no choice any more.
+    await choose("gone");
+    launch(other);
+    await settle();
+    await runShell();
+    expect(folders()).toEqual({ [`${SITE}/ABC`]: "shop" });
+  });
+
+  it("links an issue without a title that can be seen", async () => {
+    launch({ ...link, title: "\u200b \u200d" });
+    await settle();
+    const id = await runShell();
+    expect(memory().entries[id]?.jira).toEqual({ ...link, title: "ABC-1" });
   });
 
   it("leaves what is written for the same key on another site", async () => {
@@ -433,23 +470,41 @@ describe("a start that fails", () => {
     expect(jira().drafts["ABC-1"]).toBeDefined();
   });
 
-  it("says so when no terminal could be opened", async () => {
-    saveWorkspace.mockRejectedValue(new Error("disk full"));
-    const launched = launch();
-    await settle();
-    expect(launched.error?.message).toBe("disk full");
-    expect(jira().failed[issueId(link)]).toEqual({
-      reason: "disk full",
-      terminal: null,
-    });
-    expect(jira().starting).toEqual({});
-  });
-
-  it("says so when the project is gone", async () => {
-    const launched = launch(link, { projectId: "gone" });
-    await settle();
-    expect(launched.error?.message).toMatch(/project/);
-    expect(addTerminal).not.toHaveBeenCalled();
+  it.each([
+    [
+      "the disk is full",
+      () => void saveWorkspace.mockRejectedValue(new Error("disk full")),
+      "shop",
+    ],
+    [
+      "its workspace is just being closed",
+      () => useUiStore.setState({ closingWorkspaces: ["w1"] }),
+      "shop",
+    ],
+    ["the project is gone", () => undefined, "gone"],
+  ])("says in one sentence that no terminal opened: %s", async (_, prepare, projectId) => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    warn.mockClear();
+    for (const [language, reason] of [
+      ["en", "No terminal could be opened. Try again."],
+      ["tr", "Terminal açılamadı. Yeniden deneyin."],
+    ]) {
+      await i18n.changeLanguage(language);
+      prepare();
+      const launched = launch(link, { projectId });
+      await settle();
+      expect(launched.error?.message).toBe(reason);
+      expect(jira().failed[issueId(link)]).toEqual({ reason, terminal: null });
+      expect(jira().starting).toEqual({});
+      // What went wrong is there for who looks for it.
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining("no terminal"),
+        expect.any(Error),
+      );
+      warn.mockClear();
+    }
+    expect(api.start).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 
   it("tells it in the language of Terminus", async () => {
@@ -549,6 +604,48 @@ describe("while Claude starts", () => {
     expect(leaves("w1").map((leaf) => leaf.id)).toContain(OLD);
   });
 
+  it("says so when Claude runs but another terminal has got the issue", async () => {
+    const warning = vi.spyOn(toast, "warning");
+    const start = startLater();
+    const launched = launch();
+    await settle();
+    const id = await runShell();
+    terminal().setTitle(id, "Refunds");
+    memory().linkIssue(OLD, link, null);
+    await start.answer();
+    expect(launched).toEqual({ isDone: true });
+    expect(memory().entries[OLD]?.jira).toEqual(link);
+    expect(warning).toHaveBeenCalledExactlyOnceWith(
+      "ABC-1 could not be linked to its terminal",
+      expect.objectContaining({
+        description: expect.stringContaining("Refunds"),
+      }),
+    );
+    expect(jira().failed).toEqual({});
+    warning.mockRestore();
+  });
+
+  it("waits with the link until it is known whether Terminus quits", async () => {
+    const warning = vi.spyOn(toast, "warning");
+    const start = startLater();
+    const launched = launch();
+    await settle();
+    const id = await runShell();
+    useUiStore.getState().setQuitting(true);
+    await memory().freeze();
+    await start.answer();
+    expect(launched.isDone).toBe(false);
+    expect(memory().entries[id]?.jira).toBeUndefined();
+    // The user had written something that would have been lost.
+    memory().thaw();
+    useUiStore.getState().setQuitting(false);
+    await settle();
+    expect(launched).toEqual({ isDone: true });
+    expect(memory().entries[id]?.jira).toEqual(link);
+    expect(warning).not.toHaveBeenCalled();
+    warning.mockRestore();
+  });
+
   it("asks Jira nothing", async () => {
     launch();
     await settle();
@@ -556,5 +653,96 @@ describe("while Claude starts", () => {
     expect(api.check).not.toHaveBeenCalled();
     expect(api.list).not.toHaveBeenCalled();
     expect(api.issue).not.toHaveBeenCalled();
+  });
+});
+
+/** The other tests say themselves which shell runs. Here the terminal does. */
+describe("with the shell of a real terminal", () => {
+  function openShell(id: string) {
+    stubTerminal(id, () => undefined);
+    let emit: PtyEventHandler = () => undefined;
+    let answer = () => undefined as void;
+    const start: PtyApi["openPty"] = (request, onEvent) => {
+      emit = onEvent;
+      const state: PtySessionState = {
+        sessionId: request.sessionId,
+        lifecycle: "running",
+        cwd: "/work/shop",
+        cols: 80,
+        rows: 24,
+        foregroundProcessTitle: null,
+      };
+      return new Promise((resolve) => (answer = () => resolve(state)));
+    };
+    const pty: PtyApi = {
+      openPty: start,
+      restartPty: start,
+      writePty: async () => undefined,
+      ackPty: async () => undefined,
+      resizePty: async () => undefined,
+      closePty: async () => undefined,
+      listPtyStates: async () => [],
+      validateCwd: async (path) => path,
+    };
+    const runtime = getDefaultTerminalRuntimeRegistryIfInitialized()!.get(id)!;
+    const session = live.getLiveSession(runtime, pty, { cols: 80, rows: 24 });
+    terminal().ensureSession(id, "shop");
+    return {
+      session,
+      /** Rust says that a shell runs before it answers that it is open. */
+      started: async () => {
+        emit({ event: "started", data: { sessionId: id, cwd: "/work/shop" } });
+        await settle();
+      },
+      answered: async () => {
+        answer();
+        await settle();
+      },
+    };
+  }
+  const options = { projectId: "shop", initialCwd: "/work/shop" };
+
+  beforeEach(() => {
+    vi.mocked(live.findLiveSession).mockImplementation(findRealSession);
+  });
+
+  it("takes it for the same one from its first sign to the answer", async () => {
+    const start = startLater();
+    const launched = launch();
+    await settle();
+    const id = opened().at(-1)!.id;
+    const shell = openShell(id);
+    void shell.session.open(options);
+    await shell.started();
+    const number = shell.session.shell();
+    // It is enough for Claude that the shell runs.
+    expect(api.start).toHaveBeenCalledOnce();
+    await shell.answered();
+    expect(shell.session.shell()).toBe(number);
+    await start.answer();
+    expect(launched).toEqual({ isDone: true });
+    expect(memory().entries[id]?.jira).toEqual(link);
+  });
+
+  it.each([
+    ["was started again", true],
+    ["took its place by itself", false],
+  ])("makes no link when another one %s", async (_, isRestart) => {
+    const start = startLater();
+    const launched = launch();
+    await settle();
+    const id = opened().at(-1)!.id;
+    const shell = openShell(id);
+    void shell.session.open(options);
+    await shell.started();
+    await shell.answered();
+    const number = shell.session.shell();
+    if (isRestart) void shell.session.restart(options);
+    await shell.started();
+    if (isRestart) await shell.answered();
+    expect(shell.session.shell()).not.toBe(number);
+    await start.answer();
+    expect(launched.error?.message).toMatch(/not ready/);
+    expect(memory().entries[id]?.jira).toBeUndefined();
   });
 });

@@ -1,11 +1,14 @@
+import { toast } from "sonner";
 import { importTarget } from "@/features/claude/claudeImport";
 import { findTerminal } from "@/features/notifications/findTerminal";
+import { goToTerminal } from "@/features/notifications/goToTerminal";
 import { useProjectStore } from "@/features/projects/projectStore";
 import { addTerminal, showSession } from "@/features/sessions/sessionActions";
 import {
   useSessionMemory,
   type JiraLink,
 } from "@/features/sessions/sessionMemory";
+import { currentSessionTitle } from "@/features/sessions/sessionTitle";
 import { useSettingsStore } from "@/features/settings/settingsStore";
 import { hasStarted } from "@/features/snippets/snippetStore";
 import { findLiveSession } from "@/features/terminal/liveSession";
@@ -19,7 +22,7 @@ import i18n from "@/i18n";
 import { errorCode, errorMessage } from "@/lib/errors";
 import type { ErrorPayload } from "@/lib/tauri/commands";
 import type { WorkspaceView } from "@/lib/tauri/contracts";
-import { projectOf } from "./folders";
+import { folderKey, projectOf } from "./folders";
 import {
   getJiraApi,
   issueId,
@@ -41,7 +44,11 @@ const REASONS = {
   JIRA_START_TEXT: "text",
 } as const;
 
-function reasonOf(error: unknown): string {
+function reasonOf(error: unknown, terminal: string | null): string {
+  if (!terminal) {
+    console.warn("no terminal could be opened for an issue", error);
+    return i18n.t("jira.give.problem.terminal");
+  }
   const code = errorCode(error) ?? "";
   return Object.hasOwn(REASONS, code)
     ? i18n.t(`jira.give.problem.${REASONS[code as keyof typeof REASONS]}`)
@@ -121,6 +128,36 @@ async function firstShell(sessionId: string): Promise<number> {
   return live.shell();
 }
 
+/**
+ * While Terminus quits, nothing can be noted. As a rule the page goes with it,
+ * but it can also stay: when the user would lose something, for example.
+ */
+function whenNotQuitting(): Promise<void> {
+  return new Promise((resolve) => {
+    if (!useUiStore.getState().quitting) return resolve();
+    const stop = useUiStore.subscribe(({ quitting }) => {
+      if (quitting) return;
+      stop();
+      resolve();
+    });
+  });
+}
+
+/** Claude works on it, and nothing at the issue leads there. */
+function tellUnlinked(sessionId: string, { key }: JiraLink): void {
+  const { workspaces } = useWorkspaceStore.getState();
+  const leaf = findTerminal(workspaces, sessionId)?.leaf;
+  if (!leaf) return;
+  const name = currentSessionTitle(leaf);
+  toast.warning(i18n.t("jira.give.unlinked", { key }), {
+    description: i18n.t("jira.give.unlinkedText", { name }),
+    action: {
+      label: i18n.t("jira.work.go"),
+      onClick: () => goToTerminal(sessionId),
+    },
+  });
+}
+
 /** What is left to do once a terminal has the issue. None of it can undo that. */
 function finish(link: JiraLink, projectId: string): void {
   const { context, setDraft } = useJiraStore.getState();
@@ -133,12 +170,16 @@ function finish(link: JiraLink, projectId: string): void {
       // It is tried again by itself.
       console.warn("could not save which terminal has the issue", error),
     );
-  useSettingsStore
-    .getState()
-    .setJiraFolder(link.site, projectOf(link.key), projectId)
-    .catch((error) =>
-      console.warn("could not save the folder of the issue", error),
-    );
+  // Only when it could not be saved as it was chosen: the user can have chosen
+  // another one since, for the next issue.
+  const project = projectOf(link.key);
+  const { jiraFolders, setJiraFolder } = useSettingsStore.getState();
+  const known = jiraFolders[folderKey(link.site, project)];
+  const { projects } = useProjectStore.getState();
+  if (projects.some(({ id }) => id === known)) return;
+  setJiraFolder(link.site, project, projectId).catch((error) =>
+    console.warn("could not save the folder of the issue", error),
+  );
 }
 
 /**
@@ -175,15 +216,16 @@ export async function launchIssue(
     await showSession(terminal);
     const shell = await firstShell(terminal);
     await getJiraApi().start(terminal, projectId, link.key, text);
+    await whenNotQuitting();
     if (wasEnded(terminal)) return;
     if (liveSessionOf(terminal)?.shell() !== shell) throw NOT_READY;
-    // Not when Terminus is about to quit: nothing can be noted then.
     const { linkIssue } = useSessionMemory.getState();
     if (linkIssue(terminal, link, previous)) finish(link, projectId);
+    else tellUnlinked(terminal, link);
   } catch (error) {
     const { terminal } = own;
     if (terminal && wasEnded(terminal)) return;
-    const reason = reasonOf(error);
+    const reason = reasonOf(error, terminal);
     useJiraStore.setState(({ failed }) => ({
       failed: { ...failed, [id]: { reason, terminal } },
     }));

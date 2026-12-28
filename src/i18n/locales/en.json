@@ -1343,10 +1343,13 @@
       "noFolder": "No open project",
       "start": "Start",
       "failed": "Claude could not be started",
+      "unlinked": "{{key}} could not be linked to its terminal",
+      "unlinkedText": "Claude works on it in “{{name}}”. Look there before you give the issue again.",
       "copy": "Copy text",
       "copied": "Text copied",
       "again": "A new terminal opens. The one before stays open.",
       "problem": {
+        "terminal": "No terminal could be opened. Try again.",
         "unconfirmed": "Claude was not seen to start. The terminal shows why; look there before you give the issue again.",
         "input": "You typed something in the terminal before Claude could start. Try again.",
         "busy": "The terminal was not ready in time, or another shell was started in it. Try again.",

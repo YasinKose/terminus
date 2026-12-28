@@ -201,7 +201,6 @@ describe("the issue that a terminal works on", () => {
       { ...link("ABC-1"), key: "abc-1" },
       { ...link("ABC-1"), key: "ABC-1\nrm" },
       { ...link("ABC-1"), title: 4 },
-      { ...link("ABC-1"), title: " \u0007\u200b" },
       "ABC-1",
       null,
     ];
@@ -214,6 +213,8 @@ describe("the issue that a terminal works on", () => {
         a: { jira: { ...link("ABC-2"), description: "secret" } },
         long: { jira: link("A_2B-34", "x".repeat(300)) },
         odd: { jira: link("ABC-3", "One\u001b[31m\n t\u200bwo\u202e ❤️") },
+        // Nobody could see it, also not the parts that belong to letters.
+        blank: { jira: link("ABC-6", " \u0007\u200b\u200d\ufe0f") },
         cut: { jira: link("ABC-5", `${"x".repeat(199)}🙂 more`) },
         gone: { jira: link("ABC-4") },
       },
@@ -222,13 +223,15 @@ describe("the issue that a terminal works on", () => {
         "a",
         "long",
         "odd",
+        "blank",
         "cut",
       ]),
     );
-    const { a, long, odd, cut, gone, ...others } = memory().entries;
+    const { a, long, odd, blank, cut, gone, ...others } = memory().entries;
     expect(a).toEqual({ jira: link("ABC-2") });
     expect(long.jira?.title).toHaveLength(200);
     expect(odd.jira?.title).toBe("One [31m two ❤️");
+    expect(blank).toEqual({ jira: link("ABC-6", "ABC-6") });
     expect(cut.jira?.title).toBe("x".repeat(199));
     expect(gone).toBeUndefined();
     expect(Object.values(others)).toEqual(broken.map(() => ({ title: "Kept" })));

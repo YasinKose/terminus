@@ -17,6 +17,22 @@ import { cn } from "@/lib/utils/cn";
 import { parseMarkdown, type Block, type Inline } from "./markdown";
 
 /**
+ * The site that opens, where it is not the one that the address seems to name:
+ * with letters of another alphabet, for example, or something before an `@`.
+ */
+function otherHost(url: string): string | null {
+  const written = /^https?:\/\/([^/?#]*)/i.exec(url)?.[1] ?? "";
+  const plain = written.toLowerCase().replace(/:(?:80|443)$/, "");
+  try {
+    const { host } = new URL(url);
+    return host === plain ? null : host;
+  } catch {
+    // Then no site opens.
+    return null;
+  }
+}
+
+/**
  * A page that opens in the browser. Without an `href`, as no click, key or drag
  * may ever make the window of Terminus go there.
  */
@@ -27,6 +43,8 @@ export function WebLink({
   url: string;
   children: ReactNode;
 }) {
+  const { t } = useTranslation();
+  const host = otherHost(url);
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -43,8 +61,13 @@ export function WebLink({
         </a>
       </TooltipTrigger>
       {/* Its words can promise another page. */}
-      <TooltipContent translate="no" className="max-w-96 break-all text-wrap">
-        {url}
+      <TooltipContent className="max-w-96 break-all text-wrap">
+        <span translate="no">{url}</span>
+        {host ? (
+          <span className="block font-semibold">
+            {t("jira.detail.opensHost", { host })}
+          </span>
+        ) : null}
       </TooltipContent>
     </Tooltip>
   );
@@ -98,12 +121,17 @@ function BlockOf({ block, issueUrl }: { block: Block; issueUrl: string }) {
   }
   if (block.kind === "code") {
     return (
-      <pre
-        translate="no"
-        className="rounded-[7px] border border-border/50 bg-surface-sunken px-3 py-2 font-mono text-[12px] leading-[1.55] whitespace-pre-wrap"
-      >
-        {block.text}
-      </pre>
+      <div translate="no" className="font-mono">
+        {/* Claude gets it, too. */}
+        {block.language ? (
+          <p className="mb-[3px] text-[11px] leading-[1.4] text-(--jira-dim)">
+            {block.language}
+          </p>
+        ) : null}
+        <pre className="rounded-[7px] border border-border/50 bg-surface-sunken px-3 py-2 font-mono text-[12px] leading-[1.55] whitespace-pre-wrap">
+          {block.text}
+        </pre>
+      </div>
     );
   }
   if (block.kind === "unsupported") {

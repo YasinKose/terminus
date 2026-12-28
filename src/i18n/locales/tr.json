@@ -1304,7 +1304,8 @@
       "reading": "İş okunuyor…",
       "unread": "Bu iş henüz okunmadı.",
       "unsupported": "Buradaki bir içerik, örneğin bir resim, gösterilemiyor.",
-      "table": "Tablo"
+      "table": "Tablo",
+      "opensHost": "Açılacak site: {{host}}"
     },
     "status": {
       "current": "Durum: {{status}}",

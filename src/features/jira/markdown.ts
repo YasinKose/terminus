@@ -13,7 +13,8 @@ export type Inline =
 export type Block =
   | { kind: "heading"; level: number; children: Inline[] }
   | { kind: "paragraph"; children: Inline[] }
-  | { kind: "code"; text: string }
+  /** The language can be empty. */
+  | { kind: "code"; language: string; text: string }
   /** `start` is the first number, null for a list without numbers. */
   | { kind: "list"; start: number | null; items: Block[][] }
   /** A row can have more or fewer cells than the head. */
@@ -25,7 +26,7 @@ export type Block =
 /** Alone in its line. Rust escapes the brackets of someone who writes that. */
 export const UNSUPPORTED = "[[jira:unsupported]]";
 const HEADING = /^(#{1,6}) +(.*)$/s;
-const FENCE = /^(`{3,})[^`]*$/;
+const FENCE = /^(`{3,})([^`]*)$/;
 const ITEM = /^(?:[-*+]|(\d{1,9})\.)(?: +|$)/;
 const RULE = "---";
 const ROW = /^\|.*\|\s*$/s;
@@ -80,7 +81,7 @@ function parseBlocks(lines: string[], depth: number): Block[] {
 
   while (at < lines.length) {
     const line = lines[at];
-    const fence = FENCE.exec(line)?.[1];
+    const [, fence, language = ""] = FENCE.exec(line) ?? [];
     const heading = HEADING.exec(line);
     if (isBlank(line)) {
       at += 1;
@@ -89,7 +90,8 @@ function parseBlocks(lines: string[], depth: number): Block[] {
       const end = new RegExp(`^\`{${fence.length},}\\s*$`);
       const code = take((next) => !end.test(next));
       at += 1;
-      blocks.push({ kind: "code", text: code.join("\n") });
+      const text = code.join("\n");
+      blocks.push({ kind: "code", language: language.trim(), text });
     } else if (line.trim() === UNSUPPORTED) {
       at += 1;
       // One note is enough for several pictures below each other.

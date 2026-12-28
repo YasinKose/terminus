@@ -674,6 +674,24 @@ describe("an issue", () => {
   });
 
   it.each([
+    // The first letter is a Cyrillic one.
+    ["https://\u0430pple.com/id", "xn--pple-43d.com"],
+    ["https://bank.example@evil.example/a", "evil.example"],
+    ["https://bank.example:443@evil.example:8080/a", "evil.example:8080"],
+    ["https://example.org/a?b=https://\u0430pple.com", null],
+    ["https://Example.org", null],
+    ["https://example.org:443/a", null],
+  ])("says which site opens for %s", async (url, host) => {
+    withText(`[page](${url})`);
+    await userEvent.tab();
+    await userEvent.tab();
+    const tip = screen.getByRole("tooltip");
+    expect(tip).toHaveTextContent(url);
+    if (host) expect(tip).toHaveTextContent(`Site that opens: ${host}`);
+    else expect(tip).not.toHaveTextContent("Site that opens");
+  });
+
+  it.each([
     ["is a minute ahead of this computer", 60_000, "just now"],
     ["is days ahead", 3 * 86_400_000, "Mar 8, 2020"],
   ])("does not call a time just now that %s", (_, ahead, shown) => {
@@ -734,6 +752,22 @@ describe("an issue", () => {
     draw(jiraIssue("ABC-1", { lacksComments: true }));
     expect(screen.getByRole("heading", { name: "Comments" })).toBeVisible();
     expect(screen.getByText("Newer comments could not be read.")).toBeVisible();
+  });
+
+  it("names the language of code, and shows no mark for none", () => {
+    withText("```rust\nlet a = 1;\n```\n\n```\nplain\n```");
+    const [first, second] = document.querySelectorAll("pre");
+    expect(first).toHaveTextContent(/^let a = 1;$/);
+    expect(first.previousElementSibling).toHaveTextContent(/^rust$/);
+    expect(second.previousElementSibling).toBeNull();
+  });
+
+  it("shows the whole name of an attachment", () => {
+    const name = `${"a very long name ".repeat(8)}then something else.txt`;
+    draw({ ...rich, attachments: [name] });
+    const shown = screen.getByText(name);
+    expect(shown).not.toHaveClass("truncate");
+    expect(shown.closest("li")).not.toHaveAttribute("title");
   });
 
   it("leaves to Jira what cannot be shown", async () => {

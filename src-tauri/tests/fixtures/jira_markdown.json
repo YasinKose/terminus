@@ -72,13 +72,13 @@
       "name": "blocks of code",
       "adf": {"type": "doc", "version": 1, "content": [{"type": "codeBlock", "attrs": {"language": "shell"}, "content": [{"type": "text", "text": "# a\n\n```\n- b\n```"}]}, {"type": "codeBlock", "content": [{"type": "text", "text": "x"}]}, {"type": "codeBlock", "attrs": {"language": "a `b"}, "content": [{"type": "text", "text": "y"}]}, {"type": "codeBlock"}]},
       "markdown": "````shell\n# a\n\n```\n- b\n```\n````\n\n```\nx\n```\n\n```\ny\n```",
-      "drawn": [{"kind": "code", "text": "# a\n\n```\n- b\n```"}, {"kind": "code", "text": "x"}, {"kind": "code", "text": "y"}]
+      "drawn": [{"kind": "code", "language": "shell", "text": "# a\n\n```\n- b\n```"}, {"kind": "code", "language": "", "text": "x"}, {"kind": "code", "language": "", "text": "y"}]
     },
     {
       "name": "lists",
       "adf": {"type": "doc", "version": 1, "content": [{"type": "bulletList", "content": [{"type": "listItem", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "a"}]}, {"type": "orderedList", "attrs": {"order": 9}, "content": [{"type": "listItem", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "b"}]}]}, {"type": "listItem", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "c"}]}]}]}]}, {"type": "listItem", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "d"}]}, {"type": "paragraph", "content": [{"type": "text", "text": "e"}]}, {"type": "codeBlock", "content": [{"type": "text", "text": "f\n\n  g"}]}]}]}, {"type": "orderedList", "content": [{"type": "listItem", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "h"}]}]}, {"type": "listItem", "content": [{"type": "bulletList", "content": [{"type": "listItem", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "i"}]}]}]}]}]}]},
       "markdown": "- a\n  9. b\n  10. c\n- d\n\n  e\n\n  ```\n  f\n\n    g\n  ```\n\n1. h\n2. - i",
-      "drawn": [{"kind": "list", "start": null, "items": [[{"kind": "paragraph", "children": ["a"]}, {"kind": "list", "start": 9, "items": [[{"kind": "paragraph", "children": ["b"]}], [{"kind": "paragraph", "children": ["c"]}]]}], [{"kind": "paragraph", "children": ["d"]}, {"kind": "paragraph", "children": ["e"]}, {"kind": "code", "text": "f\n\n  g"}]]}, {"kind": "list", "start": 1, "items": [[{"kind": "paragraph", "children": ["h"]}], [{"kind": "list", "start": null, "items": [[{"kind": "paragraph", "children": ["i"]}]]}]]}]
+      "drawn": [{"kind": "list", "start": null, "items": [[{"kind": "paragraph", "children": ["a"]}, {"kind": "list", "start": 9, "items": [[{"kind": "paragraph", "children": ["b"]}], [{"kind": "paragraph", "children": ["c"]}]]}], [{"kind": "paragraph", "children": ["d"]}, {"kind": "paragraph", "children": ["e"]}, {"kind": "code", "language": "", "text": "f\n\n  g"}]]}, {"kind": "list", "start": 1, "items": [[{"kind": "paragraph", "children": ["h"]}], [{"kind": "list", "start": null, "items": [[{"kind": "paragraph", "children": ["i"]}]]}]]}]
     },
     {
       "name": "tasks and decisions",
@@ -162,7 +162,7 @@
       "name": "a block of code in several parts",
       "adf": {"type": "doc", "version": 1, "content": [{"type": "codeBlock", "content": [{"type": "text", "text": "if a:"}, {"type": "text", "text": "\n"}, {"type": "text", "text": "    "}, {"type": "text", "text": "b"}, {"type": "hardBreak"}, {"type": "text", "text": "c\r\n"}, {"type": "text", "text": "d"}]}, {"type": "codeBlock", "content": [{"type": "text", "text": "\n"}, {"type": "text", "text": "  "}]}]},
       "markdown": "```\nif a:\n    b\nc\nd\n```",
-      "drawn": [{"kind": "code", "text": "if a:\n    b\nc\nd"}]
+      "drawn": [{"kind": "code", "language": "", "text": "if a:\n    b\nc\nd"}]
     },
     {
       "name": "addresses with characters that nobody sees or that turn the others around",

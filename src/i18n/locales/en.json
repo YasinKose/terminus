@@ -1306,7 +1306,8 @@
       "reading": "Reading the issue…",
       "unread": "This issue has not been read yet.",
       "unsupported": "Something here, such as a picture, cannot be shown here.",
-      "table": "Table"
+      "table": "Table",
+      "opensHost": "Site that opens: {{host}}"
     },
     "status": {
       "current": "Status: {{status}}",

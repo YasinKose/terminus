@@ -134,17 +134,19 @@ describe("blocks", () => {
       },
       paragraph("text"),
       paragraph("more"),
-      { kind: "code", text: "# a\n\n  **b**" },
+      { kind: "code", language: "ts", text: "# a\n\n  **b**" },
       paragraph("#none"),
     ]);
   });
 
   it("ends code only at a fence that is as long", () => {
     expect(parseMarkdown("````\n```\na\n```\n````\nb")).toEqual([
-      { kind: "code", text: "```\na\n```" },
+      { kind: "code", language: "", text: "```\na\n```" },
       paragraph("b"),
     ]);
-    expect(parseMarkdown("```\na")).toEqual([{ kind: "code", text: "a" }]);
+    expect(parseMarkdown("```\na")).toEqual([
+      { kind: "code", language: "", text: "a" },
+    ]);
   });
 
   it("knows lists in lists, and what else is in an entry", () => {
@@ -180,7 +182,7 @@ describe("blocks", () => {
               items: [[paragraph("b")], [paragraph("c")]],
             },
           ],
-          [paragraph("d"), paragraph("e"), { kind: "code", text: "- f" }],
+          [paragraph("d"), paragraph("e"), { kind: "code", language: "", text: "- f" }],
         ],
       },
       {

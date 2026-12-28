@@ -391,11 +391,11 @@ export const IssueDetail = memo(function IssueDetail({
             {attachments.map((name, index) => (
               <li
                 key={index}
-                title={name}
-                className="flex h-[30px] max-w-full items-center gap-[7px] rounded-[7px] border border-border/50 px-[11px]"
+                className="flex min-h-[30px] max-w-full items-center gap-[7px] rounded-[7px] border border-border/50 px-[11px] py-1"
               >
                 <PaperclipIcon className="size-3.5 shrink-0" aria-hidden />
-                <span className="truncate">{name}</span>
+                {/* Claude gets all of it, so all of it is there to read. */}
+                <span className="min-w-0 [overflow-wrap:anywhere]">{name}</span>
               </li>
             ))}
           </ul>

@@ -5,7 +5,7 @@ use tauri::{AppHandle, Manager, State};
 
 use crate::jira::{
     can_start, clean_prompts, launch, project_is_gone, JiraContext, JiraIssue, JiraPage,
-    JiraStatus, JiraTab,
+    JiraStatus, JiraTab, PROMPT_LIFE,
 };
 use crate::state::{AppState, SharedAppState};
 use crate::{AppError, ErrorPayload};
@@ -135,14 +135,26 @@ fn prompts_folder(app: &AppHandle) -> Result<PathBuf, AppError> {
     Ok(data.join("jira-prompts"))
 }
 
-/// At the start of the app: one that was killed can have left some.
+/// At the start of the app: one that was killed can have left some. It was killed
+/// just before when they are new, or it runs beside this one, which only time tells.
 pub fn clean_jira_prompts(app: &AppHandle) {
-    let cleaned = prompts_folder(app)
-        .map(|folder| clean_prompts(&folder).map_err(|error| error.to_string()))
-        .unwrap_or_else(|error| Err(error.to_string()));
     // The next start tries it again.
-    if let Err(error) = cleaned {
-        eprintln!("texts for Claude could not be removed: {error}");
+    let tell = |error: String| eprintln!("texts for Claude could not be removed: {error}");
+    let clean = move |folder: &Path| {
+        clean_prompts(folder).unwrap_or_else(|error| {
+            tell(error.to_string());
+            false
+        })
+    };
+    let folder = match prompts_folder(app) {
+        Ok(folder) => folder,
+        Err(error) => return tell(error.to_string()),
+    };
+    if clean(&folder) {
+        std::thread::spawn(move || {
+            std::thread::sleep(PROMPT_LIFE);
+            clean(&folder);
+        });
     }
 }
 

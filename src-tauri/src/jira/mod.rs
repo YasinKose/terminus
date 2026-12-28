@@ -18,7 +18,7 @@ use crate::ErrorPayload;
 use answers::{Identity, Own, MAX_COMMENTS};
 use run::{valid_key, JiraRuns, Lane, Run};
 use start::Prompts;
-pub use start::{can_start, clean_prompts, launch, project_is_gone};
+pub use start::{can_start, clean_prompts, launch, project_is_gone, PROMPT_LIFE};
 
 /// More are not shown.
 const MAX_ROWS: usize = 200;

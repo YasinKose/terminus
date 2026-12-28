@@ -29,6 +29,9 @@ const PATIENCE: Patience = Patience {
     claude: Duration::from_secs(10 * 60),
     back_at_prompt: Duration::from_secs(5),
 };
+/// Longer than [`Patience::text`] with all that can come in between: after that, a
+/// text is left over from an app that was killed.
+pub const PROMPT_LIFE: Duration = Duration::from_secs(2 * 60);
 /// Whether Claude is there, as long as its text is.
 const LOOK_INTERVAL: Duration = Duration::from_millis(100);
 /// After that. It asks the user something then, or it never comes.
@@ -391,25 +394,39 @@ fn make_private(folder: &Path) -> io::Result<()> {
 }
 
 /// Removes the texts that are left in `directory` of an app that was killed, and
-/// nothing else.
-pub fn clean_prompts(directory: &Path) -> io::Result<()> {
+/// nothing else. Another Terminus can run beside this one, so none that is newer
+/// than [`PROMPT_LIFE`]. Gives whether there are such ones.
+pub fn clean_prompts(directory: &Path) -> io::Result<bool> {
     match fs::symlink_metadata(directory) {
         Ok(found) if found.is_dir() => {}
         Ok(_) => return Err(io::Error::other("it is not a folder")),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
         Err(error) => return Err(error),
     }
     let mut result = Ok(());
+    let mut has_new_ones = false;
     for file in fs::read_dir(directory)? {
         let file = file?;
         let name = file.file_name();
         let id = name.to_str().and_then(|name| name.strip_suffix(".txt"));
         let is_one = id.is_some_and(|id| canonical_id(id).as_deref() == Some(id));
-        if is_one && file.file_type()?.is_file() {
-            result = result.and(fs::remove_file(file.path()));
+        if !is_one || !file.file_type()?.is_file() {
+            continue;
+        }
+        match is_new(&file) {
+            Ok(true) => has_new_ones = true,
+            Ok(false) => result = result.and(fs::remove_file(file.path())),
+            // For the others it goes on.
+            Err(error) => result = result.and(Err(error)),
         }
     }
-    result
+    result.map(|()| has_new_ones)
+}
+
+/// Much later than now it says as little: the clock was set back since.
+fn is_new(file: &fs::DirEntry) -> io::Result<bool> {
+    let age = file.metadata()?.modified()?.elapsed();
+    Ok(age.unwrap_or_else(|later| later.duration()) <= PROMPT_LIFE)
 }
 
 fn user_types() -> ErrorPayload {
@@ -460,7 +477,7 @@ mod tests {
     use std::os::unix::fs::{symlink, PermissionsExt};
     use std::path::{Path, PathBuf};
     use std::sync::{Arc, Mutex, Weak};
-    use std::time::{Duration, Instant};
+    use std::time::{Duration, Instant, SystemTime};
 
     use tempfile::TempDir;
     use uuid::Uuid;
@@ -1215,8 +1232,14 @@ mod tests {
         assert!(prompts.write(&elsewhere.join("a.txt"), TEXT).is_err());
         assert!(!folder.join("a.txt").exists());
 
-        // The app was killed.
-        std::mem::forget(prompts.write(&path, TEXT).unwrap());
+        // The app was killed, some time ago.
+        let written = |path: &Path, at: SystemTime| {
+            std::mem::forget(prompts.write(path, TEXT).unwrap());
+            let file = OpenOptions::new().write(true).open(path).unwrap();
+            file.set_modified(at).unwrap();
+        };
+        let now = SystemTime::now();
+        written(&path, now - PROMPT_LIFE - Duration::from_secs(1));
         assert!(clean_prompts(&elsewhere).is_err());
         assert!(path.exists());
         let others = [folder.join("notes.txt"), folder.join("a.txt"), link];
@@ -1224,11 +1247,28 @@ mod tests {
         fs::write(&others[0], "").unwrap();
         fs::create_dir(&others[1]).unwrap();
         fs::create_dir(name(Uuid::new_v4())).unwrap();
-        clean_prompts(&folder).unwrap();
+        assert!(!clean_prompts(&folder).unwrap());
         assert!(!path.exists());
         assert_eq!(fs::read_dir(&folder).unwrap().count(), 4);
         assert_eq!(fs::read_to_string(&aim).unwrap(), "aim");
-        clean_prompts(&dir.path().join("never")).unwrap();
+        assert!(!clean_prompts(&dir.path().join("never")).unwrap());
+
+        // A second app can have it just now, and the shell has not read it yet.
+        let minute = Duration::from_secs(60);
+        for (at, stays) in [
+            (now, true),
+            (now - minute, true),
+            (now + minute, true),
+            (now - PROMPT_LIFE - minute, false),
+            // The clock was set back since. It would stay for as long otherwise.
+            (now + PROMPT_LIFE + minute, false),
+        ] {
+            written(&path, at);
+            assert_eq!(clean_prompts(&folder).unwrap(), stays);
+            assert_eq!(path.exists(), stays);
+            let _ = fs::remove_file(&path);
+        }
+        assert!(PROMPT_LIFE > PATIENCE.text + Duration::from_secs(30));
     }
 
     #[test]

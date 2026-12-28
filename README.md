@@ -94,7 +94,7 @@ Linux `.deb` installations are told about new versions but are updated by hand.
   or to close it for good. Stopping ends what runs there and frees its memory,
   but the terminal keeps its place, also after a restart of Terminus. One button
   in it starts the shell in the same folder, and Claude Code goes on with its
-  conversation.
+  conversation. The X of a workspace asks the same for all its terminals at once.
 - **What happens in a terminal** — point at the info mark above it to see what
   the work is for, how far it is, and what you and Claude wrote last. It comes
   from Claude Code's own records on your computer; nothing is sent. Click it to
@@ -149,7 +149,8 @@ Linux `.deb` installations are told about new versions but are updated by hand.
   commit, switch or create local branches, and manage basic stashes. It follows
   the terminal you work in, also into the worktree of its Claude session.
 - **Everything with the mouse too** — the right mouse button on a terminal
-  copies, pastes, opens links and files, shows its folder, and moves it.
+  copies, pastes, opens links and files, shows its folder, and moves it. The
+  middle button pastes (macOS and Windows).
 - **A small editor beside the terminals** — open, change, and save text files of
   the project, with syntax highlighting, search and replace, and folding. Show it
   with the button in the title bar, **⌘E** (elsewhere Ctrl+Shift+E), or the

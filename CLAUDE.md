@@ -40,6 +40,8 @@ archived `legacy/` trees are intentionally excluded from version control.
 - **Stopping a terminal**: what runs there ends, as when Terminus quits, and a
   card with a button takes its place until the user goes on with it, also after
   a restart. Only the user stops and continues; never by itself after some time.
+  The question of a workspace stops or closes all its terminals; those attached to
+  tmux are not stopped.
 - Continuing the user's own Claude Code sessions (`claude --resume` typed at an
   idle prompt). A session that is open in another terminal is ended there
   first, only after the user confirms it. Terminus does not coordinate agents.
@@ -77,7 +79,8 @@ archived `legacy/` trees are intentionally excluded from version control.
   program of a file is never asked, and other files are only shown in their
   folder.
 - Menu of the right mouse button on a terminal: copy and paste through Rust,
-  which reads the clipboard only when the user pastes; open the terminal's folder
+  which reads the clipboard only when the user pastes, also with the middle button
+  (not on Linux, where the system does it); open the terminal's folder
   in the file manager or in a known editor. Terminus asks before it pastes
   several lines into a shell that would run each of them.
 - Search in all terminals: output and the user's local Claude Code records,

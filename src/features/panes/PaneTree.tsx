@@ -11,6 +11,7 @@ import {
 import { RenameDialog } from "@/components/RenameDialog";
 import { TerminalPane } from "@/features/terminal/TerminalPane";
 import { focusTerminal } from "@/features/terminal/focusTerminal";
+import { pasteClipboard } from "@/features/terminal/paste";
 import { resolveSplitCwd } from "@/features/terminal/splitCwd";
 import { TerminalStatus } from "@/features/terminal/TerminalStatus";
 import { markPaneSeen } from "@/features/notifications/attention";
@@ -44,6 +45,7 @@ import {
 } from "@/features/sessions/sessionActions";
 import { startAgain } from "@/features/terminal/stopped";
 import { reportError } from "@/lib/errors";
+import { detectDesktopPlatform } from "@/platform/detection";
 import { cn } from "@/lib/utils/cn";
 import { noteKeyboard } from "@/lib/utils/keyboardPlace";
 import { sessionTitle } from "@/features/sessions/sessionTitle";
@@ -196,6 +198,23 @@ function TerminalLeafView({
     focusTerminal(leaf.id);
   };
 
+  /**
+   * The middle button pastes, before a program that uses the mouse gets it. On
+   * Linux the system does that itself, with the selected text.
+   */
+  const onMouseDownCapture = (event: React.MouseEvent<HTMLDivElement>) => {
+    const isInTerminal = (event.target as Element).closest(".xterm") !== null;
+    if (event.button !== 1 || !isInTerminal) return;
+    if (detectDesktopPlatform() === "linux") return;
+    event.preventDefault();
+    event.stopPropagation();
+    activate();
+    noteKeyboard(event.currentTarget);
+    focusTerminal(leaf.id);
+    const session = useTerminalStore.getState().sessions[leaf.id];
+    if (session?.status === "running") void pasteClipboard(leaf.id);
+  };
+
   const openRenameDialog = () => setRenameOpen(true);
 
   const hide = () => {
@@ -244,6 +263,7 @@ function TerminalLeafView({
           data-active-pane={focused ? "true" : "false"}
           data-previewed={previewed || undefined}
           className="terminus-pane group/pane relative h-full min-h-0 w-full min-w-0"
+          onMouseDownCapture={onMouseDownCapture}
           onMouseDown={onMouseDown}
           onFocus={(event) => {
             // The keyboard gets here too, and shortcuts act on this pane then.

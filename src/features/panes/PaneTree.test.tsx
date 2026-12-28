@@ -13,6 +13,10 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import type { ProfileRecord } from "@/lib/tauri/contracts";
 import { useProfileStore } from "@/features/profiles/profileStore";
 import { resetDefaultTerminalRuntimeRegistryForTests } from "@/features/terminal/runtime";
+import {
+  resetTerminalStoreForTests,
+  useTerminalStore,
+} from "@/features/terminal/terminalStore";
 import { useUiStore } from "@/features/ui/uiStore";
 import { whoHasKeyboard } from "@/lib/utils/keyboardPlace";
 import { stubTerminal } from "@/test/terminalRuntime";
@@ -29,6 +33,9 @@ vi.mock("@/features/terminal/TerminalPane", () => ({
     <div data-testid={`terminal-${sessionId}`}>terminal:{sessionId}</div>
   ),
 }));
+
+const { pasteClipboard } = vi.hoisted(() => ({ pasteClipboard: vi.fn() }));
+vi.mock("@/features/terminal/paste", () => ({ pasteClipboard }));
 
 const render = (ui: ReactNode) =>
   renderAlone(ui, { wrapper: TooltipProvider });
@@ -679,5 +686,74 @@ describe("PaneTree", () => {
       );
       expect(screen.queryByTestId("focus-pane-t-only")).toBeNull();
     });
+  });
+});
+
+describe("the middle button of the mouse", () => {
+  const onActivatePane = vi.fn();
+  const focus = vi.fn();
+  /** What the program in the terminal gets of it. */
+  const program = vi.fn();
+
+  function press(system: string, button = 1) {
+    const agent = vi.spyOn(navigator, "userAgent", "get").mockReturnValue(system);
+    stubTerminal("t1", focus);
+    render(
+      <PaneTree
+        root={split("s", "row", [
+          createTerminalLeaf("t1"),
+          createTerminalLeaf("t2"),
+        ])}
+        projectId="p1"
+        workspaceId="ws-1"
+        activePaneId="t2"
+        onActivatePane={onActivatePane}
+        onTreeChange={() => undefined}
+      />,
+    );
+    const xterm = document.createElement("div");
+    xterm.className = "xterm";
+    xterm.addEventListener("mousedown", program);
+    screen.getByTestId("terminal-t1").append(xterm);
+    const isLeftAlone = fireEvent.mouseDown(xterm, { button });
+    agent.mockRestore();
+    return isLeftAlone;
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetTerminalStoreForTests();
+    useTerminalStore.getState().ensureSession("t1", "p1");
+    useTerminalStore.getState().markRunning("t1");
+  });
+
+  it.each(["Macintosh", "Windows NT"])(
+    "pastes into the terminal under it, which gets the keyboard (%s)",
+    (system) => {
+      expect(press(system)).toBe(false);
+      expect(pasteClipboard).toHaveBeenCalledExactlyOnceWith("t1");
+      expect(onActivatePane).toHaveBeenCalledWith("t1");
+      expect(focus).toHaveBeenCalled();
+      expect(program).not.toHaveBeenCalled();
+    },
+  );
+
+  it("is left to Linux, which pastes the selection itself", () => {
+    expect(press("X11; Linux x86_64")).toBe(true);
+    expect(pasteClipboard).not.toHaveBeenCalled();
+    expect(program).toHaveBeenCalledOnce();
+  });
+
+  it("pastes nothing where no shell runs", () => {
+    useTerminalStore.getState().markExited("t1", 0);
+    press("Macintosh");
+    expect(pasteClipboard).not.toHaveBeenCalled();
+    expect(onActivatePane).toHaveBeenCalledWith("t1");
+  });
+
+  it("is the only button that does", () => {
+    expect(press("Macintosh", 0)).toBe(true);
+    expect(pasteClipboard).not.toHaveBeenCalled();
+    expect(program).toHaveBeenCalledOnce();
   });
 });

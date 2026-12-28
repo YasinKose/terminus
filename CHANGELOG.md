@@ -36,8 +36,19 @@
   - A file that was deleted outside cannot be created again on a file system
     without hard links, such as exFAT.
 
+- Stop all terminals of a workspace at once: its X asks whether to stop them or to
+  close the workspace for good. The terminals keep their places, and a button in
+  each one goes on with it. **Stop all terminals** is also in the menu of the right
+  mouse button on the workspace and in the command palette. Terminals attached to
+  tmux are not stopped.
+- The middle button of the mouse pastes into the terminal under it, on macOS and
+  Windows. As with every paste, Terminus asks before a shell would run several
+  lines. On Linux the button is left to the system.
+
 ### Changed
 
+- The question before a workspace is closed no longer has **Don't ask again**. It
+  can still be turned off in **Settings → Confirmations**; stopping always asks.
 - A file that you open from the Git panel now stands beside the terminals and can
   be changed. It covers them only when there is no room for both.
 - The shortcut that closes a terminal closes the open file instead when the

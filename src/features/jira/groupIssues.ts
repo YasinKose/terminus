@@ -38,3 +38,10 @@ export function groupIssues(rows: JiraRow[], query: string): IssueGroup[] {
     [...groups.values()].filter(({ status }) => status.category === category),
   );
 }
+
+/** Statuses in the order of the groups. */
+export function inOrder(statuses: JiraStatus[]): JiraStatus[] {
+  return CATEGORIES.flatMap((category) =>
+    statuses.filter((status) => status.category === category),
+  );
+}

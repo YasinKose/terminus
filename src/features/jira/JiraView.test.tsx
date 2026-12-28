@@ -601,6 +601,8 @@ describe("an issue", () => {
     expect(within(table).getByText("a | b").tagName).toBe("CODE");
     expect(container.querySelector("hr")).toBeInTheDocument();
 
+    // After the button of the status.
+    await userEvent.tab();
     await userEvent.tab();
     const box = screen.getByRole("group", { name: "Table" });
     expect(box).toHaveFocus();
@@ -662,6 +664,8 @@ describe("an issue", () => {
 
   it("tells where a link leads, also with the keyboard", async () => {
     withText("[https://bank.example](https://example.org/other)");
+    // After the button of the status.
+    await userEvent.tab();
     await userEvent.tab();
     expect(screen.getByRole("link")).toHaveFocus();
     expect(screen.getByRole("tooltip")).toHaveTextContent(
@@ -1123,6 +1127,7 @@ describe("what was read before", () => {
 
   it("is read again when the window comes back, while the view is there", async () => {
     const { unmount } = await show();
+    const { refresh: real } = jira();
     const refresh = vi.fn(async () => undefined);
     useJiraStore.setState({ refresh });
     window.dispatchEvent(new Event("focus"));
@@ -1130,6 +1135,7 @@ describe("what was read before", () => {
     unmount();
     window.dispatchEvent(new Event("focus"));
     expect(refresh).toHaveBeenCalledTimes(1);
+    useJiraStore.setState({ refresh: real });
   });
 });
 
@@ -1559,6 +1565,29 @@ describe("an issue that Claude works on", () => {
     expect(box()).toBeNull();
     error.mockRestore();
     act(() => useUiStore.getState().closeJira());
+  });
+
+  it("leads from what Claude has done to the status, which it does not change", async () => {
+    const { user } = await show();
+    link("ABC-1");
+    runs("Claude Code");
+    reports("finished");
+    await user.click(row("ABC-1"));
+    const button = () => screen.getByRole("button", { name: "Change status" });
+    const menu = () => screen.queryByRole("dialog", { name: "Change status" });
+    act(() => button().focus());
+    await user.keyboard("{Enter}");
+    expect(within(menu()!).getByRole("button", { name: "Done" })).toBeVisible();
+    await user.keyboard("{Escape}");
+    expect(menu()).toBeNull();
+    expect(button()).toHaveFocus();
+
+    api.check.mockRejectedValueOnce(jiraError("JIRA_AUTH"));
+    await act(() => jira().refresh(true));
+    expect(button()).toHaveAccessibleDescription(/connect to Jira again first/);
+    await user.click(button());
+    expect(menu()).toBeNull();
+    expect(api.move).not.toHaveBeenCalled();
   });
 
   it("forgets the failure once Claude has worked in the terminal", async () => {

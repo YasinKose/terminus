@@ -73,6 +73,35 @@ export interface JiraApi {
   ): Promise<JiraPage>;
   /** Fails as `list` does. */
   issue(context: JiraContext, key: string, number: number): Promise<JiraIssue>;
+  /**
+   * The statuses that issues of its project have, the last changed ones first:
+   * acli cannot say which there are. Rust asks once for each project. Fails as
+   * `list` does.
+   */
+  statuses(
+    context: JiraContext,
+    key: string,
+    number: number,
+  ): Promise<JiraStatus[]>;
+  /**
+   * Changes something in Jira, so only after the user has confirmed exactly this:
+   * the issue gets the status with this name, one of those from `statuses`. Gives
+   * the one that it then has in Jira. Rust sends it at most once.
+   *
+   * `cancel` does not end it, but then nobody looks whether it has worked. That is
+   * not known after `JIRA_UNCONFIRMED`, and after `JIRA_PROCESS`. After any other
+   * error nothing has changed:
+   * - `JIRA_REFUSED`: Jira does not allow it, and the message is its sentence.
+   * - `JIRA_CONTEXT`: acli is logged in to another account by now.
+   * - `JIRA_STATUS`: `statuses` did not give it.
+   * - `JIRA_BUSY`: another change still goes on.
+   */
+  move(
+    context: JiraContext,
+    key: string,
+    status: string,
+    number: number,
+  ): Promise<JiraStatus>;
   /** Ends the request with this number, and all those before it. */
   cancel(through: number): Promise<void>;
   /**
@@ -107,6 +136,10 @@ export const tauriJiraApi: JiraApi = {
     invoke<JiraPage>("jira_list", { context, tab, force, number }),
   issue: (context, key, number) =>
     invoke<JiraIssue>("jira_issue", { context, key, number }),
+  statuses: (context, key, number) =>
+    invoke<JiraStatus[]>("jira_statuses", { context, key, number }),
+  move: (context, key, status, number) =>
+    invoke<JiraStatus>("jira_move", { context, key, status, number }),
   cancel: (through) => invoke<void>("jira_cancel", { through }),
   start: (sessionId, projectId, key, text) =>
     invoke<string>("jira_start", { sessionId, projectId, key, text }),

@@ -27,6 +27,7 @@ import { dropMenuKey } from "@/lib/utils/dropHeldKey";
 import { QUIET } from "./FolderChoice";
 import { useIsOver } from "./isOver";
 import type { JiraStart } from "./jiraStore";
+import { useCannotChange } from "./StatusMenu";
 
 /** After that, Claude is likely to wait for the user, as in a new folder. */
 export const HINT_AFTER_MS = 8000;
@@ -242,6 +243,7 @@ function Detail({
     Boolean(s.entries[sessionId]?.claude),
   );
   const isOver = useIsOver(sessionId);
+  const cannotChange = useCannotChange();
   const kind = kindOf(state, isOver);
   const looked = useAsked(sessionId, kind === "asks" && !question, since);
   const asked = kind === "asks" ? (question ?? looked) : null;
@@ -306,8 +308,11 @@ function Detail({
           type="button"
           size="sm"
           variant="outline"
-          className={ACTION}
-          onClick={onChangeStatus}
+          className={cn(ACTION, "aria-disabled:opacity-50")}
+          aria-disabled={cannotChange !== null || undefined}
+          aria-description={cannotChange ?? undefined}
+          title={cannotChange ?? undefined}
+          onClick={cannotChange === null ? onChangeStatus : undefined}
         >
           {t("jira.work.changeStatus")}
         </Button>

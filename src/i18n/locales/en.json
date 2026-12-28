@@ -1280,6 +1280,8 @@
       "toIssues": "go to the issues",
       "leaveSearch": "leave the search",
       "leaveText": "back to the short form",
+      "choose": "choose",
+      "stepBack": "back",
       "give": "give to Claude",
       "copyText": "copy the text"
     },
@@ -1304,6 +1306,35 @@
       "unread": "This issue has not been read yet.",
       "unsupported": "Something here, such as a picture, cannot be shown here.",
       "table": "Table"
+    },
+    "status": {
+      "current": "Status: {{status}}",
+      "change": "Change status",
+      "reading": "Reading the statuses…",
+      "failed": "The statuses could not be read.",
+      "disconnected": "To change the status, connect to Jira again first.",
+      "question": "Change to {{status}}?",
+      "consequence": "It changes in Jira, and your team sees it too.",
+      "confirm": "Change",
+      "leave": "Cancel",
+      "sending": "Changing…",
+      "wait": "{{key}} is being changed first. Try again when that is done.",
+      "refused": "Jira did not change the status.",
+      "notSent": "The status was not changed.",
+      "again": "Back to the statuses",
+      "unknown": "It is not known whether Jira has changed it.",
+      "found": "The status in Jira is now: {{status}}.",
+      "readAgain": "Read again",
+      "moved": "{{key}} is now {{status}}",
+      "notMoved": "{{key}} was not changed",
+      "unknownFor": "{{key}}: it is not known whether Jira has changed the status",
+      "problem": {
+        "account": "acli is logged in to another Jira account by now.",
+        "login": "You are no longer logged in to Jira.",
+        "install": "The tool acli was not found.",
+        "gone": "This project no longer has this status.",
+        "busy": "Another change is still going on. Try again when it is done."
+      }
     },
     "give": {
       "give": "Give to Claude",

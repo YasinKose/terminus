@@ -38,6 +38,7 @@ import { LinkedTerminal, StartingTerminal } from "./LinkedTerminal";
 import { Failure } from "./Notices";
 import { PersonMark } from "./PersonMark";
 import { isKeyboardFree } from "./places";
+import { StatusMenu } from "./StatusMenu";
 import { useIssueWork } from "./useIssueWork";
 import { When } from "./When";
 
@@ -162,7 +163,7 @@ export function IssuePane({
         )}
       >
         {issue ? (
-          <IssueDetail issue={issue} />
+          <IssueDetail issue={issue} covers={covers} />
         ) : (
           <>
             {row ? <Summary issue={row} /> : null}
@@ -190,6 +191,11 @@ export function IssuePane({
         isGivable={isGivable}
         onBoxReady={onBoxReady}
         onLeave={() => text.current?.focus({ preventScroll: true })}
+        onChangeStatus={() => {
+          // It opens there, at the status.
+          if (text.current) text.current.scrollTop = 0;
+          useJiraStore.getState().chooseStatus(issueKey);
+        }}
       />
     </aside>
   );
@@ -215,6 +221,7 @@ function Work({
   isGivable,
   onBoxReady,
   onLeave,
+  onChangeStatus,
 }: {
   issueKey: string;
   /** Null until it is read. */
@@ -224,6 +231,7 @@ function Work({
   onBoxReady: (isReady: boolean) => void;
   /** What had the keyboard here is about to go. */
   onLeave: () => void;
+  onChangeStatus: () => void;
 }) {
   const { t } = useTranslation();
   const { terminal, start, failure } = useIssueWork(issueKey);
@@ -293,6 +301,7 @@ function Work({
           sessionId={terminal}
           compact={false}
           onGiveAgain={canStart ? giveAgain : undefined}
+          onChangeStatus={issue ? onChangeStatus : undefined}
         />
       ) : null}
     </>
@@ -302,17 +311,34 @@ function Work({
 /** All that was read of an issue. Not drawn again with each key in the search. */
 export const IssueDetail = memo(function IssueDetail({
   issue,
+  covers = false,
 }: {
   issue: JiraIssue;
+  covers?: boolean;
 }) {
   const { t } = useTranslation();
   const url = useIssueUrl(issue.key);
   const { description, subtasks, attachments, comments } = issue;
   const done = subtasks.filter(({ status }) => status.category === "done");
+  const isChoosing = useJiraStore((s) => s.choosing === issue.key);
+  const chooseStatus = useJiraStore((s) => s.chooseStatus);
 
   return (
     <>
-      <Summary issue={issue} parent={issue.parent} reporter={issue.reporter} />
+      <Summary
+        issue={issue}
+        parent={issue.parent}
+        reporter={issue.reporter}
+        status={
+          <StatusMenu
+            key={issue.key}
+            issue={issue}
+            open={isChoosing}
+            onOpenChange={(open) => chooseStatus(open ? issue.key : null)}
+            covers={covers}
+          />
+        }
+      />
       <Part title={t("jira.detail.description")}>
         {description.trim() ? (
           <IssueText text={description} issueUrl={url} />
@@ -427,10 +453,13 @@ function Summary({
   issue: { title, status, priority },
   parent = null,
   reporter = null,
+  status: statusMenu,
 }: {
   issue: Pick<JiraIssue, "title" | "status" | "priority">;
   parent?: JiraIssue["parent"];
   reporter?: string | null;
+  /** To change it, once the issue is read. */
+  status?: ReactNode;
 }) {
   const { t } = useTranslation();
   return (
@@ -438,15 +467,19 @@ function Summary({
       <h2 className="text-lg leading-[1.32] font-semibold tracking-[-0.012em] text-balance break-words select-text">
         {title}
       </h2>
-      <dl className="mt-3.5 grid grid-cols-[78px_minmax(0,1fr)_70px_minmax(0,1fr)] items-center gap-x-2.5 gap-y-1 @max-[380px]/issue:grid-cols-[78px_minmax(0,1fr)]">
+      <dl className="mt-3.5 grid grid-cols-[78px_minmax(0,1.2fr)_70px_minmax(0,1fr)] items-center gap-x-2.5 gap-y-1 @max-[380px]/issue:grid-cols-[78px_minmax(0,1fr)]">
         <Fact name={t("jira.detail.status")} title={status.name}>
-          <IssueMark
-            kind="status"
-            name={status.name}
-            category={status.category}
-            isNamedBeside
-          />
-          <span className="truncate">{status.name}</span>
+          {statusMenu ?? (
+            <>
+              <IssueMark
+                kind="status"
+                name={status.name}
+                category={status.category}
+                isNamedBeside
+              />
+              <span className="truncate">{status.name}</span>
+            </>
+          )}
         </Fact>
         {priority ? (
           <Fact name={t("jira.detail.priority")} title={priority}>

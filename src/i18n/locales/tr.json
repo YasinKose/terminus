@@ -1278,6 +1278,8 @@
       "toIssues": "işlere geç",
       "leaveSearch": "aramadan çık",
       "leaveText": "kısa hale dön",
+      "choose": "seç",
+      "stepBack": "geri dön",
       "give": "Claude'a ver",
       "copyText": "metni kopyala"
     },
@@ -1302,6 +1304,35 @@
       "unread": "Bu iş henüz okunmadı.",
       "unsupported": "Buradaki bir içerik, örneğin bir resim, gösterilemiyor.",
       "table": "Tablo"
+    },
+    "status": {
+      "current": "Durum: {{status}}",
+      "change": "Durumu değiştir",
+      "reading": "Durumlar okunuyor…",
+      "failed": "Durumlar okunamadı.",
+      "disconnected": "Durumu değiştirmek için önce Jira'ya yeniden bağlanın.",
+      "question": "{{status}} yapılsın mı?",
+      "consequence": "Jira'da değişir, ekibin de görür.",
+      "confirm": "Değiştir",
+      "leave": "Vazgeç",
+      "sending": "Değiştiriliyor…",
+      "wait": "Önce {{key}} değiştiriliyor. Bitince yeniden deneyin.",
+      "refused": "Jira durumu değiştirmedi.",
+      "notSent": "Durum değiştirilmedi.",
+      "again": "Durumlara dön",
+      "unknown": "Jira'nın değiştirip değiştirmediği anlaşılamadı.",
+      "found": "Jira'da durum şu an: {{status}}.",
+      "readAgain": "Yeniden oku",
+      "moved": "{{key}} artık {{status}}",
+      "notMoved": "{{key}} değiştirilmedi",
+      "unknownFor": "{{key}}: Jira'nın durumu değiştirip değiştirmediği anlaşılamadı",
+      "problem": {
+        "account": "acli artık başka bir Jira hesabına bağlı.",
+        "login": "Jira oturumunuz kapanmış.",
+        "install": "acli aracı bulunamadı.",
+        "gone": "Bu durum bu projede artık bulunamadı.",
+        "busy": "Başka bir değişiklik hâlâ sürüyor. Bitince yeniden deneyin."
+      }
     },
     "give": {
       "give": "Claude'a ver",

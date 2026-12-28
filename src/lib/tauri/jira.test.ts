@@ -38,6 +38,26 @@ describe("tauriJiraApi", () => {
     expect(invokeMock).toHaveBeenLastCalledWith("jira_cancel", { through: 3 });
   });
 
+  it("asks for the statuses, and changes one by its name", async () => {
+    await tauriJiraApi.statuses(context, "ABC-1", 4);
+    expect(invokeMock).toHaveBeenLastCalledWith("jira_statuses", {
+      context,
+      key: "ABC-1",
+      number: 4,
+    });
+
+    const done = { name: "Done", category: "done" };
+    invokeMock.mockResolvedValue(done);
+    const moved = tauriJiraApi.move(context, "ABC-1", "Done", 5);
+    await expect(moved).resolves.toEqual(done);
+    expect(invokeMock).toHaveBeenLastCalledWith("jira_move", {
+      context,
+      key: "ABC-1",
+      status: "Done",
+      number: 5,
+    });
+  });
+
   it("starts Claude in a terminal and gives the id of its session", async () => {
     invokeMock.mockResolvedValue("0b9d6a52-6c1e-4a53-9d0a-0f0c6f4f1a01");
     const started = tauriJiraApi.start("terminal", "project", "ABC-1", "Text");

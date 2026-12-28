@@ -170,6 +170,7 @@ export function JiraView({
     setAtBox(isForBox(at, useJiraStore.getState().selected));
     const box = at.closest<HTMLElement>("[data-jira-box]")?.dataset.jiraBox;
     if (at === searchRef.current) setPlace("search");
+    else if (at.closest("[data-jira-status]")) setPlace("status");
     else if (box === "text") setPlace("text");
     else if (box && isInField(at)) setPlace("note");
     else if (at.closest("[data-jira-detail]")) setPlace("beside");

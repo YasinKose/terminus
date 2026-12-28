@@ -16,6 +16,8 @@ export type Place =
   | "note"
   /** In the box that shows the whole text for Claude. */
   | "text"
+  /** In the menu with the statuses of the issue. */
+  | "status"
   /** On a button or a tab, which has its own Enter. */
   | "button";
 
@@ -71,6 +73,11 @@ export function Footer({
     beside: [...give, find, leaveIssue],
     note: [...give, leaveIssue],
     text: [...give, ["Esc", t("jira.keys.leaveText")]],
+    status: [
+      ["↑↓", t("jira.keys.move")],
+      ["↵", t("jira.keys.choose")],
+      ["Esc", t("jira.keys.stepBack")],
+    ],
     button: [
       ...(hasIssues ? [move] : []),
       find,
@@ -79,7 +86,8 @@ export function Footer({
   };
 
   // Behind the issue, none of the others can be reached.
-  const shown = covers && place !== "text" ? keys.note : keys[place];
+  const isOwn = place === "text" || place === "status";
+  const shown = covers && !isOwn ? keys.note : keys[place];
 
   return (
     <footer className="flex h-7 shrink-0 items-center gap-4 overflow-hidden border-t border-border/50 bg-chrome px-4 text-[12px] whitespace-nowrap text-(--jira-dim)">

@@ -8,16 +8,25 @@ import {
   type JiraIssue,
   type JiraPage,
   type JiraRow,
+  type JiraStatus,
   type JiraTab,
   type JiraTarget,
 } from "@/lib/tauri/jira";
+import { sayMoved, sayNotMoved, sayUnknown } from "./moveNews";
 import type { JiraDraft } from "./prompt";
 
 /** What is older is read again when the view opens or its window comes back. */
 const MAX_AGE_MS = 120_000;
 
 /** Of each kind one request runs at a time. */
-type Lane = "check" | "list" | "detail";
+type Lane =
+  | "check"
+  | "list"
+  | "detail"
+  | "statuses"
+  | "move"
+  /** An issue whose change nobody has seen, while another one is selected. */
+  | "moved";
 
 export type Cached<T> = {
   value: T;
@@ -38,6 +47,23 @@ export type JiraFailure = {
   reason: string;
   /** Shows more, if it is still there. */
   terminal: string | null;
+};
+
+/** A change of status that was confirmed, until the user knows what came of it. */
+export type JiraMove = JiraTarget & {
+  /** The status that the issue is to get. */
+  to: string;
+  state:
+    | "sending"
+    /** The view was closed meanwhile, so nobody has looked at the issue since. */
+    | "sent"
+    /** Nothing has changed, and `error` says why. */
+    | "refused"
+    /** Jira may have changed it or not. */
+    | "unknown";
+  error: ErrorPayload | null;
+  /** The other status that it had when it was read since. */
+  found: string | null;
 };
 
 /** An issue as a key of a record. A key of Jira alone can be of any site. */
@@ -68,6 +94,15 @@ export type JiraState = {
   starting: Record<string, JiraStart>;
   /** Why the last start of an issue failed. By `issueId`, see `noteFailure`. */
   failed: Record<string, JiraFailure>;
+  /** The issue whose statuses are open to choose from. */
+  choosing: string | null;
+  /**
+   * The issue whose change is on its way to Jira, by `issueId`: one at a time. It
+   * goes on without the view.
+   */
+  moving: string | null;
+  /** By `issueId`, as they can outlive the view and the account. */
+  moves: Record<string, JiraMove>;
   /** The numbers of the requests whose answers still count. */
   pending: Partial<Record<Lane, number>>;
   /** Why something could not be read. What was read before is still here. */
@@ -92,6 +127,19 @@ export type JiraState = {
   /** Selects it, and goes on in the box that gives it to Claude. */
   give(key: string): Promise<void>;
   setDraft(key: string, draft: JiraDraft | null): void;
+  /**
+   * Opens the statuses of an issue, or closes them. What the user was told there
+   * about a change is forgotten then.
+   */
+  chooseStatus(key: string | null): void;
+  /** Those that the issue can be given. Fails with the reason. */
+  statuses(key: string): Promise<JiraStatus[]>;
+  /**
+   * Changes the status of the issue that is before the user, in Jira. Only what
+   * they press to confirm that may call it. Does nothing while another change
+   * goes on, or while it is not known what came of the last one.
+   */
+  move(key: string, status: string): Promise<void>;
   changeTab(tab: JiraTab): Promise<void>;
   setQuery(query: string): void;
   setBoard(board: boolean): void;
@@ -125,6 +173,7 @@ const NOTHING_READ = {
   pages: {},
   detail: null,
   drafts: {},
+  choosing: null,
 } satisfies Partial<JiraState>;
 
 const INITIAL = {
@@ -137,11 +186,19 @@ const INITIAL = {
   giving: null,
   starting: {},
   failed: {},
+  moving: null,
+  moves: {},
   pending: {},
   error: null,
   detailError: null,
   elsewhere: null,
 } satisfies Partial<JiraState>;
+
+const NOT_CONNECTED: ErrorPayload = {
+  code: "JIRA_CONTEXT",
+  message: "it is not known whose Jira it is",
+  recoverable: true,
+};
 
 /** What is to be done once it is certain whose Jira it is. */
 type Wish = {
@@ -172,6 +229,8 @@ let wish = NO_WISH;
 let failures: Partial<Record<Lane, ErrorPayload>> = {};
 /** Read again, however new the older data is: the last try has failed. */
 const toReadAgain = new Set<Lane>();
+/** Lists that are older than a change of an issue. */
+const outdated = new Set<JiraTab>();
 /** The highest number that nobody waits for and that Rust may still work on. */
 let leftOver = 0;
 
@@ -188,11 +247,23 @@ const shownFailures = () => ({
   detailError: failures.detail ?? null,
 });
 
-function payloadOf(error: unknown): ErrorPayload {
+export function payloadOf(error: unknown): ErrorPayload {
   return errorCode(error)
     ? (error as ErrorPayload)
     : { code: "UNKNOWN", message: errorMessage(error), recoverable: true };
 }
+
+/** Neither of them says that Jira has changed nothing. */
+const isUnclear = (error: unknown): boolean => {
+  const code = errorCode(error);
+  return (
+    code === null || code === "JIRA_UNCONFIRMED" || code === "JIRA_PROCESS"
+  );
+};
+
+/** What the user has read beside the question, or was told elsewhere. */
+const isTold = ({ state, found }: JiraMove): boolean =>
+  state === "refused" || found !== null;
 
 function cancel(through: number): void {
   api
@@ -265,6 +336,7 @@ export const useJiraStore = create<JiraState>((set, get) => {
   const choose = (key: string | null, elsewhere: JiraTarget | null = null) => {
     const { selected, detail } = get();
     if (key !== selected) {
+      get().chooseStatus(null);
       abandon("detail");
       failures = without(failures, "detail");
       toReadAgain.delete("detail");
@@ -296,10 +368,11 @@ export const useJiraStore = create<JiraState>((set, get) => {
   };
 
   const read = async <T>(
-    lane: "list" | "detail",
+    lane: "list" | "detail" | "moved",
     isSecond: boolean,
     ask: (number: number) => Promise<T>,
     show: (answer: Cached<T>) => Partial<JiraState>,
+    look?: (answer: T) => void,
   ): Promise<void> => {
     const number = begin(lane);
     let value: T;
@@ -316,7 +389,9 @@ export const useJiraStore = create<JiraState>((set, get) => {
       await connect({ force: true, isSecond: true });
       return;
     }
-    if (counts(lane, number)) succeed(lane, show({ value, at: Date.now() }));
+    if (!counts(lane, number)) return;
+    succeed(lane, show({ value, at: Date.now() }));
+    look?.(value);
   };
 
   const isDue = (lane: "list" | "detail", known?: Cached<unknown> | null) =>
@@ -325,30 +400,109 @@ export const useJiraStore = create<JiraState>((set, get) => {
 
   const readPage = async (force = false, isSecond = false): Promise<void> => {
     const { context, tab, pages } = get();
-    if (!context || !(force || isDue("list", pages[tab]))) return;
+    const isOutdated = outdated.has(tab);
+    // A change can come while it is read, so this counts for what is there now.
+    const isWanted =
+      force || isDue("list", isOutdated ? undefined : pages[tab]);
+    if (!context || !isWanted) return;
     await read(
       "list",
       isSecond,
       (number) => api.list(context, tab, force, number),
-      (page) => ({ pages: { ...get().pages, [tab]: page } }),
+      (page) => {
+        if (isOutdated) outdated.delete(tab);
+        return { pages: { ...get().pages, [tab]: page } };
+      },
     );
   };
 
+  const setMove = (move: JiraMove) =>
+    set(({ moves }) => ({ moves: { ...moves, [issueId(move)]: move } }));
+
+  const forgetMove = (move: JiraMove) =>
+    set(({ moves }) => {
+      const { [issueId(move)]: _known, ...others } = moves;
+      return { moves: others };
+    });
+
+  /** Beside the question, if that is still open for it. */
+  const isBeforeUser = ({ site, key }: JiraTarget) =>
+    get().choosing === key && get().context?.site === site;
+
+  const succeedMove = (move: JiraMove, { name }: JiraStatus) => {
+    if (isBeforeUser(move)) set({ choosing: null });
+    forgetMove(move);
+    sayMoved(move.key, name);
+  };
+
+  /**
+   * What the issue itself says about a change that nobody knows the end of.
+   * `move` is from before it was asked: it says nothing about a later one.
+   */
+  const judge = (move: JiraMove | undefined, { status }: JiraIssue) => {
+    if (!move || get().moves[issueId(move)] !== move) return;
+    if (move.state !== "sent" && move.state !== "unknown") return;
+    if (status.name === move.to) {
+      succeedMove(move, status);
+      return;
+    }
+    if (isBeforeUser(move)) {
+      setMove({ ...move, state: "unknown", found: status.name });
+      return;
+    }
+    if (move.state === "sent") sayUnknown(move.key, issueId(move));
+    forgetMove(move);
+  };
+
+  const moveOf = (target: JiraTarget): JiraMove | undefined =>
+    get().moves[issueId(target)];
+
   const readDetail = async (force = false, isSecond = false): Promise<void> => {
     const { context, selected, detail } = get();
-    if (!context || !selected || !(force || isDue("detail", detail))) return;
+    if (!context || !selected) return;
+    const move = moveOf({ site: context.site, key: selected });
+    const known = move?.state === "sent" ? undefined : detail;
+    if (!(force || isDue("detail", known))) return;
     await read(
       "detail",
       isSecond,
       (number) => api.issue(context, selected, number),
       (issue) => ({ detail: issue }),
+      (issue) => judge(move, issue),
     );
+  };
+
+  /**
+   * Other issues that were changed while the view was closed. After the one that
+   * the user looks at: Rust reads one at a time, and that one would end this.
+   */
+  const readMoved = async (): Promise<void> => {
+    for (const move of Object.values(get().moves)) {
+      const { context, selected, pending } = get();
+      const isBusy =
+        pending.detail !== undefined || pending.moved !== undefined;
+      if (!isOpen || !isCertain || !context || isBusy) return;
+      const isOther = move.site === context.site && move.key !== selected;
+      if (move.state !== "sent" || !isOther) continue;
+      await read(
+        "moved",
+        true,
+        (number) => api.issue(context, move.key, number),
+        () => ({}),
+        (issue) => judge(move, issue),
+      );
+    }
+  };
+
+  const readIssues = async (force = false, isSecond = false) => {
+    await readDetail(force, isSecond);
+    await readMoved();
   };
 
   const readBoth = async (force: boolean, isSecond = false): Promise<void> => {
     await Promise.all([
       readPage(force, isSecond),
-      readDetail(force, isSecond),
+      readIssues(force, isSecond),
     ]);
   };
 
@@ -383,6 +537,29 @@ export const useJiraStore = create<JiraState>((set, get) => {
     return checking;
   };
 
+  /** Rust has refused the account that is known here. */
+  const lookAgain = (error: unknown) => {
+    if (errorCode(error) !== "JIRA_CONTEXT" || !isOpen) return;
+    isCertain = false;
+    void connect({ force: true, isSecond: true });
+  };
+
+  const isSelected = ({ site, key }: JiraTarget) =>
+    get().context?.site === site && get().selected === key;
+
+  /** What was asked before a change would show the old status again. */
+  const endOlder = (target: JiraTarget) => {
+    abandon("list");
+    if (!isSelected(target) || get().pending.detail === undefined) return;
+    abandon("detail");
+    toReadAgain.add("detail");
+  };
+
+  const showStatus = (status: JiraStatus) =>
+    set(({ detail }) => ({
+      detail: detail && { ...detail, value: { ...detail.value, status } },
+    }));
+
   /** For what the user turns to. */
   const turnTo = async (readIt: () => Promise<void>): Promise<void> => {
     if (!isOpen || neededStep(get().error)) return;
@@ -409,6 +586,7 @@ export const useJiraStore = create<JiraState>((set, get) => {
       isOpen = false;
       isCertain = false;
       wish = NO_WISH;
+      get().chooseStatus(null);
       set({ pending: {}, elsewhere: null, giving: null });
       cancel(lastNumber);
       leftOver = 0;
@@ -430,7 +608,7 @@ export const useJiraStore = create<JiraState>((set, get) => {
       wish = { ...wish, target: null };
       set({ giving: null });
       choose(key);
-      if (key) await turnTo(readDetail);
+      if (key) await turnTo(readIssues);
     },
 
     give: async (key) => {
@@ -444,6 +622,97 @@ export const useJiraStore = create<JiraState>((set, get) => {
         const { [key]: _old, ...others } = drafts;
         return { drafts: draft ? { ...others, [key]: draft } : others };
       }),
+
+    chooseStatus: (key) =>
+      set(({ moves }) => {
+        const known = Object.entries(moves);
+        const left = known.filter(([, move]) => !isTold(move));
+        return {
+          choosing: key,
+          moves:
+            left.length === known.length ? moves : Object.fromEntries(left),
+        };
+      }),
+
+    statuses: async (key) => {
+      const { context } = get();
+      if (!isOpen || !context) throw NOT_CONNECTED;
+      const number = begin("statuses");
+      try {
+        const statuses = await api.statuses(context, key, number);
+        if (counts("statuses", number)) succeed("statuses");
+        return statuses;
+      } catch (error) {
+        if (counts("statuses", number)) {
+          fail("statuses", error);
+          lookAgain(error);
+        }
+        throw error;
+      }
+    },
+
+    move: async (key, status) => {
+      const { context, selected, detail, moving } = get();
+      const isShown = selected === key && detail?.value.key === key;
+      if (!isOpen || !context || !isShown || moving !== null) return;
+      const target = { site: context.site, key };
+      const before = moveOf(target);
+      if (before && !isTold(before)) return;
+
+      const id = issueId(target);
+      const sending: JiraMove = {
+        ...target,
+        to: status,
+        state: "sending",
+        error: null,
+        found: null,
+      };
+      const number = begin("move");
+      // Before anything is waited for, so that a second press finds it.
+      set({ moving: id });
+      setMove(sending);
+      let found: JiraStatus | null = null;
+      let failure: unknown = null;
+      try {
+        found = await api.move(context, key, status, number);
+      } catch (error) {
+        failure = error;
+      }
+      const isWatched = counts("move", number);
+      set({ moving: null });
+      if (isWatched) finish("move");
+
+      if (!found && !isUnclear(failure)) {
+        const error = payloadOf(failure);
+        const isAnotherAccount = error.code === "JIRA_CONTEXT";
+        // Another account takes the question away.
+        if (isBeforeUser(target) && !isAnotherAccount) {
+          setMove({ ...sending, state: "refused", error });
+        } else {
+          forgetMove(sending);
+          sayNotMoved(key, error);
+        }
+        if (isWatched && neededStep(error)) fail("move", error);
+        if (isWatched) lookAgain(error);
+        return;
+      }
+
+      outdated.add("assigned").add("team");
+      if (isWatched && !found) {
+        setMove({ ...sending, state: "unknown" });
+        if (!isBeforeUser(target)) sayUnknown(key, id);
+        return;
+      }
+      endOlder(target);
+      if (isWatched && found) {
+        if (isSelected(target)) showStatus(found);
+        succeedMove(sending, found);
+      } else {
+        // Jira is asked nothing until the view is open, and then this first.
+        setMove({ ...sending, state: "sent" });
+      }
+      await turnTo(() => readBoth(false));
+    },
 
     changeTab: async (tab) => {
       if (tab === get().tab) return;
@@ -466,6 +735,7 @@ export function resetJiraStoreForTests(): void {
   wish = NO_WISH;
   failures = {};
   toReadAgain.clear();
+  outdated.clear();
   leftOver = 0;
   useJiraStore.setState(INITIAL);
 }

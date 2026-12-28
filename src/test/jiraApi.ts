@@ -6,6 +6,7 @@ import type {
   JiraIssue,
   JiraPage,
   JiraRow,
+  JiraStatus,
 } from "@/lib/tauri/jira";
 
 export const SITE = "https://example.atlassian.net";
@@ -19,10 +20,17 @@ export const jiraContext = (generation = 1, site = SITE): JiraContext => ({
   generation,
 });
 
+/** What an issue can have there. The issues below have the first one. */
+export const STATUSES: JiraStatus[] = [
+  { name: "Open", category: "new" },
+  { name: "In Review", category: "indeterminate" },
+  { name: "Done", category: "done" },
+];
+
 export const jiraRow = (key: string, more: Partial<JiraRow> = {}): JiraRow => ({
   key,
   title: `Title of ${key}`,
-  status: { name: "Open", category: "new" },
+  status: STATUSES[0],
   priority: "Medium",
   issueType: "Task",
   assignee: "Ada Example",
@@ -77,6 +85,11 @@ export function fakeJiraApi() {
         : teamPage("sprint", "ABC-3"),
     ),
     issue: vi.fn<JiraApi["issue"]>(async (_context, key) => jiraIssue(key)),
+    statuses: vi.fn<JiraApi["statuses"]>(async () => STATUSES),
+    move: vi.fn<JiraApi["move"]>(
+      async (_context, _key, status) =>
+        STATUSES.find(({ name }) => name === status)!,
+    ),
     cancel: vi.fn<JiraApi["cancel"]>(async () => undefined),
     start: vi.fn<JiraApi["start"]>(async () => CLAUDE_ID),
   };

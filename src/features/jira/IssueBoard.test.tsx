@@ -422,6 +422,22 @@ describe("a card", () => {
     expect(jira().asked?.to).toEqual(REVIEW);
   });
 
+  it("lights the column in the same picture in which it changes", async () => {
+    await show();
+    carry("ABC-1", "Doing");
+    shift = 210;
+    // Letting go right after that is told before React draws by itself.
+    const seen = await act(
+      () =>
+        new Promise<string | null>((done) => {
+          const look = () =>
+            done(nameOf(document.querySelector("[data-over]")));
+          requestAnimationFrame(() => requestAnimationFrame(look));
+        }),
+    );
+    expect(seen).toBe("In Review");
+  });
+
   it("goes back when it is let go beside the columns", async () => {
     await show();
     carry("ABC-1", "In Review");

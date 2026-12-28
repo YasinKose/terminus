@@ -7,6 +7,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type RefObject,
 } from "react";
+import { flushSync } from "react-dom";
 import { swallowClick, swallowClickOf } from "@/lib/utils/swallowClick";
 import { edgeStep, placeAt, type Point } from "./dragPlace";
 
@@ -95,8 +96,12 @@ export function useCardDrag(
         columns.map((one) => one.getBoundingClientRect()),
       );
       const id = columns[at]?.dataset.column ?? null;
-      column = id !== null && latest.current.takes(id, key) ? id : null;
-      setOver(column);
+      const next = id !== null && latest.current.takes(id, key) ? id : null;
+      if (next === column) return;
+      column = next;
+      // Drawn at once: the card can be let go before React would do it, and goes
+      // only to the column that is lit.
+      flushSync(() => setOver(next));
     };
 
     /** The pointer can stand still meanwhile. */
@@ -117,11 +122,12 @@ export function useCardDrag(
     };
     let before = 0;
     const run = (now: number) => {
+      // First, as what is drawn below can end all of this.
+      frame = requestAnimationFrame(run);
       if (before > 0) scroll(Math.min(now - before, MAX_FRAME_MS));
       before = now;
       // The columns move also by themselves, as they get wider, or by the wheel.
       follow();
-      frame = requestAnimationFrame(run);
     };
 
     const move = (event: PointerEvent) => {
@@ -158,8 +164,9 @@ export function useCardDrag(
         }
         swallowClick();
       }
+      const to = column;
       stop();
-      if (column !== null) latest.current.onDrop(column, key);
+      if (to !== null) latest.current.onDrop(to, key);
     };
     const pointerCancel = (event: PointerEvent) => {
       if (event.pointerId === pointerId) stop();
@@ -179,6 +186,7 @@ export function useCardDrag(
       window.removeEventListener("blur", cancelNow);
       delete document.documentElement.dataset.cardDrag;
       cancelRef.current = null;
+      column = null;
       setCarried(null);
       setOver(null);
     };

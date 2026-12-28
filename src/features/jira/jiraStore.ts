@@ -12,17 +12,21 @@ import {
   type JiraTab,
   type JiraTarget,
 } from "@/lib/tauri/jira";
+import { projectOf, projectsOf, takes } from "./boardColumns";
 import {
   sayMoved,
   sayNotMoved,
   sayUnknown,
   sentenceOfJira,
+  statusInJira,
   takeBackUnknown,
 } from "./moveNews";
 import type { JiraDraft } from "./prompt";
 
 /** What is older is read again when the view opens or its window comes back. */
 const MAX_AGE_MS = 120_000;
+/** Reading the statuses of a project takes seconds, so not of more than these. */
+const MAX_PROJECTS = 5;
 
 /** Of each kind one request runs at a time. */
 type Lane =
@@ -114,8 +118,20 @@ export type JiraState = {
   starting: Record<string, JiraStart>;
   /** Why the last start of an issue failed. By `issueId`, see `noteFailure`. */
   failed: Record<string, JiraFailure>;
+  /**
+   * What statuses there are in a project of Jira, by its key, as far as it was
+   * asked for.
+   */
+  projectStatuses: Record<string, JiraStatus[]>;
+  /** Why the board could not read those of a project, until it can. */
+  projectErrors: Record<string, ErrorPayload>;
   /** The issue whose statuses are open to choose from. */
   choosing: string | null;
+  /**
+   * The card that stands in another column of the board, with the question
+   * whether it is to have that status, until it is known what becomes of it.
+   */
+  asked: { key: string; to: JiraStatus } | null;
   /**
    * The change that is on its way to Jira, by `moveId`: one at a time, of all
    * accounts. It goes on without the view.
@@ -156,8 +172,18 @@ export type JiraState = {
   chooseStatus(key: string | null): void;
   /** Those that the issue can be given. Fails with the reason. */
   statuses(key: string): Promise<JiraStatus[]>;
+  /** Again those for the columns of the board that could not be read. */
+  readStatusesAgain(): Promise<void>;
   /**
-   * Changes the status of the issue that is before the user, in Jira. Only what
+   * Puts a card of the list into the column of this status and asks. That changes
+   * nothing in Jira. Does nothing when the card cannot have it.
+   */
+  putCard(key: string, to: JiraStatus): void;
+  /** Puts it back, unless its change is on its way by now. */
+  putBack(): void;
+  /**
+   * Changes the status of the issue that is before the user, in Jira: of the one
+   * that is open and read, or of the card that asks for exactly this. Only what
    * they press to confirm that may call it. Does nothing while another change
    * goes on, or while it is not known what came of the last one.
    */
@@ -193,6 +219,31 @@ export const moveOf = (
 ): JiraMove | undefined =>
   context ? moves[moveId({ ...context, key })] : undefined;
 
+/** The change of the card that asks is on its way. */
+export const isAskedSent = (
+  state: Pick<JiraState, "context" | "moves" | "asked">,
+): boolean =>
+  state.asked !== null &&
+  moveOf(state, state.asked.key)?.state === "sending";
+
+/** Whether the card of an issue can be put into another column now. */
+export const canCarry = (
+  state: Pick<
+    JiraState,
+    "context" | "error" | "moving" | "moves" | "projectStatuses"
+  >,
+  key: string,
+): boolean => {
+  const before = moveOf(state, key);
+  return (
+    state.context !== null &&
+    neededStep(state.error) === null &&
+    state.moving === null &&
+    (!before || isTold(before)) &&
+    state.projectStatuses[projectOf(key)] !== undefined
+  );
+};
+
 /** What the second tab is about, as far as it is known. */
 export const teamScope = ({ pages }: Pick<JiraState, "pages">) =>
   pages.team?.value.scope ?? "unknown";
@@ -202,7 +253,10 @@ const NOTHING_READ = {
   pages: {},
   detail: null,
   drafts: {},
+  projectStatuses: {},
+  projectErrors: {},
   choosing: null,
+  asked: null,
 } satisfies Partial<JiraState>;
 
 const INITIAL = {
@@ -266,6 +320,12 @@ const outdated = new Set<JiraTab>();
  * is behind the issues themselves for a while, and would take it back.
  */
 const changed = new Map<string, { status: JiraStatus; at: number }>();
+/** The statuses that are being read. */
+let asking: {
+  project: string;
+  number: number;
+  answer: Promise<JiraStatus[]>;
+} | null = null;
 /** The highest number that nobody waits for and that Rust may still work on. */
 let leftOver = 0;
 
@@ -424,7 +484,7 @@ export const useJiraStore = create<JiraState>((set, get) => {
     const { context: known, elsewhere } = get();
     const isSameSite = known?.site === context.site;
     if (!isSameSite || known?.generation !== context.generation) {
-      abandon("list", "detail", "moved");
+      abandon("list", "detail", "moved", "statuses");
       failures = {};
       toReadAgain.clear();
       changed.clear();
@@ -468,7 +528,108 @@ export const useJiraStore = create<JiraState>((set, get) => {
     get().pending[lane] === undefined &&
     (!known || toReadAgain.has(lane) || Date.now() - known.at > MAX_AGE_MS);
 
-  const readPage = async (force = false, isSecond = false): Promise<void> => {
+  const rowsInTab = (): JiraRow[] => {
+    const { tab, pages } = get();
+    return pages[tab]?.value.rows ?? [];
+  };
+
+  /** The card that asks is gone, or has that status without the user. */
+  const lookAfterAsked = () => {
+    const { asked, putBack } = get();
+    if (!asked) return;
+    const row = rowsInTab().find(({ key }) => key === asked.key);
+    if (!row || row.status.name === asked.to.name) putBack();
+  };
+
+  const askStatuses = async (
+    key: string,
+    number: number,
+    isSecond: boolean,
+  ): Promise<JiraStatus[]> => {
+    const { context } = get();
+    if (!context) throw NOT_CONNECTED;
+    try {
+      const statuses = await api.statuses(context, key, number);
+      if (counts("statuses", number)) {
+        const project = projectOf(key);
+        const { projectStatuses, projectErrors } = get();
+        const { [project]: _error, ...errors } = projectErrors;
+        succeed("statuses", {
+          projectStatuses: { ...projectStatuses, [project]: statuses },
+          projectErrors: errors,
+        });
+      }
+      return statuses;
+    } catch (error) {
+      if (counts("statuses", number)) {
+        fail("statuses", error);
+        if (!isSecond) lookAgain(error);
+      }
+      throw error;
+    }
+  };
+
+  /** Rust reads one project at a time, and a newer request ends the older one. */
+  const readStatuses = (
+    key: string,
+    isSecond = false,
+  ): Promise<JiraStatus[]> => {
+    if (!isOpen || !get().context) return Promise.reject(NOT_CONNECTED);
+    const project = projectOf(key);
+    if (asking?.project === project && counts("statuses", asking.number)) {
+      return asking.answer;
+    }
+    const number = begin("statuses");
+    const answer = askStatuses(key, number, isSecond);
+    asking = { project, number, answer };
+    return answer;
+  };
+
+  /**
+   * What the board has columns for beside those of its issues, one project after
+   * the other. Nothing waits for it, as that can take long. What has failed is
+   * tried again when the user asks for it, or with a new look at all else.
+   */
+  const readColumns = async (
+    again: boolean,
+    isSecond = false,
+  ): Promise<void> => {
+    const tried = new Set<string>();
+    for (;;) {
+      const { board, pending, projectStatuses, projectErrors } = get();
+      if (!isOpen || !isCertain || !board) return;
+      // Whoever reads them goes on here afterwards.
+      if (pending.statuses !== undefined) return;
+      const rows = rowsInTab();
+      const project = projectsOf(rows)
+        .slice(0, MAX_PROJECTS)
+        .find(
+          (one) =>
+            !projectStatuses[one] &&
+            !tried.has(one) &&
+            (again || !projectErrors[one]),
+        );
+      const row = rows.find(({ key }) => projectOf(key) === project);
+      if (!project || !row) return;
+      tried.add(project);
+      try {
+        await readStatuses(row.key, isSecond);
+      } catch (error) {
+        const failure = payloadOf(error);
+        // It is looked up first whose Jira it is, and then this goes on.
+        if (failure.code === "JIRA_CONTEXT" && !isSecond) return;
+        const isNews =
+          failure.code !== "JIRA_CANCELLED" && neededStep(failure) === null;
+        if (isNews) {
+          set((s) => ({
+            projectErrors: { ...s.projectErrors, [project]: failure },
+          }));
+        }
+      }
+    }
+  };
+
+  const readRows = async (force: boolean, isSecond: boolean): Promise<void> => {
     const { context, tab, pages } = get();
     const isOutdated = outdated.has(tab);
     // A change can come while it is read, so this counts for what is there now.
@@ -485,7 +646,14 @@ export const useJiraStore = create<JiraState>((set, get) => {
         else if (isOutdated) outdated.delete(tab);
         return { pages: { ...get().pages, [tab]: page } };
       },
+      lookAfterAsked,
     );
+  };
+
+  /** Its board, too, if that is shown. */
+  const readPage = async (force = false, isSecond = false): Promise<void> => {
+    await readRows(force, isSecond);
+    void readColumns(true, isSecond);
   };
 
   const setMove = (move: JiraMove) =>
@@ -519,6 +687,16 @@ export const useJiraStore = create<JiraState>((set, get) => {
           ? { ...detail, value: { ...detail.value, status } }
           : detail,
     }));
+    lookAfterAsked();
+  };
+
+  /** Whether the user sees another status of it, here or there. */
+  const isShownOtherwise = (key: string, { name }: JiraStatus): boolean => {
+    const { pages, detail } = get();
+    const lists = Object.values(pages).flatMap(({ value }) => value.rows);
+    return [...lists, ...(detail ? [detail.value] : [])].some(
+      (issue) => issue.key === key && issue.status.name !== name,
+    );
   };
 
   const isOfAccount = ({ account }: JiraMove) =>
@@ -719,7 +897,7 @@ export const useJiraStore = create<JiraState>((set, get) => {
       isCertain = false;
       wish = NO_WISH;
       get().chooseStatus(null);
-      set({ pending: {}, elsewhere: null, giving: null });
+      set({ pending: {}, elsewhere: null, giving: null, asked: null });
       cancel(lastNumber);
       leftOver = 0;
     },
@@ -757,30 +935,40 @@ export const useJiraStore = create<JiraState>((set, get) => {
 
     chooseStatus: (key) => {
       Object.values(get().moves).filter(isTold).forEach(forgetMove);
+      // One question at a time.
+      if (key) get().putBack();
       set({ choosing: key });
     },
 
     statuses: async (key) => {
-      const { context } = get();
-      if (!isOpen || !context) throw NOT_CONNECTED;
-      const number = begin("statuses");
       try {
-        const statuses = await api.statuses(context, key, number);
-        if (counts("statuses", number)) succeed("statuses");
-        return statuses;
-      } catch (error) {
-        if (counts("statuses", number)) {
-          fail("statuses", error);
-          lookAgain(error);
-        }
-        throw error;
+        return await readStatuses(key);
+      } finally {
+        // It can have ended what the board was reading.
+        void readColumns(false);
       }
     },
 
+    readStatusesAgain: () => turnTo(() => readColumns(true)),
+
+    putCard: (key, to) => {
+      const row = rowsInTab().find((one) => one.key === key);
+      const known = get().projectStatuses[projectOf(key)];
+      if (!row || !canCarry(get(), key) || !takes(to, row, known)) return;
+      get().chooseStatus(null);
+      set({ asked: { key, to } });
+    },
+
+    putBack: () => {
+      if (get().asked && !isAskedSent(get())) set({ asked: null });
+    },
+
     move: async (key, status) => {
-      const { context, selected, detail, moving } = get();
-      const isShown = selected === key && detail?.value.key === key;
-      if (!isOpen || !context || !isShown || moving !== null) return;
+      const { context, selected, detail, asked, moving } = get();
+      const isRead = selected === key && detail?.value.key === key;
+      const isAsked = asked?.key === key && asked.to.name === status;
+      const isBefore = isRead || isAsked;
+      if (!isOpen || !context || !isBefore || moving !== null) return;
       const before = moveOf(get(), key);
       if (before && !isTold(before)) return;
 
@@ -806,7 +994,11 @@ export const useJiraStore = create<JiraState>((set, get) => {
         error = payloadOf(failure);
       }
       const isWatched = counts("move", number);
-      set({ moving: null });
+      // Whatever came of it, the card stands where the issue is.
+      set((s) => ({
+        moving: null,
+        asked: s.asked?.key === key ? null : s.asked,
+      }));
       if (isWatched) finish("move");
 
       if (!isOfAccount(sending)) {
@@ -817,13 +1009,17 @@ export const useJiraStore = create<JiraState>((set, get) => {
 
       if (error && !isUnclear(error)) {
         const isAnotherAccount = error.code === "JIRA_CONTEXT";
+        const present = statusInJira(error);
+        // Somebody else has changed it since it was read here.
+        const isNews = present !== null && isShownOtherwise(key, present);
         // Another account takes the question away.
         if (isBeforeUser(sending) && !isAnotherAccount) {
           setMove({ ...sending, state: "refused", error });
         } else {
           forgetMove(sending);
-          sayNotMoved(key, error);
+          sayNotMoved(key, error, isNews ? present.name : null);
         }
+        if (isNews) showStatus(key, present);
         if (isWatched && neededStep(error)) fail("move", error);
         if (isWatched) lookAgain(error);
         return;
@@ -856,12 +1052,25 @@ export const useJiraStore = create<JiraState>((set, get) => {
       abandon("list");
       failures = without(failures, "list");
       toReadAgain.delete("list");
+      get().putBack();
       set({ tab, ...shownFailures() });
-      await turnTo(readPage);
+      await turnTo(async () => {
+        await readRows(false, false);
+        void readColumns(false);
+      });
     },
 
-    setQuery: (query) => set({ query }),
-    setBoard: (board) => set({ board }),
+    setQuery: (query) => {
+      get().putBack();
+      set({ query });
+    },
+
+    setBoard: (board) => {
+      if (board === get().board) return;
+      get().putBack();
+      set({ board });
+      if (board) void turnTo(() => readColumns(false));
+    },
   };
 });
 
@@ -874,6 +1083,7 @@ export function resetJiraStoreForTests(): void {
   toReadAgain.clear();
   outdated.clear();
   changed.clear();
+  asking = null;
   leftOver = 0;
   useJiraStore.setState(INITIAL);
 }

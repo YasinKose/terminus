@@ -23,13 +23,20 @@ function matcher(query: string): (row: JiraRow) => boolean {
     inTitle.some(({ lower, text }) => lower(title.normalize()).includes(text));
 }
 
+/** Two projects can use one name for something else. */
+export const statusId = ({ category, name }: JiraStatus): string =>
+  `${category} ${name}`;
+
+/** Those that the search finds, in the order they came in. */
+export const findIssues = (rows: JiraRow[], query: string): JiraRow[] =>
+  rows.filter(matcher(query));
+
 /** The issues that match, by status. The order they came in stays. */
 export function groupIssues(rows: JiraRow[], query: string): IssueGroup[] {
   const groups = new Map<string, IssueGroup>();
-  for (const row of rows.filter(matcher(query))) {
+  for (const row of findIssues(rows, query)) {
     const { status } = row;
-    // Two projects can use one name for something else.
-    const id = `${status.category} ${status.name}`;
+    const id = statusId(status);
     const group = groups.get(id);
     if (group) group.rows.push(row);
     else groups.set(id, { status, rows: [row] });

@@ -19,14 +19,27 @@
 //! - `JIRA_CLI_ANSWER`: what it says: something `malformed`, its `surroundings`,
 //!   which are its folder and variables, or what the real one (1.3.43) says for a
 //!   `jira` with made-up issues. For that there are more:
-//!   - `JIRA_CLI_SITE` and `JIRA_CLI_EMAIL`: who is logged in there.
+//!   - `JIRA_CLI_SITE` and `JIRA_CLI_EMAIL`: who is logged in there. A file `site`
+//!     in the folder for the notes wins, for a login that changes meanwhile.
 //!   - `JIRA_CLI_ISSUES`: how many issues each search finds; 12 without it.
 //!   - `JIRA_CLI_COMMENTS`: two numbers, `given,all`. An issue has all of them,
 //!     and gives the first ones; `2,2` without it.
 //!   - `JIRA_CLI_FAILS`: what goes wrong, with commas: there is no `login` or no
 //!     `network`; Jira refuses each `sprint`, `issue`, list of `comments`, or
-//!     query for `projects`. Its sentences are Turkish with `turkish`, as for an
-//!     account in that language.
+//!     query for `projects` or `statuses`. Its sentences are Turkish with
+//!     `turkish`, as for an account in that language.
+//!   - `JIRA_CLI_MOVE`: how the change of a status goes, with commas. It works
+//!     without this, and the file `status-ABC-1` in the folder for the notes
+//!     remembers it. Nobody has seen what the real one says to that: its reports
+//!     are a guess.
+//!     - Refused: it ends with an error (`refused`, or `unnamed` with its sentence
+//!       only among what it says), or well with a report of a `failure` or with
+//!       `counts` of none.
+//!     - It works, but the report is `empty`, `strange` or `broken`, or the issue
+//!       is `lost` afterwards: it cannot be read.
+//!     - `nothing` changes, whatever it says.
+//!     - It `waits` for a file `move` in that folder before it does anything, or
+//!       `hangs` when it is done.
 //! - `JIRA_CLI_FILLS`: two numbers, `out,err`. It says so many bytes there.
 //! - `JIRA_CLI_HOLD`: it ends only when a file with this name is in the folder
 //!   for the notes.
@@ -231,6 +244,9 @@ fn jira() -> ExitCode {
             search(query, limit.parse().unwrap())
         }
         ["jira", "workitem", "view", key, "--fields", _, "--json"] => view(key),
+        ["jira", "workitem", "transition", "--key", key, "--status", status, "--yes", "--json"] => {
+            change(key, status)
+        }
         ["jira", "workitem", "comment", "list", "--key", _, "--order=-created", "--limit", limit, "--json"] => {
             comments(limit.parse().unwrap())
         }
@@ -253,7 +269,15 @@ fn jira() -> ExitCode {
 type Answer = Result<String, String>;
 
 fn fails(what: &str) -> bool {
-    variable("FAILS").is_some_and(|all| all.split(',').any(|one| one == what))
+    has("FAILS", what)
+}
+
+fn moves(how: &str) -> bool {
+    has("MOVE", how)
+}
+
+fn has(name: &str, what: &str) -> bool {
+    variable(name).is_some_and(|all| all.split(',').any(|one| one == what))
 }
 
 /// What Jira itself says comes in the language of the account.
@@ -263,7 +287,13 @@ fn sentence(english: &str, turkish: &str) -> String {
 }
 
 fn site() -> String {
-    variable("SITE").unwrap_or("example.atlassian.net".into())
+    let changed = remembered("site").or_else(|| variable("SITE"));
+    changed.unwrap_or("example.atlassian.net".into())
+}
+
+/// What a file in the folder for the notes says.
+fn remembered(name: &str) -> Option<String> {
+    std::fs::read_to_string(notes()?.join(name)).ok()
 }
 
 fn who() -> Answer {
@@ -296,7 +326,15 @@ fn search(query: &str, limit: usize) -> Answer {
         ));
     }
     let is_own = query.starts_with("assignee = currentUser() ");
-    if !(is_own || query.starts_with("project in (\""))
+    let only = query.strip_prefix("project = \"");
+    let only = only.and_then(|rest| rest.strip_suffix("\" ORDER BY updated DESC"));
+    if only.is_some() && fails("statuses") {
+        return refused(sentence(
+            "The value does not exist for the field 'project'.",
+            "'project' alanı için bu değer mevcut değil.",
+        ));
+    }
+    if !(is_own || only.is_some() || query.starts_with("project in (\""))
         || !query.ends_with(" ORDER BY updated DESC")
     {
         return refused("Error in the JQL Query".into());
@@ -307,8 +345,8 @@ fn search(query: &str, limit: usize) -> Answer {
         .filter(|number| !(is_unfinished && number % 4 == 0))
         .take(limit.min(found))
         .map(|number| {
-            let key = format!("{}-{number}", if number % 3 == 0 { "DEF" } else { "ABC" });
-            issue(&key, is_own, "")
+            let project = only.unwrap_or(if number % 3 == 0 { "DEF" } else { "ABC" });
+            issue(&format!("{project}-{number}"), is_own, "")
         });
     Ok(format!("[{}]", issues.collect::<Vec<_>>().join(",")))
 }
@@ -331,13 +369,26 @@ fn assignee(number: usize, is_own: bool) -> &'static str {
 const ADA: &str =
     r#"{"accountId":"account-ada","displayName":"Ada Example","emailAddress":"ada@example.com"}"#;
 
+const STATUSES: [(&str, &str); 4] = [
+    ("Done", "done"),
+    ("In Progress", "indeterminate"),
+    ("To Do", "new"),
+    ("Someday", "undefined"),
+];
+
 fn status(number: usize) -> String {
-    let (name, category) = [
-        ("Done", "done"),
-        ("In Progress", "indeterminate"),
-        ("To Do", "new"),
-        ("Someday", "undefined"),
-    ][number % 4];
+    status_called(STATUSES[number % 4].0)
+}
+
+/// The one that it was given, or else its first one.
+fn status_of(key: &str) -> String {
+    let given = remembered(&format!("status-{key}"));
+    given.map_or_else(|| status(number_of(key)), |name| status_called(&name))
+}
+
+fn status_called(name: &str) -> String {
+    let known = STATUSES.iter().find(|(known, _)| *known == name);
+    let category = known.map_or("indeterminate", |(_, category)| category);
     format!(
         r#"{{"id":"1","name":"{name}","description":"","statusCategory":{{"id":1,"key":"{category}","name":"{name}"}}}}"#
     )
@@ -353,7 +404,7 @@ fn issue(key: &str, is_own: bool, more: &str) -> String {
     format!(
         r#"{{"id":"{number}","key":"{key}","self":"https://{}/rest/api/3/issue/{number}","fields":{{"summary":"Title of {key}","status":{},"priority":{priority},"issuetype":{{"id":"1","name":"Task","subtask":false}},"assignee":{}{more}}},"transitions":null}}"#,
         site(),
-        status(number),
+        status_of(key),
         assignee(number, is_own),
     )
 }
@@ -362,8 +413,51 @@ fn paragraph(text: &str) -> String {
     format!(r#"{{"type":"paragraph","content":[{{"type":"text","text":"{text}"}}]}}"#)
 }
 
+fn change(key: &str, status: &str) -> Answer {
+    if moves("waits") {
+        hold("move");
+    }
+    let why = sentence(
+        "The status cannot be changed: the field {0} is required.",
+        "Durum değiştirilemedi: {0} alanı zorunlu.",
+    );
+    let report = |result: &str, message: &str, worked: u8| {
+        format!(
+            r#"{{"results":[{{"id":"{key}","status":"{result}","message":"{message}"}}],"totalCount":1,"successCount":{worked}}}"#
+        )
+    };
+    if moves("refused") {
+        return Err(why);
+    }
+    if moves("unnamed") {
+        println!("\u{2717} {why}");
+        return Err("command execution failed".into());
+    }
+    if moves("failure") {
+        return Ok(report("FAILURE", &why, 0));
+    }
+    if moves("counts") {
+        return Ok(r#"{"totalCount":1,"successCount":0}"#.into());
+    }
+    if let Some(folder) = notes().filter(|_| !moves("nothing")) {
+        std::fs::write(folder.join(format!("status-{key}")), status).unwrap();
+    }
+    if moves("hangs") {
+        hold("never");
+    }
+    Ok(if moves("empty") {
+        String::new()
+    } else if moves("strange") {
+        format!(r#"[{{"issue":"{key}","from":"A","to":"{status}"}}]"#)
+    } else if moves("broken") {
+        r#"{"results":[{"id":"#.into()
+    } else {
+        report("SUCCESS", "", 1)
+    })
+}
+
 fn view(key: &str) -> Answer {
-    if fails("network") {
+    if fails("network") || moves("lost") {
         return Err("failed to fetch work item details".into());
     }
     if fails("issue") {

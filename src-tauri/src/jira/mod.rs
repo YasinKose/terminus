@@ -7,6 +7,7 @@ mod dates;
 mod run;
 mod start;
 
+use std::collections::HashMap;
 use std::time::{Duration, SystemTime};
 
 use parking_lot::{Mutex, MutexGuard};
@@ -23,6 +24,8 @@ pub use start::{can_start, clean_prompts, launch, project_is_gone};
 const MAX_ROWS: usize = 200;
 /// Of the user's own issues, to know in which projects they work.
 const MAX_OWN: usize = 100;
+/// Of a project, to know which statuses there are. `acli` cannot list them.
+const MAX_WITH_STATUS: usize = 100;
 /// How long it is remembered in which projects that is, and whether Jira has
 /// sprints.
 const MEMORY: Duration = Duration::from_secs(10 * 60);
@@ -151,6 +154,8 @@ struct Known {
     own: Option<(Own, SystemTime)>,
     /// When Jira has refused to look for sprints. Not every one has them.
     no_sprints: Option<SystemTime>,
+    /// Of each project, as far as its issues have them.
+    statuses: HashMap<String, Vec<JiraStatus>>,
 }
 
 /// By a clock that goes on while the computer sleeps.
@@ -176,8 +181,7 @@ impl Jira {
             *known = Known {
                 who: Some(who),
                 generation: known.generation + 1,
-                own: None,
-                no_sprints: None,
+                ..Known::default()
             };
         }
         Ok(JiraContext {
@@ -193,8 +197,7 @@ impl Jira {
         if known.generation == context.generation && known.who.as_ref().is_some_and(is_site) {
             return Ok(known);
         }
-        let message = "acli is logged in to another Jira account by now";
-        Err(error("JIRA_CONTEXT", message))
+        Err(another_account())
     }
 
     /// Nothing is read for another account, and nothing of it is shown for this
@@ -356,9 +359,7 @@ impl Jira {
         checked_key(key)?;
         let run = self.runs.begin(Lane::Detail, number);
         self.expect(context)?;
-        let view = ["jira", "workitem", "view", key];
-        let view = [&view[..], &["--fields", ISSUE_FIELDS, "--json"]].concat();
-        let read = answers::issue(&self.ask(&run, env, &view)?, key)?;
+        let read = answers::issue(&self.view(&run, env, key, ISSUE_FIELDS)?, key)?;
         let mut issue = read.issue;
         if read.lacks_comments {
             match self.newest_comments(&run, env, key) {
@@ -371,6 +372,17 @@ impl Jira {
         Ok(issue)
     }
 
+    fn view(
+        &self,
+        run: &Run,
+        env: &LoginEnvironment,
+        key: &str,
+        fields: &str,
+    ) -> Result<Vec<u8>, ErrorPayload> {
+        let args = ["jira", "workitem", "view", key, "--fields", fields];
+        self.ask(run, env, &[&args[..], &["--json"]].concat())
+    }
+
     fn newest_comments(
         &self,
         run: &Run,
@@ -381,6 +393,109 @@ impl Jira {
         let list = ["jira", "workitem", "comment", "list", "--key", key];
         let newest = ["--order=-created", "--limit", &limit, "--json"];
         answers::newest_comments(&self.ask(run, env, &[&list[..], &newest].concat())?)
+    }
+
+    /// The statuses of the project of `key`, asked once for each account.
+    pub fn statuses(
+        &self,
+        env: &LoginEnvironment,
+        context: &JiraContext,
+        key: &str,
+        number: u64,
+    ) -> Result<Vec<JiraStatus>, ErrorPayload> {
+        checked_key(key)?;
+        let project = project_of(key);
+        let known = self.known_of(context)?.statuses.get(project).cloned();
+        if let Some(statuses) = known {
+            return Ok(statuses);
+        }
+        let run = self.runs.begin(Lane::Status, number);
+        let query = format!("project = \"{project}\"");
+        let found = self.search(&run, env, &query, "key,status", MAX_WITH_STATUS)?;
+        let statuses = answers::statuses(&found)?;
+        let mut known = self.known_of(context)?;
+        if !statuses.is_empty() {
+            known.statuses.insert(project.to_owned(), statuses.clone());
+        }
+        Ok(statuses)
+    }
+
+    /// Gives an issue another status, which the user has confirmed. It is sent at
+    /// most once. After that, only three things come back: the status that the
+    /// issue has now, `JIRA_REFUSED`, or `JIRA_UNCONFIRMED`. Closing the view does
+    /// not end it, but then the issue is not looked at any more.
+    pub fn change(
+        &self,
+        env: &LoginEnvironment,
+        context: &JiraContext,
+        key: &str,
+        status: &str,
+        number: u64,
+    ) -> Result<JiraStatus, ErrorPayload> {
+        checked_key(key)?;
+        self.expect_status(context, key, status)?;
+        let change = self.runs.begin_change(number)?;
+        // Any terminal can have logged `acli` in to another account meanwhile.
+        self.expect_login(&change, env, context)?;
+        let transition = ["jira", "workitem", "transition", "--key", key];
+        let transition = [&transition[..], &["--status", status, "--yes", "--json"]].concat();
+        let said = self.runs.execute(&change, env, &transition);
+        change.is_sent();
+        if let Some(refusal) = said.as_ref().ok().and_then(answers::refusal) {
+            return Err(refusal);
+        }
+        // One that took too long can have worked. But time has passed, and another
+        // Jira can have an issue with this key, too.
+        let login = match said {
+            Ok(_) => Ok(()),
+            Err(_) => self.expect_login(&change, env, context),
+        };
+        let read = || {
+            login?;
+            let found = answers::status(&self.view(&change, env, key, "key,status")?, key)?;
+            self.expect(context)?;
+            Ok::<_, ErrorPayload>(found)
+        };
+        match read() {
+            Ok(found) if found.name == status => Ok(found),
+            _ => {
+                let message = "it is not known whether Jira has changed the status";
+                Err(error("JIRA_UNCONFIRMED", message))
+            }
+        }
+    }
+
+    /// Only one that the user could choose is sent, and nothing that `acli` could
+    /// take for something else.
+    fn expect_status(
+        &self,
+        context: &JiraContext,
+        key: &str,
+        status: &str,
+    ) -> Result<(), ErrorPayload> {
+        let known = self.known_of(context)?;
+        let statuses = known.statuses.get(project_of(key));
+        let is_known = statuses.is_some_and(|all| all.iter().any(|one| one.name == status));
+        let is_plain = !status.trim().is_empty()
+            && !status.starts_with('-')
+            && !status.contains(answers::is_invisible);
+        if is_known && is_plain {
+            return Ok(());
+        }
+        Err(error("JIRA_STATUS", "this project has no such status"))
+    }
+
+    /// Asks `acli` again who is logged in.
+    fn expect_login(
+        &self,
+        run: &Run,
+        env: &LoginEnvironment,
+        context: &JiraContext,
+    ) -> Result<(), ErrorPayload> {
+        if self.connect(run, env)? != *context {
+            return Err(another_account());
+        }
+        Ok(())
     }
 
     fn ask(
@@ -410,6 +525,16 @@ fn checked_key(key: &str) -> Result<(), ErrorPayload> {
         return Ok(());
     }
     Err(error("JIRA_KEY", "this is not the key of an issue"))
+}
+
+/// Of an issue with this key.
+fn project_of(key: &str) -> &str {
+    key.split('-').next().unwrap_or_default()
+}
+
+fn another_account() -> ErrorPayload {
+    let message = "acli is logged in to another Jira account by now";
+    error("JIRA_CONTEXT", message)
 }
 
 fn error(code: &'static str, message: impl Into<String>) -> ErrorPayload {
@@ -526,7 +651,14 @@ mod stand_in {
 
         /// Lets those go on that are held by `name`.
         pub fn release(&self, name: &str) {
-            std::fs::write(self.folder.path().join(name), "").unwrap();
+            self.write(name, "");
+        }
+
+        pub fn write(&self, name: &str, text: &str) {
+            // Under another name first, so that nobody reads a part of it.
+            let folder = self.folder.path();
+            std::fs::write(folder.join("new"), text).unwrap();
+            std::fs::rename(folder.join("new"), folder.join(name)).unwrap();
         }
 
         pub fn notes(&self) -> Vec<Note> {
@@ -1055,6 +1187,345 @@ mod tests {
         assert_eq!(code(silent), "JIRA_RESPONSE");
     }
 
+    fn transition(key: &str, status: &str) -> String {
+        let args = ["jira", "workitem", "transition", "--key", key, "--status"];
+        format!("{:?}", [&args[..], &[status, "--yes", "--json"]].concat())
+    }
+
+    /// How often something was sent that changes Jira.
+    fn writes(stage: &Stage) -> usize {
+        let calls = calls(stage).into_iter();
+        calls.filter(|call| call.contains("transition")).count()
+    }
+
+    fn views(stage: &Stage) -> usize {
+        let calls = calls(stage).into_iter();
+        calls.filter(|call| call.contains("\"view\"")).count()
+    }
+
+    /// The menu with the statuses of `ABC` was open.
+    fn ready(stage: &Stage) -> (Jira, JiraContext) {
+        opened(stage, Jira::default())
+    }
+
+    /// With less time for each call.
+    fn hasty(stage: &Stage) -> (Jira, JiraContext) {
+        let runs = JiraRuns::with_patience(Duration::from_secs(4));
+        let jira = Jira {
+            runs,
+            ..Jira::default()
+        };
+        opened(stage, jira)
+    }
+
+    fn opened(stage: &Stage, jira: Jira) -> (Jira, JiraContext) {
+        let env = jira_env(stage, &[]);
+        let context = jira.check(&env, 1).unwrap();
+        jira.statuses(&env, &context, "ABC-1", 1).unwrap();
+        (jira, context)
+    }
+
+    const STATUSES: [(&str, JiraCategory); 4] = [
+        ("In Progress", JiraCategory::Indeterminate),
+        ("To Do", JiraCategory::New),
+        ("Someday", JiraCategory::New),
+        ("Done", JiraCategory::Done),
+    ];
+
+    #[test]
+    fn reads_the_statuses_of_a_project_once() {
+        let stage = Stage::new();
+        let jira = Jira::default();
+        let env = |more: &[(&str, &str)]| jira_env(&stage, more);
+        let context = jira.check(&env(&[]), 1).unwrap();
+        let read = |env: &LoginEnvironment, context: &JiraContext, key: &str, number: u64| {
+            let before = calls(&stage).len();
+            let statuses = jira.statuses(env, context, key, number).map(|statuses| {
+                let pairs = statuses.into_iter();
+                pairs
+                    .map(|one| (one.name, one.category))
+                    .collect::<Vec<_>>()
+            });
+            (statuses, calls(&stage).split_off(before))
+        };
+        let all = STATUSES.map(|(name, category)| (name.to_owned(), category));
+        let of = |project: &str| {
+            [search(
+                &format!(r#"project = "{project}""#),
+                "key,status",
+                "100",
+            )]
+        };
+
+        // What was refused, or is empty, is asked again.
+        let refused = env(&[("JIRA_CLI_FAILS", "statuses")]);
+        let (statuses, asked) = read(&refused, &context, "ABC-1", 2);
+        assert_eq!(statuses.unwrap_err().code, "JIRA_RESPONSE");
+        assert_eq!(asked, of("ABC"));
+        let none = env(&[("JIRA_CLI_ISSUES", "0")]);
+        let (statuses, asked) = read(&none, &context, "ABC-1", 3);
+        assert!(statuses.unwrap().is_empty() && asked.len() == 1);
+
+        let before = calls(&stage).len();
+        let (statuses, asked) = read(&env(&[]), &context, "ABC-1", 4);
+        assert_eq!(statuses.unwrap(), all);
+        assert_eq!(asked, of("ABC"));
+        // Also when it is not asked in the order of the numbers.
+        for (key, number) in [("ABC-2", 5), ("ABC-1", 4)] {
+            assert_eq!(read(&env(&[]), &context, key, number).0.unwrap(), all);
+        }
+        let project_searches = calls(&stage).len() - before;
+        assert_eq!(project_searches, 1);
+        assert_eq!(read(&env(&[]), &context, "A_1-2", 6).1, of("A_1"));
+
+        for key in ["", "abc-1", "ABC\" OR \"a-1", "--web"] {
+            let (statuses, asked) = read(&env(&[]), &context, key, 7);
+            assert_eq!(statuses.unwrap_err().code, "JIRA_KEY");
+            assert!(asked.is_empty());
+        }
+
+        // Another account can see other ones.
+        let bob = env(&[("JIRA_CLI_EMAIL", "bob@example.com")]);
+        let other = jira.check(&bob, 8).unwrap();
+        let (statuses, asked) = read(&bob, &context, "ABC-1", 9);
+        assert_eq!(statuses.unwrap_err().code, "JIRA_CONTEXT");
+        assert!(asked.is_empty());
+        assert_eq!(read(&bob, &other, "ABC-1", 10).1, of("ABC"));
+    }
+
+    #[test]
+    fn does_not_remember_statuses_of_an_account_that_has_gone() {
+        let stage = Stage::new();
+        let jira = &Jira::default();
+        let env = &jira_env(&stage, &[]);
+        let context = &jira.check(env, 1).unwrap();
+        std::thread::scope(|scope| {
+            let held = jira_env(&stage, &[("JIRA_CLI_HOLD", "statuses")]);
+            let read = scope.spawn(move || jira.statuses(&held, context, "ABC-1", 2));
+            stage.wait_until("the statuses", || calls(&stage).len() == 2);
+            let bob = jira_env(&stage, &[("JIRA_CLI_EMAIL", "bob@example.com")]);
+            jira.check(&bob, 3).unwrap();
+            stage.release("statuses");
+            assert_eq!(code(read.join().unwrap()), "JIRA_CONTEXT");
+        });
+        assert!(jira.known.lock().statuses.is_empty());
+    }
+
+    /// The issue itself says whether it has worked, not the report: nobody knows
+    /// all shapes of that.
+    #[test]
+    fn a_change_is_what_the_issue_says() {
+        for how in ["", "empty", "strange", "broken"] {
+            let stage = Stage::new();
+            let (jira, context) = ready(&stage);
+            let env = jira_env(&stage, &[("JIRA_CLI_MOVE", how)]);
+            let before = calls(&stage).len();
+            let status = jira.change(&env, &context, "ABC-1", "Done", 2).unwrap();
+            assert_eq!(
+                (status.name.as_str(), status.category),
+                ("Done", JiraCategory::Done),
+                "{how}"
+            );
+            let view = ["jira", "workitem", "view", "ABC-1"];
+            let view = [&view[..], &["--fields", "key,status", "--json"]].concat();
+            assert_eq!(
+                calls(&stage)[before..],
+                [
+                    r#"["jira", "auth", "status"]"#.to_owned(),
+                    transition("ABC-1", "Done"),
+                    format!("{view:?}"),
+                ],
+                "{how}"
+            );
+            assert!(jira.runs.begin_change(3).is_ok());
+        }
+    }
+
+    #[test]
+    fn zero_exit_refusal() {
+        const SENTENCE: &str = "Durum değiştirilemedi: {0} alanı zorunlu.";
+        for (how, sentence) in [
+            ("failure", SENTENCE),
+            ("counts", "acli ended with an error"),
+            ("refused", SENTENCE),
+            ("unnamed", SENTENCE),
+        ] {
+            let stage = Stage::new();
+            let (jira, context) = ready(&stage);
+            let set = [("JIRA_CLI_MOVE", how), ("JIRA_CLI_FAILS", "turkish")];
+            let env = jira_env(&stage, &set);
+            let refusal = jira.change(&env, &context, "ABC-1", "Done", 2);
+            let refusal = refusal.unwrap_err();
+            assert_eq!(refusal.code, "JIRA_REFUSED", "{how}");
+            assert_eq!(refusal.message, sentence, "{how}");
+            // Nothing else is read, and nothing sent again.
+            assert_eq!((writes(&stage), views(&stage)), (1, 0), "{how}");
+        }
+    }
+
+    #[test]
+    fn positive_report_requires_readback() {
+        for how in ["nothing", "nothing,empty", "nothing,strange", "lost"] {
+            let stage = Stage::new();
+            let (jira, context) = ready(&stage);
+            let env = jira_env(&stage, &[("JIRA_CLI_MOVE", how)]);
+            let mismatch = jira.change(&env, &context, "ABC-1", "Done", 2);
+            assert_eq!(mismatch.unwrap_err().code, "JIRA_UNCONFIRMED", "{how}");
+            assert_eq!((writes(&stage), views(&stage)), (1, 1), "{how}");
+        }
+    }
+
+    /// It may have worked before that.
+    #[test]
+    fn reads_the_issue_after_a_change_that_took_too_long() {
+        for (how, outcome) in [("hangs", None), ("hangs,nothing", Some("JIRA_UNCONFIRMED"))] {
+            let stage = Stage::new();
+            let (jira, context) = hasty(&stage);
+            let env = jira_env(&stage, &[("JIRA_CLI_MOVE", how)]);
+            let change = jira.change(&env, &context, "ABC-1", "Done", 2);
+            assert_eq!(change.err().map(|error| error.code), outcome, "{how}");
+            assert_eq!((writes(&stage), views(&stage)), (1, 1), "{how}");
+            stage.wait_for_the_end();
+        }
+    }
+
+    /// The same key can be that of an issue there, with that status.
+    #[test]
+    fn a_late_answer_of_another_site_confirms_nothing() {
+        let stage = Stage::new();
+        let (jira, context) = hasty(&stage);
+        let env = &jira_env(&stage, &[("JIRA_CLI_MOVE", "hangs")]);
+        std::thread::scope(|scope| {
+            let change = scope.spawn(|| jira.change(env, &context, "ABC-1", "Done", 2));
+            stage.wait_until("the change", || writes(&stage) == 1);
+            stage.write("site", "other.atlassian.net");
+            assert_eq!(code(change.join().unwrap()), "JIRA_UNCONFIRMED");
+        });
+        assert_eq!((writes(&stage), views(&stage)), (1, 0));
+    }
+
+    /// A window that comes back asks who is logged in, also just now.
+    #[test]
+    fn confirms_nothing_once_another_account_was_seen() {
+        let stage = Stage::new();
+        let (jira, context) = &ready(&stage);
+        let env = &jira_env(&stage, &[("JIRA_CLI_MOVE", "waits")]);
+        std::thread::scope(|scope| {
+            let change = scope.spawn(move || jira.change(env, context, "ABC-1", "Done", 2));
+            stage.wait_until("the change", || writes(&stage) == 1);
+            stage.write("site", "other.atlassian.net");
+            assert_ne!(jira.check(env, 3).unwrap(), *context);
+            stage.release("move");
+            assert_eq!(code(change.join().unwrap()), "JIRA_UNCONFIRMED");
+        });
+    }
+
+    #[test]
+    fn site_switch_prevents_write() {
+        let elsewhere = ("JIRA_CLI_SITE", "other.atlassian.net");
+        let somebody = ("JIRA_CLI_EMAIL", "bob@example.com");
+        let stage = Stage::new();
+        for (login, reason) in [
+            (elsewhere, "JIRA_CONTEXT"),
+            (somebody, "JIRA_CONTEXT"),
+            (("JIRA_CLI_FAILS", "login"), "JIRA_AUTH"),
+            (("JIRA_CLI_FAILS", "network"), "JIRA_NETWORK"),
+        ] {
+            let (jira, context) = ready(&stage);
+            let changed = jira_env(&stage, &[login]);
+            let asked = jira.change(&changed, &context, "ABC-1", "Done", 2);
+            assert_eq!(code(asked), reason);
+        }
+        let wrong_site_writes = writes(&stage);
+        assert_eq!(wrong_site_writes, 0);
+    }
+
+    #[test]
+    fn changes_only_to_a_status_that_the_user_could_choose() {
+        let stage = Stage::new();
+        let (jira, context) = ready(&stage);
+        let env = jira_env(&stage, &[]);
+        // Jira itself could give them, and still they are not sent.
+        let strange = ["", " ", "-", "--jql", "Do\nne", "Do\u{202e}ne", "\u{200b}"];
+        let known = strange.map(|name| JiraStatus {
+            name: name.into(),
+            category: JiraCategory::New,
+        });
+        let before = calls(&stage).len();
+        let statuses = |jira: &Jira| jira.known.lock().statuses["ABC"].clone();
+        let all = [statuses(&jira), known.to_vec()].concat();
+        jira.known.lock().statuses.insert("ABC".into(), all);
+        for status in [&strange[..], &["done", "Done ", "Closed", "Done,To Do"]].concat() {
+            let asked = jira.change(&env, &context, "ABC-1", status, 2);
+            assert_eq!(code(asked), "JIRA_STATUS", "{status:?}");
+        }
+        // Those of another project are not its own.
+        let asked = jira.change(&env, &context, "DEF-1", "Done", 2);
+        assert_eq!(code(asked), "JIRA_STATUS");
+        for key in ["", "abc-1", "ABC-1,ABC-2", "--jql"] {
+            let asked = jira.change(&env, &context, key, "Done", 2);
+            assert_eq!(code(asked), "JIRA_KEY");
+        }
+        assert_eq!(calls(&stage).len(), before);
+    }
+
+    #[test]
+    fn sends_one_change_at_a_time() {
+        let stage = Stage::new();
+        let (jira, context) = &ready(&stage);
+        let env = &jira_env(&stage, &[("JIRA_CLI_MOVE", "waits")]);
+        std::thread::scope(|scope| {
+            let first = scope.spawn(move || jira.change(env, context, "ABC-1", "Done", 2));
+            stage.wait_until("the first", || writes(&stage) == 1);
+            for key in ["ABC-1", "ABC-2"] {
+                let second = jira.change(env, context, key, "To Do", 3);
+                assert_eq!(code(second), "JIRA_BUSY");
+            }
+            stage.release("move");
+            assert_eq!(first.join().unwrap().unwrap().name, "Done");
+        });
+        assert_eq!(writes(&stage), 1);
+        jira.change(env, context, "ABC-2", "To Do", 4).unwrap();
+    }
+
+    /// The view was closed. Jira is asked nothing until it is there again.
+    #[test]
+    fn a_change_outlives_the_view_but_is_not_looked_at() {
+        let stage = Stage::new();
+        let (jira, context) = &ready(&stage);
+        let env = &jira_env(&stage, &[("JIRA_CLI_MOVE", "waits")]);
+        std::thread::scope(|scope| {
+            let change = scope.spawn(move || jira.change(env, context, "ABC-1", "Done", 2));
+            stage.wait_until("the change", || writes(&stage) == 1);
+            jira.cancel(5);
+            stage.release("move");
+            assert_eq!(code(change.join().unwrap()), "JIRA_UNCONFIRMED");
+        });
+        assert_eq!((writes(&stage), views(&stage)), (1, 0));
+        // It has worked.
+        let issue = jira.issue(env, context, "ABC-1", 6).unwrap();
+        assert_eq!(issue.status.name, "Done");
+    }
+
+    #[test]
+    fn a_change_ends_with_the_app() {
+        let stage = Stage::new();
+        let (jira, context) = &ready(&stage);
+        let env = &jira_env(&stage, &[("JIRA_CLI_MOVE", "waits")]);
+        std::thread::scope(|scope| {
+            let change = scope.spawn(move || jira.change(env, context, "ABC-1", "Done", 2));
+            stage.wait_until("the change", || writes(&stage) == 1);
+            jira.close();
+            assert_eq!(code(change.join().unwrap()), "JIRA_UNCONFIRMED");
+        });
+        stage.wait_for_the_end();
+        assert_eq!(
+            code(jira.change(env, context, "ABC-1", "Done", 3)),
+            "JIRA_CANCELLED"
+        );
+        assert_eq!((writes(&stage), views(&stage)), (1, 0));
+    }
+
     #[test]
     fn asks_only_for_what_is_a_key() {
         let stage = Stage::new();
@@ -1091,6 +1562,37 @@ mod tests {
         let context: Value = json!({ "site": "https://example.atlassian.net", "generation": 3 });
         let read: JiraContext = serde_json::from_value(context.clone()).unwrap();
         assert_eq!(serde_json::to_value(read).unwrap(), context);
+    }
+
+    /// As the test below: two searches, and nothing else.
+    #[test]
+    #[ignore = "needs acli with a login"]
+    fn reads_the_statuses_of_a_real_jira() {
+        let env = &crate::pty::capture_login_environment();
+        let jira = Jira::default();
+        let fields = "key,status";
+        let read = |query: &str, limit: usize| {
+            let run = jira.runs.begin(Lane::Status, 1);
+            let began = Instant::now();
+            let said = jira.search(&run, env, query, fields, limit);
+            println!("after {} ms", began.elapsed().as_millis());
+            said.map_err(|error| println!("FAIL {}", error.code)).ok()
+        };
+        let Some(own) = read("assignee = currentUser()", 1) else {
+            return;
+        };
+        let own: Value = serde_json::from_slice(&own).unwrap_or_default();
+        let Some(key) = own[0]["key"].as_str().filter(|key| valid_key(key)) else {
+            return println!("no issue");
+        };
+        let query = format!("project = \"{}\"", project_of(key));
+        let Some(said) = read(&query, MAX_WITH_STATUS) else {
+            return;
+        };
+        match answers::statuses(&said) {
+            Ok(statuses) => println!("PASS {} statuses", statuses.len()),
+            Err(error) => println!("FAIL {}", error.code),
+        }
     }
 
     /// Run it by name, with `--nocapture`, after a change of `acli`. It only

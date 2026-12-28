@@ -4,7 +4,8 @@ use std::sync::Arc;
 use tauri::{AppHandle, Manager, State};
 
 use crate::jira::{
-    can_start, clean_prompts, launch, project_is_gone, JiraContext, JiraIssue, JiraPage, JiraTab,
+    can_start, clean_prompts, launch, project_is_gone, JiraContext, JiraIssue, JiraPage,
+    JiraStatus, JiraTab,
 };
 use crate::state::{AppState, SharedAppState};
 use crate::{AppError, ErrorPayload};
@@ -50,6 +51,39 @@ pub async fn jira_issue(
     blocking(state, move |state| {
         let env = state.login_environment();
         state.jira().issue(env, &context, &key, number)
+    })
+    .await
+}
+
+/// The statuses that issues like `key` can have, as far as others have them.
+#[tauri::command]
+pub async fn jira_statuses(
+    state: State<'_, SharedAppState>,
+    context: JiraContext,
+    key: String,
+    number: u64,
+) -> Result<Vec<JiraStatus>, ErrorPayload> {
+    blocking(state, move |state| {
+        let env = state.login_environment();
+        state.jira().statuses(env, &context, &key, number)
+    })
+    .await
+}
+
+/// Changes something in Jira: gives the issue `key` one of those statuses, after
+/// the user has confirmed it. `jira_cancel` does not end that, but then nobody
+/// looks whether it has worked.
+#[tauri::command]
+pub async fn jira_move(
+    state: State<'_, SharedAppState>,
+    context: JiraContext,
+    key: String,
+    status: String,
+    number: u64,
+) -> Result<JiraStatus, ErrorPayload> {
+    blocking(state, move |state| {
+        let env = state.login_environment();
+        state.jira().change(env, &context, &key, &status, number)
     })
     .await
 }

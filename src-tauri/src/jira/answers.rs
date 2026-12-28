@@ -10,8 +10,8 @@ use serde_json::Value;
 use super::adf::markdown;
 use super::run::valid_key;
 use super::{
-    dates, error, or_nothing, JiraCategory, JiraComment, JiraIssue, JiraRef, JiraRow, JiraStatus,
-    JiraSubtask,
+    dates, error, or_nothing, project_of, JiraCategory, JiraComment, JiraIssue, JiraRef, JiraRow,
+    JiraStatus, JiraSubtask,
 };
 use crate::ErrorPayload;
 
@@ -24,6 +24,7 @@ const NO_NETWORK: [&str; 3] = [
     "failed to parse JQL",
     "failed to fetch work item details",
 ];
+const NO_REASON: &str = "acli ended with an error";
 const MAX_REASON_CHARS: usize = 512;
 /// Of a line, before it is looked through. That takes long when it is.
 const MAX_LINE_BYTES: usize = 4 * 1024;
@@ -38,26 +39,104 @@ pub(super) fn said(output: Output) -> Result<Vec<u8>, ErrorPayload> {
     if output.status.success() {
         return Ok(output.stdout);
     }
-    let text = plain(&output.stderr);
-    let lines = || text.lines().map(|line| line.trim_start_matches(['✗', ' ']));
-    let reason = lines().find_map(|line| line.strip_prefix("Error: "));
-    let reason = reason.or_else(|| lines().find(|line| !line.trim().is_empty()));
-    let reason = reason.unwrap_or_default().trim();
+    let reason = reason(&output.stderr);
     if reason.contains("unauthorized") && reason.contains("auth login") {
         return Err(error("JIRA_AUTH", "acli is not logged in to Jira"));
     }
-    if NO_NETWORK.contains(&reason) {
+    if NO_NETWORK.contains(&reason.as_str()) {
         return Err(error("JIRA_NETWORK", "acli could not reach Jira"));
     }
+    let told = told(&reason).unwrap_or(NO_REASON.into());
+    Err(error("JIRA_RESPONSE", told))
+}
+
+/// The line that says why a call failed.
+fn reason(stderr: &[u8]) -> String {
+    let text = plain(stderr);
+    let lines = || text.lines().map(|line| line.trim_start_matches(['✗', ' ']));
+    let reason = lines().find_map(|line| line.strip_prefix("Error: "));
+    let reason = reason.or_else(|| lines().find(|line| !line.trim().is_empty()));
+    reason.unwrap_or_default().trim().to_owned()
+}
+
+/// What the page can show of it, if that says anything.
+fn told(reason: &str) -> Option<String> {
     let reason = without_secrets(before_json(beginning(reason)));
-    Err(error(
-        "JIRA_RESPONSE",
-        if reason.contains(char::is_alphanumeric) {
-            reason.chars().take(MAX_REASON_CHARS).collect()
-        } else {
-            "acli ended with an error".to_owned()
-        },
-    ))
+    let says_something = reason.contains(char::is_alphanumeric);
+    says_something.then(|| reason.chars().take(MAX_REASON_CHARS).collect())
+}
+
+/// Why Jira has not changed a status, if `acli` says that it has not. Its report
+/// is described nowhere. So all that is not clearly a refusal is none, and says
+/// nothing else either: only the issue itself does.
+pub(super) fn refusal(output: &Output) -> Option<ErrorPayload> {
+    let report: Option<Value> = serde_json::from_slice(&output.stdout).ok();
+    let failure = report.as_ref().and_then(failure_in);
+    let has_ended_well = output.status.success();
+    if has_ended_well && failure.is_none() {
+        return None;
+    }
+    let mut reasons = vec![failure.flatten().map(|why| plain(why.as_bytes()))];
+    if !has_ended_well {
+        let reason = reason(&output.stderr);
+        // The sentence of Jira is elsewhere then.
+        let is_empty_talk = reason == "command execution failed";
+        let said = plain(&output.stdout);
+        let mut lines = said.lines().map(str::trim);
+        let marked = lines.find_map(|line| line.strip_prefix('✗'));
+        let marked = marked.map(str::to_owned);
+        reasons.extend([(!is_empty_talk).then(|| reason.clone()), marked]);
+        reasons.push(Some(reason));
+    }
+    let told = reasons.into_iter().flatten().find_map(|why| told(&why));
+    Some(error("JIRA_REFUSED", told.unwrap_or(NO_REASON.into())))
+}
+
+/// Whether a report says that nothing has changed, and the reason if it has one.
+fn failure_in(report: &Value) -> Option<Option<&str>> {
+    const ERRORS: [&str; 3] = ["error", "errors", "errorMessages"];
+    let results = report.get("results").unwrap_or(report);
+    let results = results
+        .as_array()
+        .map_or(std::slice::from_ref(results), Vec::as_slice);
+    let results = || results.iter().chain([report]);
+    // Not even when it says something else as well.
+    if results().any(|result| result["status"] == "SUCCESS") {
+        return None;
+    }
+    let has_failed = |result: &&Value| {
+        result["status"] == "FAILURE" || ERRORS.iter().any(|name| says_something(&result[name]))
+    };
+    if let Some(result) = results().find(has_failed) {
+        let mut reasons = ["message"].iter().chain(&ERRORS);
+        return Some(reasons.find_map(|name| sentence_in(&result[name])));
+    }
+    let count = |name: &str| report[name].as_u64();
+    let is_none_of_some = count("successCount") == Some(0) && count("totalCount") > Some(0);
+    is_none_of_some.then_some(None)
+}
+
+fn says_something(value: &Value) -> bool {
+    match value {
+        Value::Null | Value::Bool(false) => false,
+        Value::Bool(true) => true,
+        Value::Number(number) => number.as_f64() != Some(0.0),
+        Value::String(text) => !text.trim().is_empty(),
+        Value::Array(all) => !all.is_empty(),
+        Value::Object(all) => !all.is_empty(),
+    }
+}
+
+fn sentence_in(value: &Value) -> Option<&str> {
+    match value {
+        Value::String(text) => Some(text.as_str()).filter(|text| !text.trim().is_empty()),
+        Value::Array(all) => all.iter().find_map(sentence_in),
+        Value::Object(all) => {
+            let message = all.get("message").and_then(sentence_in);
+            message.or_else(|| all.values().find_map(sentence_in))
+        }
+        _ => None,
+    }
 }
 
 /// Without the last word if there is more: half of a key does not look like one.
@@ -72,21 +151,23 @@ fn beginning(line: &str) -> &str {
 }
 
 /// Raw answers hold texts of issues. Sentences have quotes, brackets and braces,
-/// too, as in "Field {0} is required", but not like this.
+/// too, but a brace only as in "Field {0} is required".
 fn before_json(line: &str) -> &str {
-    let is_begin = |(at, _): &(usize, &str)| {
-        let mut chars = line[*at..].chars();
-        match (chars.next(), chars.next()) {
-            (Some('['), next) => next == Some('"'),
-            (_, next) => next.map_or(true, |next| {
-                matches!(next, '"' | '}') || next.is_whitespace()
-            }),
+    let is_begin = |(at, begin): &(usize, &str)| {
+        let rest = &line[at + begin.len()..];
+        if *begin == "[" {
+            return rest.trim_start_matches('\\').starts_with('"');
         }
+        let is_part = |char: char| char.is_alphanumeric() || char == '_';
+        let name = rest.split_once('}').map(|(name, _)| name);
+        !name.is_some_and(|name| !name.is_empty() && name.chars().all(is_part))
     };
-    match line.match_indices(['{', '[']).find(is_begin) {
-        Some((begin, _)) => line[..begin].trim_end_matches([' ', ':', '[']),
-        None => line,
-    }
+    let Some((begin, _)) = line.match_indices(['{', '[']).find(is_begin) else {
+        return line;
+    };
+    let before = line[..begin].trim_end_matches('[');
+    let before = before.strip_suffix('"').unwrap_or(before);
+    before.trim_end_matches([' ', ':'])
 }
 
 /// Whether a query was refused because this Jira knows no sprints. Its sentence
@@ -346,6 +427,32 @@ pub(super) fn rows(
     Ok(rows.collect())
 }
 
+#[derive(Deserialize)]
+struct StatusAlone {
+    status: Status,
+}
+
+/// Those that the issues of a search have, in their order.
+pub(super) fn statuses(said: &[u8]) -> Result<Vec<JiraStatus>, ErrorPayload> {
+    let mut statuses: Vec<JiraStatus> = Vec::new();
+    for record in records::<StatusAlone>(said)? {
+        let status = JiraStatus::from(record.fields.status);
+        if !statuses.iter().any(|known| known.name == status.name) {
+            statuses.push(status);
+        }
+    }
+    Ok(statuses)
+}
+
+/// The one that the issue `key` has.
+pub(super) fn status(said: &[u8], key: &str) -> Result<JiraStatus, ErrorPayload> {
+    let record = parsed::<Record<StatusAlone>>(said)?;
+    if record.key != key {
+        return Err(unreadable());
+    }
+    Ok(record.fields.status.into())
+}
+
 /// What the issues of the user tell about them.
 #[derive(Clone)]
 pub(super) struct Own {
@@ -370,7 +477,7 @@ pub(super) fn own(said: &[u8]) -> Result<Option<Own>, ErrorPayload> {
         if own.account_id != account_id {
             return Err(unreadable());
         }
-        let project = key.split('-').next().unwrap_or_default();
+        let project = project_of(&key);
         if !own.projects.iter().any(|known| known == project) {
             own.projects.push(project.to_owned());
         }
@@ -745,17 +852,141 @@ mod tests {
         }
     }
 
-    fn failure(stderr: &str) -> ErrorPayload {
+    fn ended(is_well: bool, stdout: &str, stderr: &str) -> Output {
         #[cfg(unix)]
-        let status: ExitStatus = std::os::unix::process::ExitStatusExt::from_raw(1 << 8);
+        let code = |code: i32| std::os::unix::process::ExitStatusExt::from_raw(code << 8);
         #[cfg(windows)]
-        let status: ExitStatus = std::os::windows::process::ExitStatusExt::from_raw(1);
-        let output = Output {
+        let code = std::os::windows::process::ExitStatusExt::from_raw;
+        let status: ExitStatus = code(if is_well { 0 } else { 1 });
+        Output {
             status,
-            stdout: b"[]".to_vec(),
+            stdout: stdout.into(),
             stderr: stderr.into(),
+        }
+    }
+
+    fn failure(stderr: &str) -> ErrorPayload {
+        said(ended(false, "[]", stderr)).unwrap_err()
+    }
+
+    #[test]
+    fn knows_a_change_that_was_refused() {
+        let told = |output: Output| refusal(&output).map(|error| (error.code, error.message));
+        let refused = |sentence: &str| Some(("JIRA_REFUSED", sentence.to_owned()));
+        const NO_REASON: &str = "acli ended with an error";
+        for (report, sentence) in [
+            (
+                json!({ "results": [{ "id": "ABC-1", "status": "FAILURE", "message": "Not\nso." }] }),
+                "Not so.",
+            ),
+            (
+                json!({ "results": [{ "key": "ABC-1", "status": "FAILURE" }], "successCount": 1 }),
+                NO_REASON,
+            ),
+            (json!({ "results": [{ "error": "Not so." }] }), "Not so."),
+            (json!([{ "error": { "message": "Not so." } }]), "Not so."),
+            (json!({ "error": "Not so." }), "Not so."),
+            (json!({ "errors": ["Not so.", "Nor so."] }), "Not so."),
+            (json!({ "errorMessages": ["Not so."] }), "Not so."),
+            (json!({ "error": true, "message": "Not so." }), "Not so."),
+            (json!({ "successCount": 0, "totalCount": 1 }), NO_REASON),
+            (
+                json!({ "results": [], "successCount": 0, "totalCount": 1 }),
+                NO_REASON,
+            ),
+            // Cleaned as all that is told.
+            (
+                json!({ "error": "ada@example.com: \u{202e}no {\"key\":\"ABC-1\"}" }),
+                "… no",
+            ),
+        ] {
+            let output = ended(true, &report.to_string(), "A notice.");
+            assert_eq!(told(output), refused(sentence), "{report}");
+        }
+        // The issue is asked, whatever these mean.
+        let works = json!({ "id": "ABC-1", "status": "SUCCESS", "message": "Fine." });
+        for report in [
+            json!({ "results": [works], "successCount": 1, "totalCount": 1 }),
+            json!({ "results": [works], "successCount": 0, "totalCount": 1 }),
+            json!({ "results": [{ "status": "SUCCESS", "error": "A warning." }] }),
+            json!({ "results": [{ "status": "Done", "error": null, "errors": [] }] }),
+            json!({ "results": [], "successCount": 0, "totalCount": 0 }),
+            json!({ "error": "", "errors": {}, "errorMessages": [] }),
+            json!({ "error": false }),
+            json!("FAILURE"),
+            json!(null),
+            json!([]),
+        ] {
+            assert_eq!(told(ended(true, &report.to_string(), "")), None, "{report}");
+        }
+        for text in ["", "✗ no", "{\"error\":", "Error: no"] {
+            assert_eq!(told(ended(true, text, "✗ Error: no")), None, "{text}");
+        }
+
+        // It did not end well: nothing in it can say otherwise.
+        const GENERIC: &str = "✗ Error: command execution failed";
+        for (stdout, stderr, sentence) in [
+            ("", "✗ Error: Not so.", "Not so."),
+            ("✗ Not so.\n", GENERIC, "Not so."),
+            ("A notice.\n", GENERIC, "command execution failed"),
+            ("", "", NO_REASON),
+            ("✗ Not so.", "", "Not so."),
+            (
+                r#"{"results":[{"status":"FAILURE","message":"Not so."}]}"#,
+                GENERIC,
+                "Not so.",
+            ),
+            (
+                r#"{"results":[{"status":"SUCCESS","message":"Fine."}]}"#,
+                "✗ Error: Not so.",
+                "Not so.",
+            ),
+            ("✗ {\"key\":\"ABC-1\"}", GENERIC, "command execution failed"),
+        ] {
+            let output = ended(false, stdout, stderr);
+            assert_eq!(told(output), refused(sentence), "{stdout} {stderr}");
+        }
+    }
+
+    #[test]
+    fn reads_statuses() {
+        let of = |key: &str, name: &str, category: &str| {
+            json!({ "key": key, "fields": { "status": {
+                "name": name, "statusCategory": { "key": category },
+            } } })
         };
-        said(output).unwrap_err()
+        let names = |said: Value| {
+            let statuses = statuses(said.to_string().as_bytes())?.into_iter();
+            Ok::<_, ErrorPayload>(statuses.map(|one| one.name).collect::<Vec<_>>())
+        };
+        let found = json!([
+            of("ABC-3", "İncelemede", "indeterminate"),
+            of("ABC-1", "Yapılacak", "new"),
+            of("ABC-2", "İncelemede", "indeterminate"),
+            of("ABC-4", "incelemede", "indeterminate"),
+        ]);
+        assert_eq!(
+            names(found).unwrap(),
+            ["İncelemede", "Yapılacak", "incelemede"]
+        );
+        assert!(names(json!([])).unwrap().is_empty());
+        let nameless = json!([{ "key": "ABC-1", "fields": {} }]);
+        for said in [json!({}), nameless, json!([of("no key", "Done", "done")])] {
+            assert_eq!(names(said).unwrap_err().code, "JIRA_RESPONSE");
+        }
+
+        let one = |value: Value| status(value.to_string().as_bytes(), "ABC-1");
+        let done = one(of("ABC-1", "Bitti", "done")).unwrap();
+        assert_eq!(
+            (done.name.as_str(), done.category),
+            ("Bitti", JiraCategory::Done)
+        );
+        for said in [
+            of("ABC-2", "Bitti", "done"),
+            json!([of("ABC-1", "Bitti", "done")]),
+        ] {
+            assert_eq!(one(said).unwrap_err().code, "JIRA_RESPONSE");
+        }
     }
 
     #[test]
@@ -818,6 +1049,15 @@ mod tests {
                 "{0} alanı [{1}] zorunlu",
             ),
             (r#"✗ Error: got [{ "key": "ABC-1" }]"#, "got"),
+            // Written into a text once more, or not by JSON at all.
+            (
+                r#"✗ Error: failed: "{\"errorMessages\":[\"Title of ABC-1\"]}""#,
+                "failed",
+            ),
+            ("✗ Error: got {Key:ABC-1 Title:Title of ABC-1}", "got"),
+            ("✗ Error: got {0, Title of ABC-1}", "got"),
+            ("✗ Error: got {ABC", "got"),
+            ("✗ Error: got &{0xc000} there", "got &{0xc000} there"),
             ("✗ Error: got {}", "got"),
             ("✗ Error: got {", "got"),
             (

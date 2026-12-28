@@ -143,6 +143,8 @@ pub fn run() {
             commands::jira_check,
             commands::jira_list,
             commands::jira_issue,
+            commands::jira_statuses,
+            commands::jira_move,
             commands::jira_cancel,
             commands::jira_start,
             commands::open_web_url,

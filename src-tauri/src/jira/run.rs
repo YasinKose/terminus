@@ -2,6 +2,7 @@
 //! answer that nobody waits for any more.
 
 use std::collections::HashMap;
+use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::process::{ChildStderr, ChildStdout, Command, ExitStatus, Output, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -30,8 +31,8 @@ pub(crate) enum Lane {
     Connection,
     List,
     Detail,
-    /// To read the statuses of a project, and to change that of an issue.
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// To read the statuses of a project. That of an issue is changed by a
+    /// [`Change`], which has no lane.
     Status,
 }
 
@@ -49,6 +50,8 @@ struct Requests {
     newest: HashMap<Lane, Arc<Run>>,
     /// By a newer one, but still being ended.
     replaced: Vec<Arc<Run>>,
+    /// The one that changes something in Jira.
+    change: Option<Arc<Run>>,
     /// Cancelled up to here, also ones that have not begun yet.
     cancelled: u64,
     /// The app quits.
@@ -62,6 +65,20 @@ pub(crate) struct Run {
     /// The call that runs now.
     call: Mutex<Option<ChildGroup>>,
     cancelled: AtomicBool,
+    /// It has one for all of its calls, see [`Change`].
+    has_place: bool,
+    /// Only the end of the app ends it: it is about to change something.
+    is_spared: AtomicBool,
+}
+
+/// The request that changes something in Jira, one at a time. Half of a change
+/// cannot be taken back, so nothing but the end of the app ends it until it
+/// [`is_sent`](Self::is_sent). It keeps its place between its calls: whose Jira it
+/// is was looked at in the one before.
+pub(crate) struct Change<'a> {
+    runs: &'a JiraRuns,
+    run: Arc<Run>,
+    _place: Option<Place<'a>>,
 }
 
 impl Default for JiraRuns {
@@ -75,6 +92,14 @@ impl Default for JiraRuns {
 }
 
 impl JiraRuns {
+    #[cfg(test)]
+    pub(super) fn with_patience(patience: Duration) -> Self {
+        Self {
+            patience,
+            ..Self::default()
+        }
+    }
+
     /// Called before any slow work, so that a cancel always finds it.
     pub(crate) fn begin(&self, lane: Lane, number: u64) -> Arc<Run> {
         let run = Arc::new(Run {
@@ -102,13 +127,41 @@ impl JiraRuns {
         run
     }
 
+    /// Fails while another one goes on. Waits until there is a place for it.
+    pub(crate) fn begin_change(&self, number: u64) -> Result<Change<'_>, ErrorPayload> {
+        let run = Arc::new(Run {
+            number,
+            has_place: true,
+            is_spared: AtomicBool::new(true),
+            ..Run::default()
+        });
+        let mut requests = self.requests.lock();
+        if requests.closed {
+            return Err(cancelled());
+        }
+        if requests.change.is_some() {
+            let message = "another issue is being changed just now";
+            return Err(error("JIRA_BUSY", message));
+        }
+        requests.change = Some(Arc::clone(&run));
+        drop(requests);
+        // Without a place it goes again.
+        let mut change = Change {
+            runs: self,
+            run,
+            _place: None,
+        };
+        change._place = Some(self.places.take(&change)?);
+        Ok(change)
+    }
+
     /// Ends all requests with a number up to `through`.
     pub(crate) fn cancel(&self, through: u64) {
         let mut requests = self.requests.lock();
         requests.cancelled = requests.cancelled.max(through);
-        let newest = requests.newest.values();
-        let ended: Vec<_> = newest
-            .filter(|run| run.number <= through)
+        let running = requests.newest.values().chain(&requests.change);
+        let ended: Vec<_> = running
+            .filter(|run| run.number <= through && !run.is_spared.load(Ordering::SeqCst))
             .cloned()
             .collect();
         drop(requests);
@@ -120,7 +173,7 @@ impl JiraRuns {
         let mut requests = self.requests.lock();
         requests.closed = true;
         let ended = requests.newest.values().chain(&requests.replaced);
-        let ended: Vec<_> = ended.cloned().collect();
+        let ended: Vec<_> = ended.chain(&requests.change).cloned().collect();
         drop(requests);
         ended.iter().for_each(|run| self.end(run));
     }
@@ -141,7 +194,10 @@ impl JiraRuns {
         run.proceed()?;
         let mut command = command(&acli(env)?, env, args);
         // Given back only after the call has ended: it is dropped last.
-        let _place = self.places.take(run)?;
+        let _place = match run.has_place {
+            true => None,
+            false => Some(self.places.take(run)?),
+        };
         let deadline = Instant::now() + self.patience;
         let (call, pipes) = run.start(&mut command)?;
         let (Some(stdout), Some(stderr)) = pipes else {
@@ -175,6 +231,34 @@ impl JiraRuns {
             }
             std::thread::sleep(STEP);
         }
+    }
+}
+
+impl Change<'_> {
+    /// From now on it only reads, and ends like all others: at once if nobody
+    /// waits for it any more.
+    pub(crate) fn is_sent(&self) {
+        let requests = self.runs.requests.lock();
+        self.run.is_spared.store(false, Ordering::SeqCst);
+        let is_late = self.run.number <= requests.cancelled;
+        drop(requests);
+        if is_late {
+            self.run.cancel();
+        }
+    }
+}
+
+impl Deref for Change<'_> {
+    type Target = Run;
+
+    fn deref(&self) -> &Run {
+        &self.run
+    }
+}
+
+impl Drop for Change<'_> {
+    fn drop(&mut self) {
+        self.runs.requests.lock().change = None;
     }
 }
 
@@ -558,6 +642,129 @@ mod tests {
     }
 
     #[test]
+    fn a_change_goes_on_until_it_is_sent() {
+        let stage = Stage::new();
+        let runs = &JiraRuns::default();
+        let held = &stage.env(&[("JIRA_CLI_HOLD", "change")]);
+        let change = &runs.begin_change(2).unwrap();
+        std::thread::scope(|scope| {
+            let call = scope.spawn(move || runs.execute(change, held, &["change"]));
+            stage.wait_for_start("change");
+            // The view is closed, and opened again.
+            runs.cancel(7);
+            for lane in LANES {
+                assert!(!runs.begin(lane, 8).is_cancelled());
+            }
+            assert!(!change.is_cancelled());
+            stage.release("change");
+            assert!(ended(call).unwrap().status.success());
+        });
+        // It only reads from here on, for a view that is not there any more.
+        assert!(!change.is_cancelled());
+        change.is_sent();
+        let late = runs.execute(change, &stage.env(&[]), &["late"]);
+        assert_eq!(code(late), "JIRA_CANCELLED");
+        assert_eq!(stage.starts("late"), 0);
+    }
+
+    #[test]
+    fn a_change_that_is_sent_ends_with_the_others() {
+        let stage = Stage::new();
+        let runs = &JiraRuns::default();
+        let change = &runs.begin_change(4).unwrap();
+        change.is_sent();
+        let held = &stage.env(&[FOREVER]);
+        std::thread::scope(|scope| {
+            let call = scope.spawn(move || runs.execute(change, held, &["view"]));
+            stage.wait_for_start("view");
+            // That was for older ones.
+            runs.cancel(3);
+            assert!(!change.is_cancelled());
+            runs.cancel(4);
+            assert_eq!(code(ended(call)), "JIRA_CANCELLED");
+        });
+        stage.wait_for_the_end();
+    }
+
+    #[test]
+    fn makes_one_change_at_a_time() {
+        let runs = JiraRuns::default();
+        let first = runs.begin_change(1).unwrap();
+        assert_eq!(runs.begin_change(2).err().unwrap().code, "JIRA_BUSY");
+        drop(first);
+        // Also one from before a cancel: the user has confirmed it.
+        runs.cancel(9);
+        assert!(!runs.begin_change(3).unwrap().is_cancelled());
+        assert!(runs.requests.lock().change.is_none());
+    }
+
+    #[test]
+    fn the_end_of_the_app_ends_a_change() {
+        let stage = Stage::new();
+        let runs = &JiraRuns::default();
+        let change = &runs.begin_change(1).unwrap();
+        let held = &stage.env(&[FOREVER]);
+        std::thread::scope(|scope| {
+            let call = scope.spawn(move || runs.execute(change, held, &["change"]));
+            stage.wait_for_start("change");
+            runs.close();
+            assert_eq!(code(ended(call)), "JIRA_CANCELLED");
+        });
+        stage.wait_for_the_end();
+        let after = JiraRuns::default();
+        after.close();
+        assert_eq!(after.begin_change(2).err().unwrap().code, "JIRA_CANCELLED");
+    }
+
+    /// Whose Jira it is was looked at in the call before, and nothing may take
+    /// long in between.
+    #[test]
+    fn a_change_keeps_its_place_between_its_calls() {
+        let stage = Stage::new();
+        let runs = &JiraRuns::default();
+        let held = &stage.env(&[("JIRA_CLI_HOLD", "others")]);
+        std::thread::scope(|scope| {
+            let list = runs.begin(Lane::List, 1);
+            let list = scope.spawn(move || runs.execute(&list, held, &["list"]));
+            stage.wait_for_start("list");
+            let change = runs.begin_change(2).unwrap();
+            let detail = runs.begin(Lane::Detail, 3);
+            let detail = scope.spawn(move || runs.execute(&detail, held, &["view"]));
+            let env = stage.env(&[]);
+            for name in ["check", "change"] {
+                runs.execute(&change, &env, &[name]).unwrap();
+                std::thread::sleep(Duration::from_millis(100));
+                assert_eq!(stage.starts("view"), 0);
+            }
+            drop(change);
+            stage.wait_for_start("view");
+            stage.release("others");
+            ended(list).unwrap();
+            ended(detail).unwrap();
+        });
+        assert_eq!(stage.peak(), 2);
+    }
+
+    /// Two others can have both places, and the app can quit meanwhile.
+    #[test]
+    fn a_change_that_gets_no_place_is_none() {
+        let runs = &JiraRuns::default();
+        let run = Run::default();
+        let others = [runs.places.take(&run), runs.places.take(&run)];
+        std::thread::scope(|scope| {
+            let waiting = scope.spawn(|| runs.begin_change(1).err().unwrap().code);
+            let since = Instant::now();
+            while runs.requests.lock().change.is_none() && since.elapsed() < SOON {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            runs.close();
+            assert_eq!(waiting.join().unwrap(), "JIRA_CANCELLED");
+        });
+        assert!(runs.requests.lock().change.is_none());
+        drop(others);
+    }
+
+    #[test]
     fn a_call_that_panics_gives_its_place_back() {
         let places = Arc::new(Places::default());
         let take = |then: fn(Arc<Places>) -> bool| {
@@ -604,7 +811,7 @@ mod tests {
         let one_sided = says("9000000,0", &[FOREVER]);
         assert_eq!(one_sided.unwrap_err().code, "JIRA_LIMIT");
 
-        let hasty = hasty(Duration::from_millis(300));
+        let hasty = JiraRuns::with_patience(Duration::from_millis(300));
         for number in 1..=3 {
             // Each gives its place back.
             let run = hasty.begin(Lane::List, number);
@@ -612,13 +819,6 @@ mod tests {
             assert_eq!(hung.unwrap_err().code, "JIRA_TIMEOUT");
         }
         stage.wait_for_the_end();
-    }
-
-    fn hasty(patience: Duration) -> JiraRuns {
-        JiraRuns {
-            patience,
-            ..JiraRuns::default()
-        }
     }
 
     #[test]
@@ -643,7 +843,7 @@ mod tests {
             stage.wait_for_the_end();
         }
 
-        let hasty = hasty(Duration::from_secs(1));
+        let hasty = JiraRuns::with_patience(Duration::from_secs(1));
         let hung = hasty.execute(&hasty.begin(Lane::List, 1), env, &["list"]);
         assert_eq!(hung.unwrap_err().code, "JIRA_TIMEOUT");
         stage.wait_for_the_end();
@@ -680,7 +880,7 @@ mod tests {
     #[test]
     fn does_not_wait_longer_for_pipes_that_another_program_holds() {
         let stage = Stage::new();
-        let runs = hasty(Duration::from_secs(2));
+        let runs = JiraRuns::with_patience(Duration::from_secs(2));
         let run = runs.begin(Lane::List, 1);
         let env = stage.env(&[("JIRA_CLI_LEAVES", "outside")]);
         // It could have said more.

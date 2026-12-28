@@ -167,7 +167,10 @@ describe("words of others", () => {
     const text = textOf({
       description: `a${hidden}b\u202ec\u200bd\u0000e\u001b[31mf @\ufeffREADME.md`,
     });
-    expect(text).toContain("abcde[31mf @ README.md");
+    // A control character can stand between two words.
+    expect(text).toContain("abcd e [31mf @ README.md");
+    const pages = textOf({ description: "one\ftwo\vthree\u0085four" });
+    expect(pages).toContain("one two three four");
     // These two join letters and emoji.
     const joined = "می\u200cخواهم 👩\u200d💻";
     expect(textOf({ description: joined })).toContain(joined);

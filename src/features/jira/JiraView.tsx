@@ -24,6 +24,7 @@ import { Notices } from "./Notices";
 import {
   firstIssue,
   focusIssue,
+  isForBox,
   isForView,
   isInField,
   isIssue,
@@ -70,6 +71,8 @@ export function JiraView({
   const groups = useMemo(() => groupIssues(rows, query), [rows, query]);
   const covers = useIsNarrow(viewRef) && selected !== null;
   const [place, setPlace] = useState<Place>("issues");
+  const [isAtBox, setAtBox] = useState(true);
+  const [isBoxReady, setBoxReady] = useState(false);
 
   useEffect(() => {
     void useJiraStore.getState().open(target);
@@ -163,6 +166,8 @@ export function JiraView({
   }, []);
 
   const noticePlace = (at: Element) => {
+    // A click has chosen another issue by now.
+    setAtBox(isForBox(at, useJiraStore.getState().selected));
     const box = at.closest<HTMLElement>("[data-jira-box]")?.dataset.jiraBox;
     if (at === searchRef.current) setPlace("search");
     else if (box === "text") setPlace("text");
@@ -219,6 +224,7 @@ export function JiraView({
                   row={rows.find(({ key }) => key === selected) ?? null}
                   covers={covers}
                   onClose={closeIssue}
+                  onBoxReady={setBoxReady}
                 />
               )}
             </div>
@@ -226,6 +232,7 @@ export function JiraView({
           <Footer
             place={place}
             covers={covers}
+            givesFromHere={isAtBox && isBoxReady}
             hasIssues={groups.length > 0}
           />
         </>

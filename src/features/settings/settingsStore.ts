@@ -121,6 +121,9 @@ export interface SettingsStoreState {
 
 let api: SettingsApi = tauriSettingsApi;
 
+/** All folders are saved as one, so each save begins with what the last left. */
+let lastJiraFolder: Promise<void> = Promise.resolve();
+
 export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
   shortcuts: defaultShortcutsForPlatform(detectDesktopPlatform()),
   shortcutRecording: false,
@@ -231,13 +234,18 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
     await api.saveSetting(EDITOR_KEY, editor);
     set({ editor });
   },
-  setJiraFolder: async (site, project, projectId) => {
-    const jiraFolders = {
-      ...get().jiraFolders,
-      [folderKey(site, project)]: projectId,
-    };
-    await api.saveSetting(JIRA_FOLDERS_KEY, jiraFolders);
-    set({ jiraFolders });
+  setJiraFolder: (site, project, projectId) => {
+    const saved = lastJiraFolder.then(async () => {
+      const jiraFolders = {
+        ...get().jiraFolders,
+        [folderKey(site, project)]: projectId,
+      };
+      await api.saveSetting(JIRA_FOLDERS_KEY, jiraFolders);
+      set({ jiraFolders });
+    });
+    // Who has asked for it hears of a failure. The next one is saved anyway.
+    lastJiraFolder = saved.catch(() => undefined);
+    return saved;
   },
   setKeepAwake: async (keep) => {
     await api.saveSetting(KEEP_AWAKE_KEY, keep);

@@ -28,6 +28,7 @@ const project = (id: string, displayName = id): ProjectRecord => ({
 });
 
 const onStart = vi.fn(async (_projectId: string, _text: string) => undefined);
+const onReady = vi.fn();
 const saveSetting = vi.fn(async (_key: string, _value: unknown) => undefined);
 const jira = () => useJiraStore.getState();
 const draft = (key = "ABC-1") => jira().drafts[key];
@@ -44,7 +45,12 @@ function show(
   const view = (shown: JiraIssue) => (
     <TooltipProvider>
       <section data-jira tabIndex={-1}>
-        <ClaudeBox key={shown.key} issue={shown} onStart={start} />
+        <ClaudeBox
+          key={shown.key}
+          issue={shown}
+          onStart={start}
+          onReady={onReady}
+        />
       </section>
     </TooltipProvider>
   );
@@ -75,6 +81,7 @@ beforeEach(() => {
   resetJiraStoreForTests();
   useJiraStore.setState({ context: jiraContext() });
   onStart.mockReset().mockResolvedValue(undefined);
+  onReady.mockReset();
   saveSetting.mockReset().mockResolvedValue(undefined);
   vi.mocked(copyText).mockReset().mockResolvedValue(true);
   useProjectStore.setState({ projects: [project("shop"), project("api")] });
@@ -137,13 +144,18 @@ describe("what goes to Claude", () => {
       body: "ş".repeat(14_000),
     }));
     remember("shop");
-    const { change } = show(jiraIssue("ABC-1", { comments }));
-    expect(screen.getByRole("status")).toHaveTextContent(
+    const { change } = show(jiraIssue("ABC-1"));
+    // There before its text: only then is the text read to who hears the page.
+    const state = screen.getByRole("status");
+    expect(state).toBeEmptyDOMElement();
+    change(jiraIssue("ABC-1", { comments }));
+    expect(state).toHaveTextContent(
       "1 comment, the oldest, was left out: the text can have at most 64 KB.",
     );
     expect(start()).toBeEnabled();
     change(jiraIssue("ABC-1"));
-    expect(screen.queryByRole("status")).toBeNull();
+    expect(state).toBeInTheDocument();
+    expect(state).toBeEmptyDOMElement();
   });
 
   it("cannot be too long, and is never cut", async () => {
@@ -368,10 +380,12 @@ describe("starting", () => {
     remember("shop");
     render(
       <section data-jira>
-        <ClaudeBox issue={jiraIssue("ABC-1")} />
+        <ClaudeBox issue={jiraIssue("ABC-1")} onReady={onReady} />
       </section>,
     );
     expect(start()).toBeDisabled();
+    // So the hint for its key is not there either.
+    expect(onReady).not.toHaveBeenCalledWith(true);
   });
 });
 
@@ -432,6 +446,23 @@ describe("the keyboard", () => {
     expect(draft()?.edited).toBe("Only this");
     expect(button("Text to be sent")).toHaveFocus();
     window.removeEventListener("keydown", onEscape);
+  });
+
+  it("says whether the key for it does something", () => {
+    const { change, unmount } = show();
+    // The first press goes to the folder.
+    expect(onReady).toHaveBeenLastCalledWith(true);
+    change(jiraIssue("ABC-1", { description: "x".repeat(MAX_BYTES) }));
+    expect(onReady).toHaveBeenLastCalledWith(false);
+    change(jiraIssue("ABC-1"));
+    expect(onReady).toHaveBeenLastCalledWith(true);
+    act(() => useProjectStore.setState({ projects: [] }));
+    expect(onReady).toHaveBeenLastCalledWith(false);
+    act(() => on("windows"));
+    change(jiraIssue("ABC-1", { title: "Another" }));
+    expect(onReady).toHaveBeenLastCalledWith(true);
+    unmount();
+    expect(onReady).toHaveBeenLastCalledWith(false);
   });
 
   it("leaves Escape to an input method", async () => {

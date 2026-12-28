@@ -39,11 +39,14 @@ export function IssuePane({
   row,
   covers,
   onClose,
+  onBoxReady,
 }: {
   issueKey: string;
   row: JiraRow | null;
   covers: boolean;
   onClose: () => void;
+  /** Hears whether the issue can be given to Claude with the keyboard. */
+  onBoxReady: (isReady: boolean) => void;
 }) {
   const { t } = useTranslation();
   const url = useIssueUrl(issueKey);
@@ -164,7 +167,11 @@ export function IssuePane({
       </div>
       {issue && isGivable ? (
         // The part above has the key alone.
-        <ClaudeBox key={`box ${issueKey}`} issue={issue} />
+        <ClaudeBox
+          key={`box ${issueKey}`}
+          issue={issue}
+          onReady={onBoxReady}
+        />
       ) : null}
     </aside>
   );

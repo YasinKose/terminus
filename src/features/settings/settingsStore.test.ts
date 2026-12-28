@@ -107,6 +107,36 @@ describe("settingsStore", () => {
       expect(folders()).toEqual(all);
     });
 
+    it("are all kept when they are chosen right after each other", async () => {
+      const saves: Array<{ value: unknown; finish: () => void }> = [];
+      saveSetting.mockImplementation(
+        (_key, value) =>
+          new Promise((finish) => saves.push({ value, finish })),
+      );
+      const { setJiraFolder } = useSettingsStore.getState();
+      const first = setJiraFolder(SITE, "ABC", "shop");
+      const second = setJiraFolder(SITE, "XYZ", "api");
+      await vi.waitFor(() => expect(saves).toHaveLength(1));
+      saves[0].finish();
+      await first;
+      await vi.waitFor(() => expect(saves).toHaveLength(2));
+      saves[1].finish();
+      await second;
+      const all = { [`${SITE}/ABC`]: "shop", [`${SITE}/XYZ`]: "api" };
+      expect(saves[1].value).toEqual(all);
+      expect(folders()).toEqual(all);
+    });
+
+    it("are still kept after one that could not be saved", async () => {
+      saveSetting.mockRejectedValueOnce(new Error("refused"));
+      const { setJiraFolder } = useSettingsStore.getState();
+      const first = setJiraFolder(SITE, "ABC", "shop");
+      const second = setJiraFolder(SITE, "XYZ", "api");
+      await expect(first).rejects.toThrow("refused");
+      await second;
+      expect(folders()).toEqual({ [`${SITE}/XYZ`]: "api" });
+    });
+
     it("are not remembered when they could not be saved", async () => {
       saveSetting.mockRejectedValue(new Error("refused"));
       const { setJiraFolder } = useSettingsStore.getState();

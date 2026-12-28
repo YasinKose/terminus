@@ -47,10 +47,11 @@ export const guarded = (key: string, text: string): string =>
  * What nobody sees in a text, and so could not notice before it is sent. Two of
  * them join letters and emoji.
  */
-const INVISIBLE =
-  /[^\P{Default_Ignorable_Code_Point}\u200c\u200d]|[^\P{Cc}\n\t]/gu;
+const INVISIBLE = /[^\P{Default_Ignorable_Code_Point}\u200c\u200d]/gu;
 /** Between these letters and digits, the two join nothing. */
 const IDLE_JOINER = /(?<=\w)[\u200c\u200d]+(?=\w)/g;
+/** Some of them stand between two words, such as the end of a page. */
+const CONTROL = /[^\P{Cc}\n\t]/gu;
 
 /**
  * With one of these words anywhere in a text, Claude Code takes a mode for
@@ -66,6 +67,7 @@ const imported = (text: string): string =>
   withLineFeeds(text)
     .replace(INVISIBLE, "")
     .replace(IDLE_JOINER, "")
+    .replace(CONTROL, " ")
     .replace(/@(?=\S)/g, "@ ")
     .replace(MODE_WORD, "$& ")
     .trim();

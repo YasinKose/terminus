@@ -39,7 +39,12 @@ import { isComposing } from "@/lib/utils/isComposing";
 import { detectDesktopPlatform } from "@/platform/detection";
 import { folderKey, projectOf } from "./folders";
 import { useJiraStore } from "./jiraStore";
-import { isKeyboardFree, isShortcutForView } from "./places";
+import {
+  giveKeys,
+  isForBox,
+  isKeyboardFree,
+  isShortcutForView,
+} from "./places";
 import {
   guarded,
   MAX_BYTES,
@@ -73,9 +78,12 @@ const FIELD =
 export function ClaudeBox({
   issue,
   onStart,
+  onReady,
 }: {
   issue: JiraIssue;
   onStart?: (projectId: string, text: string) => Promise<void>;
+  /** Hears whether the key for it does something, also when the box goes. */
+  onReady?: (isReady: boolean) => void;
 }) {
   const { t, i18n } = useTranslation();
   const { key } = issue;
@@ -175,14 +183,7 @@ export function ClaudeBox({
     if (pressed !== "Enter" || !mod || other || altKey || shiftKey) return;
     const view = box.current?.closest("[data-jira]");
     if (!view || !isShortcutForView(view, event)) return;
-    const control =
-      target instanceof Element &&
-      target.closest<HTMLElement>("a, button, input, textarea");
-    const isElsewhere =
-      control &&
-      !box.current?.contains(control) &&
-      control.dataset.issue !== key;
-    if (isElsewhere) return;
+    if (!(target instanceof Element) || !isForBox(target, key)) return;
     event.preventDefault();
     if (!event.repeat) act();
   };
@@ -195,6 +196,14 @@ export function ClaudeBox({
     window.addEventListener("keydown", listen);
     return () => window.removeEventListener("keydown", listen);
   }, []);
+
+  // Without a chosen folder, the key goes to that choice.
+  const isReady =
+    prepared.valid && (isWindows || (Boolean(onStart) && projects.length > 0));
+  useLayoutEffect(() => {
+    onReady?.(isReady);
+    return () => onReady?.(false);
+  }, [isReady, onReady]);
 
   const onKeyDown = (event: ReactKeyboardEvent) => {
     const { metaKey, ctrlKey, altKey, repeat, nativeEvent } = event;
@@ -235,6 +244,8 @@ export function ClaudeBox({
           <textarea
             ref={field}
             rows={11}
+            // What is sent, but for line feeds at the end of an edited text:
+            // the shell drops them, and here they are needed for the next line.
             value={draft.edited ?? prepared.text}
             aria-label={t("jira.give.text")}
             aria-describedby="jira-text-warning"
@@ -325,7 +336,7 @@ export function ClaudeBox({
             aria-hidden
             className="font-sans text-[11.5px] font-medium opacity-70"
           >
-            {platform === "macos" ? "⌘↵" : "Ctrl+↵"}
+            {giveKeys()}
           </kbd>
         </Button>
       </div>
@@ -405,7 +416,10 @@ function Modes({
   );
 }
 
-/** Why the text cannot be sent, and what is not in it. */
+/**
+ * Why the text cannot be sent, and what is not in it. Also there without any of
+ * that: a screen reader only reads what comes into it later.
+ */
 function State({ prepared }: { prepared: Prepared }) {
   const { t, i18n } = useTranslation();
   const { text, bytes, omitted, valid } = prepared;
@@ -418,7 +432,6 @@ function State({ prepared }: { prepared: Prepared }) {
     : bytes > MAX_BYTES
       ? t("jira.give.tooLong", { size, limit })
       : t(text.trim() ? "jira.give.badCharacter" : "jira.give.empty");
-  if (omitted === 0 && !problem) return null;
   return (
     <div role="status" className="px-[13px] text-[12px] text-pretty">
       {omitted > 0 ? (

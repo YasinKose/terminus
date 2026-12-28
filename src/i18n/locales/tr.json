@@ -1265,7 +1265,9 @@
       "openFirst": "ilkini aç",
       "toIssues": "işlere geç",
       "leaveSearch": "aramadan çık",
-      "leaveText": "kısa hale dön"
+      "leaveText": "kısa hale dön",
+      "give": "Claude'a ver",
+      "copyText": "metni kopyala"
     },
     "detail": {
       "status": "Durum",

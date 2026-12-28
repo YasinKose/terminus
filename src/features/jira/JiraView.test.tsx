@@ -18,6 +18,7 @@ import {
   OTHER_SITE,
   SITE,
 } from "@/test/jiraApi";
+import * as detection from "@/platform/detection";
 import { stubWorkspaceWidth } from "@/test/workspaceWidth";
 import { groupIssues } from "./groupIssues";
 import { IssueDetail } from "./IssueDetail";
@@ -641,7 +642,7 @@ describe("an issue", () => {
 
     await act(async () => answer(jiraIssue("ABC-4", { title: "New title" })));
     expect(pane.getByRole("heading", { name: "New title" })).toBeVisible();
-    expect(pane.queryByRole("status")).toBeNull();
+    expect(pane.queryByText("Reading the issue…")).toBeNull();
   });
 
   it("is not drawn again while the user searches", async () => {
@@ -818,6 +819,57 @@ describe("giving an issue to Claude", () => {
     expect(detail()).toBeNull();
     expect(row("ABC-1")).toHaveFocus();
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("names the key for it where that works", async () => {
+    vi.spyOn(detection, "detectDesktopPlatform").mockReturnValue("windows");
+    const give = "Ctrl+↵ copy the text";
+    const { user } = await show();
+    expect(hints()).not.toContain(give);
+    const arrive = readLater();
+    await user.click(row("ABC-1"));
+    // The box is not there yet.
+    expect(hints()).not.toContain(give);
+    await arrive();
+    expect(hints()).toBe(
+      `↑↓ move ↵ open ${give} / search Esc close the issue`,
+    );
+    await user.keyboard("{Control>}{Enter}{/Control}");
+    expect(copyText).toHaveBeenCalledTimes(1);
+
+    // From another row it does nothing.
+    await user.keyboard("{ArrowDown}");
+    expect(hints()).not.toContain(give);
+    await user.keyboard("{Control>}{Enter}{/Control}");
+    await user.click(search());
+    expect(hints()).not.toContain(give);
+    await user.click(screen.getByRole("button", { name: "Open in Jira" }));
+    expect(hints()).toBe("/ search Esc close the issue");
+    expect(copyText).toHaveBeenCalledTimes(1);
+
+    act(() => screen.getByRole("radio", { name: "Implement" }).focus());
+    expect(hints()).toBe(`${give} / search Esc close the issue`);
+    await user.click(note());
+    expect(hints()).toBe(`${give} Esc close the issue`);
+    await user.click(screen.getByRole("button", { name: "Text to be sent" }));
+    expect(hints()).toBe(`${give} Esc back to the short form`);
+    fireEvent.change(screen.getByRole("textbox", { name: "Text for Claude" }), {
+      target: { value: " " },
+    });
+    expect(hints()).toBe("Esc back to the short form");
+  });
+
+  it("names the key also where the issue covers all else", async () => {
+    vi.spyOn(detection, "detectDesktopPlatform").mockReturnValue("windows");
+    stubWorkspaceWidth(860);
+    const { user } = await show();
+    await user.click(row("ABC-1"));
+    expect(hints()).toBe("Ctrl+↵ copy the text Esc back to the list");
+    await user.keyboard("{Control>}{Enter}{/Control}");
+    expect(copyText).toHaveBeenCalledTimes(1);
+    await user.keyboard("{Escape}");
+    await user.click(row("ABC-3"));
+    expect(hints()).toBe("Esc back to the list");
   });
 
   it("says what Escape does after the button has closed the text", async () => {

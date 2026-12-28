@@ -1,5 +1,6 @@
 import { useOverlays } from "@/components/ui/overlay-mark";
 import { isComposing } from "@/lib/utils/isComposing";
+import { detectDesktopPlatform } from "@/platform/detection";
 
 /** Where the keyboard can be in the Jira view. */
 const ISSUE = "[data-issue]";
@@ -69,6 +70,20 @@ export function isShortcutForView(
   // Behind a dialog or a menu, or while the user goes through the terminals.
   if (open > 0 || isNavigating) return false;
   return target.contains(view) || view.contains(target);
+}
+
+/** What gives the open issue to Claude, or copies the text for that. */
+export const giveKeys = (): string =>
+  detectDesktopPlatform() === "macos" ? "⌘↵" : "Ctrl+↵";
+
+/**
+ * Whether these keys are for the box of an issue at this place: in the box, at
+ * the row of the issue, and where nothing else has a use for them.
+ */
+export function isForBox(at: Element, issueKey: string | null): boolean {
+  const control = at.closest<HTMLElement>("a, button, input, textarea");
+  if (!control || control.closest("[data-jira-box]")) return true;
+  return issueKey !== null && control.dataset.issue === issueKey;
 }
 
 /** Nobody has the keyboard, or only what is behind something and loses it. */

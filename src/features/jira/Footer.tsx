@@ -1,6 +1,8 @@
 import { Fragment } from "react";
 import { useTranslation } from "react-i18next";
+import { detectDesktopPlatform } from "@/platform/detection";
 import { useJiraStore } from "./jiraStore";
+import { giveKeys } from "./places";
 import { useWhen } from "./When";
 
 /** What the keys do from where the user is. */
@@ -21,11 +23,14 @@ export type Place =
 export function Footer({
   place,
   covers,
+  givesFromHere,
   hasIssues,
 }: {
   place: Place;
   /** The open issue is over the others. */
   covers: boolean;
+  /** The keys of its box do something at this place. */
+  givesFromHere: boolean;
   /** Some are in sight, or would be without the issue over them. */
   hasIssues: boolean;
 }) {
@@ -39,6 +44,10 @@ export function Footer({
 
   const move = [board ? "↑↓←→" : "↑↓", t("jira.keys.move")];
   const find = ["/", t("jira.keys.search")];
+  const isCopied = detectDesktopPlatform() === "windows";
+  const give = givesFromHere
+    ? [[giveKeys(), t(isCopied ? "jira.keys.copyText" : "jira.keys.give")]]
+    : [];
   const leaveIssue = [
     "Esc",
     t(covers ? "jira.keys.back" : "jira.keys.closeIssue"),
@@ -46,6 +55,7 @@ export function Footer({
   const keys: Record<Place, string[][]> = {
     issues: [
       ...(hasIssues ? [move, ["↵", t("jira.keys.open")]] : []),
+      ...give,
       find,
       ["Esc", t(hasDetail ? "jira.keys.closeIssue" : "jira.keys.close")],
     ],
@@ -58,9 +68,9 @@ export function Footer({
         : []),
       ["Esc", t("jira.keys.leaveSearch")],
     ],
-    beside: [find, leaveIssue],
-    note: [leaveIssue],
-    text: [["Esc", t("jira.keys.leaveText")]],
+    beside: [...give, find, leaveIssue],
+    note: [...give, leaveIssue],
+    text: [...give, ["Esc", t("jira.keys.leaveText")]],
     button: [
       ...(hasIssues ? [move] : []),
       find,
@@ -69,7 +79,7 @@ export function Footer({
   };
 
   // Behind the issue, none of the others can be reached.
-  const shown = covers && place !== "text" ? [leaveIssue] : keys[place];
+  const shown = covers && place !== "text" ? keys.note : keys[place];
 
   return (
     <footer className="flex h-7 shrink-0 items-center gap-4 overflow-hidden border-t border-border/50 bg-chrome px-4 text-[12px] whitespace-nowrap text-(--jira-dim)">

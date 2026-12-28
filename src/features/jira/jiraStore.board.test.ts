@@ -34,6 +34,7 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 const settle = () => vi.advanceTimersByTimeAsync(0);
+const later = (ms: number) => vi.setSystemTime(Date.now() + ms);
 
 /** What both tabs have, or each of them. */
 const finds = (assigned: JiraRow[], team = assigned) =>
@@ -609,6 +610,63 @@ describe("a card that was put into another column", () => {
     expect(isAsked()).toBeNull();
     expect(statusOf("ABC-1")).toBe("Done");
     expect(news()).toEqual(["info: ABC-1 was not changed"]);
+  });
+
+  it("goes by the open issue also long after its last change", async () => {
+    // Either somebody else has changed it, or the list is behind once more.
+    for (const [listed, to, status] of [
+      [REVIEW, OPEN, DONE],
+      [OPEN, DONE, REVIEW],
+    ]) {
+      vi.mocked(toast.info).mockClear();
+      await jira().select(null);
+      finds([jiraRow("ABC-1")]);
+      later(120_001);
+      await jira().refresh(true);
+      const { resolve, sent } = send();
+      resolve(REVIEW);
+      await sent;
+      later(120_001);
+      finds([jiraRow("ABC-1", { status: listed })]);
+      await jira().refresh(true);
+      jira().putCard("ABC-1", to);
+      expect(isAsked()).toBe("ABC-1");
+      api.issue.mockResolvedValue(jiraIssue("ABC-1", { status }));
+      await jira().select("ABC-1");
+      expect(isAsked(), status.name).toBeNull();
+      expect(statusOf("ABC-1")).toBe(status.name);
+      expect(toast.info).toHaveBeenCalledExactlyOnceWith(
+        "ABC-1 was not changed",
+        { description: `The status in Jira is now: ${status.name}.` },
+      );
+    }
+  });
+
+  it("asks nothing when the issue was read after the list and knows better", async () => {
+    later(1);
+    api.issue.mockResolvedValue(jiraIssue("ABC-1", { status: DONE }));
+    await jira().select("ABC-1");
+    expect(statusOf("ABC-1")).toBe("Open");
+    jira().putCard("ABC-1", REVIEW);
+    expect(isAsked()).toBeNull();
+    expect(statusOf("ABC-1")).toBe("Done");
+    expect(vi.mocked(toast.info).mock.calls).toEqual([
+      [
+        "ABC-1 was not changed",
+        { description: "The status in Jira is now: Done." },
+      ],
+    ]);
+  });
+
+  it("asks when the list was read after the issue", async () => {
+    api.issue.mockResolvedValue(jiraIssue("ABC-1", { status: DONE }));
+    await jira().select("ABC-1");
+    await jira().select(null);
+    later(1);
+    await jira().refresh(true);
+    jira().putCard("ABC-1", REVIEW);
+    expect(isAsked()).toBe("ABC-1");
+    expect(news()).toEqual([]);
   });
 
   it("goes back when the connection is lost, which says so itself", async () => {

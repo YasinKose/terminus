@@ -806,11 +806,15 @@ export const useJiraStore = create<JiraState>((set, get) => {
         judge(move, issue);
         const { key, status } = issue;
         const change = changed.get(key);
-        // Somebody else has changed it, once more or while the user is asked.
-        const isNews = change
-          ? change.status.name !== status.name
-          : get().asked?.key === key && isShownOtherwise(key, status);
-        if (isNews) showStatus(key, status, change?.at);
+        // While the user is asked, it counts from now on, whatever was known.
+        if (get().asked?.key === key) {
+          if (isShownOtherwise(key, status)) showStatus(key, status);
+          return;
+        }
+        // Somebody else has changed it once more.
+        if (change && change.status.name !== status.name) {
+          showStatus(key, status, change.at);
+        }
       },
     );
   };
@@ -1001,6 +1005,13 @@ export const useJiraStore = create<JiraState>((set, get) => {
       if (!row || !canCarry(get(), key) || !takes(to, row, known)) return;
       get().chooseStatus(null);
       set({ asked: { key, from: row.status.name, to } });
+      // Read after the list, the issue knows better.
+      const { detail, pages, tab } = get();
+      const isNewer =
+        detail?.value.key === key && detail.at > (pages[tab]?.at ?? 0);
+      if (isNewer && isShownOtherwise(key, detail.value.status)) {
+        showStatus(key, detail.value.status);
+      }
     },
 
     putBack: () => {

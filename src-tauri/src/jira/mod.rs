@@ -20,8 +20,9 @@ use run::{valid_key, JiraRuns, Lane, Run};
 const MAX_ROWS: usize = 200;
 /// Of the user's own issues, to know in which projects they work.
 const MAX_OWN: usize = 100;
-/// How long it is remembered in which projects that is.
-const TEAM_AGE: Duration = Duration::from_secs(10 * 60);
+/// How long it is remembered in which projects that is, and whether Jira has
+/// sprints.
+const MEMORY: Duration = Duration::from_secs(10 * 60);
 const ROW_FIELDS: &str = "key,summary,status,issuetype,priority,assignee";
 const ISSUE_FIELDS: &str = "key,summary,status,issuetype,priority,assignee,parent,reporter,\
                             description,subtasks,attachment,updated,comment";
@@ -141,24 +142,16 @@ pub struct Jira {
 struct Known {
     who: Option<Identity>,
     generation: u64,
-    team: Option<Team>,
+    // Both have to be known before the issues of the team can be asked for. They
+    // are nearly always the same, and take as long as the issues.
+    own: Option<(Own, SystemTime)>,
+    /// When Jira has refused to look for sprints. Not every one has them.
+    no_sprints: Option<SystemTime>,
 }
 
-/// What has to be known before the issues of the team can be asked for. It is
-/// nearly always the same, and asking for it takes as long as for the issues.
-#[derive(Clone)]
-struct Team {
-    own: Own,
-    /// Jira has refused to look for them. Not every one has sprints.
-    has_no_sprints: bool,
-    /// When it was asked. This clock goes on while the computer sleeps.
-    at: SystemTime,
-}
-
-impl Team {
-    fn is_new(&self) -> bool {
-        self.at.elapsed().is_ok_and(|age| age < TEAM_AGE)
-    }
+/// By a clock that goes on while the computer sleeps.
+fn is_remembered(at: SystemTime) -> bool {
+    at.elapsed().is_ok_and(|age| age < MEMORY)
 }
 
 impl Jira {
@@ -179,7 +172,8 @@ impl Jira {
             *known = Known {
                 who: Some(who),
                 generation: known.generation + 1,
-                team: None,
+                own: None,
+                no_sprints: None,
             };
         }
         Ok(JiraContext {
@@ -205,7 +199,8 @@ impl Jira {
         self.known_of(context).map(drop)
     }
 
-    /// `force` is for a user who asks for it: a project can be new to them.
+    /// `force` is for a user who asks for it: a project can be new to them. Sprints
+    /// are seldom new to a Jira, and it takes long to ask for them in vain.
     pub fn list(
         &self,
         env: &LoginEnvironment,
@@ -217,7 +212,7 @@ impl Jira {
         let run = self.runs.begin(Lane::List, number);
         let mut known = self.known_of(context)?;
         if force {
-            known.team = None;
+            known.own = None;
         }
         drop(known);
         let page = match tab {
@@ -240,9 +235,12 @@ impl Jira {
         env: &LoginEnvironment,
         context: &JiraContext,
     ) -> Result<JiraPage, ErrorPayload> {
-        let remembered = self.known_of(context)?.team.clone();
-        let mut team = match remembered.filter(Team::is_new) {
-            Some(team) => team,
+        let known = self.known_of(context)?;
+        let remembered = known.own.clone().filter(|(_, at)| is_remembered(*at));
+        let has_no_sprints = known.no_sprints.is_some_and(is_remembered);
+        drop(known);
+        let (own, own_at) = match remembered {
+            Some(remembered) => remembered,
             None => {
                 let at = SystemTime::now();
                 let query = "assignee = currentUser()";
@@ -255,42 +253,48 @@ impl Jira {
                         scope: None,
                     });
                 };
-                Team {
-                    own,
-                    has_no_sprints: false,
-                    at,
-                }
+                (own, at)
             }
         };
         // In quotes, as a project can be called like a word of the query. There
         // are none in it: each comes from a key that was looked at.
-        let projects = team.own.projects.join("\",\"");
+        let projects = own.projects.join("\",\"");
         let read = |scope: JiraScope| {
             let which = match scope {
                 JiraScope::Sprint => "sprint in openSprints()",
                 JiraScope::Open => "statusCategory != Done",
             };
             let query = format!("project in (\"{projects}\") AND {which}");
-            let page = self.page(run, env, &query, |id| id == Some(&team.own.account_id))?;
+            let page = self.page(run, env, &query, |id| id == Some(&own.account_id))?;
             Ok(JiraPage {
                 scope: Some(scope),
                 ..page
             })
         };
-        let page = if team.has_no_sprints {
-            read(JiraScope::Open)?
+        let at = SystemTime::now();
+        let page = if has_no_sprints {
+            read(JiraScope::Open)
         } else {
             match read(JiraScope::Sprint) {
-                Err(error) if answers::has_no_sprints(&error) => read(JiraScope::Open)?,
-                answer => answer?,
+                Err(error) if answers::has_no_sprints(&error) => read(JiraScope::Open),
+                answer => answer,
             }
         };
-        team.has_no_sprints = page.scope == Some(JiraScope::Open);
         let mut known = self.known_of(context)?;
         // A newer request can have forgotten it meanwhile, for a new project.
         run.proceed()?;
-        known.team = Some(team);
-        Ok(page)
+        match &page {
+            Ok(page) => {
+                known.own = Some((own, own_at));
+                if !has_no_sprints {
+                    known.no_sprints = (page.scope == Some(JiraScope::Open)).then_some(at);
+                }
+            }
+            // A project can be gone, or hidden from the user by now.
+            Err(error) if error.code == "JIRA_RESPONSE" => known.own = None,
+            Err(_) => {}
+        }
+        page
     }
 
     fn page(
@@ -688,12 +692,13 @@ mod tests {
                 jira_env(&stage, &[&fails, more].concat())
             };
             let context = jira.check(&env(&[]), 1).unwrap();
-            let asked = |env: &LoginEnvironment, context: &JiraContext, number: u64| {
+            let read = |env: &LoginEnvironment, context: &JiraContext, force, number: u64| {
                 let before = calls(&stage).len();
-                let page = jira
-                    .list(env, context, JiraTab::Team, false, number)
-                    .unwrap();
-                (page, calls(&stage).split_off(before))
+                let page = jira.list(env, context, JiraTab::Team, force, number);
+                (page.unwrap(), calls(&stage).split_off(before))
+            };
+            let asked = |env: &LoginEnvironment, context: &JiraContext, number: u64| {
+                read(env, context, false, number)
             };
             let (page, first) = asked(&env(&[("JIRA_CLI_ISSUES", "250")]), &context, 2);
             assert_eq!(page.scope, Some(JiraScope::Open));
@@ -705,6 +710,18 @@ mod tests {
             let (page, second) = asked(&env(&[]), &context, 3);
             assert_eq!(page.scope, Some(JiraScope::Open));
             assert_eq!(second, all[2..]);
+            // To ask takes long, and sprints are not what a user refreshes for.
+            let (_, forced) = read(&env(&[]), &context, true, 3);
+            assert_eq!(forced, [&all[..1], &all[2..]].concat());
+            // But not for longer because of that.
+            let since = jira.known.lock().no_sprints.unwrap();
+            let nearly = since - Duration::from_secs(9 * 60);
+            jira.known.lock().no_sprints = Some(nearly);
+            assert_eq!(asked(&env(&[]), &context, 3).1, all[2..]);
+            assert_eq!(jira.known.lock().no_sprints, Some(nearly));
+            jira.known.lock().no_sprints = Some(nearly - Duration::from_secs(61));
+            assert_eq!(asked(&env(&[]), &context, 3).1, all[1..]);
+            assert_eq!(asked(&env(&[]), &context, 3).1, all[2..]);
             let bob = env(&[("JIRA_CLI_EMAIL", "bob@example.com")]);
             let context = jira.check(&bob, 4).unwrap();
             let (_, third) = asked(&bob, &context, 5);
@@ -735,8 +752,8 @@ mod tests {
             assert!(rows[0].mine && !rows[1].mine);
             calls(&stage).split_off(before)
         };
-        let since = || jira.known.lock().team.as_ref().unwrap().at;
-        let shift = |to: SystemTime| jira.known.lock().team.as_mut().unwrap().at = to;
+        let since = || jira.known.lock().own.as_ref().unwrap().1;
+        let shift = |to: SystemTime| jira.known.lock().own.as_mut().unwrap().1 = to;
 
         let ada = of("ada@example.com");
         let context = jira.check(&ada, next()).unwrap();
@@ -765,6 +782,27 @@ mod tests {
         let bob = of("bob@example.com");
         let context = jira.check(&bob, next()).unwrap();
         assert_eq!(read(&bob, &context, false), all);
+    }
+
+    /// One can be deleted, or hidden from the user.
+    #[test]
+    fn forgets_projects_that_jira_refuses() {
+        let stage = Stage::new();
+        let jira = Jira::default();
+        let env = |fails: &str| jira_env(&stage, &[("JIRA_CLI_FAILS", fails)]);
+        let context = jira.check(&env(""), 1).unwrap();
+        let read = |fails: &str, number: u64| {
+            let before = calls(&stage).len();
+            let page = jira.list(&env(fails), &context, JiraTab::Team, false, number);
+            let searches = calls(&stage).len() - before;
+            (page.err().map(|error| error.code), searches)
+        };
+        assert_eq!(read("", 2), (None, 2));
+        // That says nothing about them.
+        assert_eq!(read("network", 3), (Some("JIRA_NETWORK"), 1));
+        assert_eq!(read("", 4), (None, 1));
+        assert_eq!(read("projects", 5), (Some("JIRA_RESPONSE"), 1));
+        assert_eq!(read("", 6), (None, 2));
     }
 
     #[test]

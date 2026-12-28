@@ -25,6 +25,8 @@ const NO_NETWORK: [&str; 3] = [
     "failed to fetch work item details",
 ];
 const MAX_REASON_CHARS: usize = 512;
+/// Of a line, before it is looked through. That takes long when it is.
+const MAX_LINE_BYTES: usize = 4 * 1024;
 
 pub(super) fn unreadable() -> ErrorPayload {
     let message = "acli gave an answer that Terminus cannot read";
@@ -47,7 +49,7 @@ pub(super) fn said(output: Output) -> Result<Vec<u8>, ErrorPayload> {
     if NO_NETWORK.contains(&reason) {
         return Err(error("JIRA_NETWORK", "acli could not reach Jira"));
     }
-    let reason = without_secrets(before_json(reason));
+    let reason = without_secrets(before_json(beginning(reason)));
     Err(error(
         "JIRA_RESPONSE",
         if reason.contains(char::is_alphanumeric) {
@@ -58,14 +60,31 @@ pub(super) fn said(output: Output) -> Result<Vec<u8>, ErrorPayload> {
     ))
 }
 
-/// Raw answers hold texts of issues. Sentences have quotes and brackets, too,
-/// but not like this.
+/// Without the last word if there is more: half of a key does not look like one.
+fn beginning(line: &str) -> &str {
+    if line.len() <= MAX_LINE_BYTES {
+        return line;
+    }
+    let is_end = |at: &usize| line.is_char_boundary(*at);
+    let end = (0..=MAX_LINE_BYTES).rev().find(is_end).unwrap_or(0);
+    let words = line[..end].rsplit_once(char::is_whitespace);
+    words.map_or("", |(words, _)| words)
+}
+
+/// Raw answers hold texts of issues. Sentences have quotes, brackets and braces,
+/// too, as in "Field {0} is required", but not like this.
 fn before_json(line: &str) -> &str {
-    let begins = ["{", "[{", "[\""]
-        .into_iter()
-        .filter_map(|it| line.find(it));
-    match begins.min() {
-        Some(begin) => line[..begin].trim_end_matches([' ', ':', '[']),
+    let is_begin = |(at, _): &(usize, &str)| {
+        let mut chars = line[*at..].chars();
+        match (chars.next(), chars.next()) {
+            (Some('['), next) => next == Some('"'),
+            (_, next) => next.map_or(true, |next| {
+                matches!(next, '"' | '}') || next.is_whitespace()
+            }),
+        }
+    };
+    match line.match_indices(['{', '[']).find(is_begin) {
+        Some((begin, _)) => line[..begin].trim_end_matches([' ', ':', '[']),
         None => line,
     }
 }
@@ -788,6 +807,19 @@ mod tests {
                 "unexpected response",
             ),
             (r#"✗ Error: unexpected ["Title of ABC-1"]"#, "unexpected"),
+            // Not every brace begins an answer.
+            ("✗ Error: Field {0} is required", "Field {0} is required"),
+            (
+                r#"✗ Error: "Kök neden" alanı {Hata} türünde zorunlu"#,
+                r#""Kök neden" alanı {Hata} türünde zorunlu"#,
+            ),
+            (
+                r#"✗ Error: {0} alanı [{1}] zorunlu: {"errorMessages":["Title of ABC-1"]}"#,
+                "{0} alanı [{1}] zorunlu",
+            ),
+            (r#"✗ Error: got [{ "key": "ABC-1" }]"#, "got"),
+            ("✗ Error: got {}", "got"),
+            ("✗ Error: got {", "got"),
             (
                 r#"✗ Error: Get "https://example.atlassian.net/rest/api/3/search?jql=assignee = currentUser()": dial tcp: no such host"#,
                 r#"Get "…": dial tcp: no such host"#,
@@ -813,6 +845,31 @@ mod tests {
         }
         let long = failure(&format!("✗ Error: {}", "ş ".repeat(1_000)));
         assert_eq!(long.message.chars().count(), 512);
+    }
+
+    #[test]
+    fn looks_only_at_the_beginning_of_a_line_without_end() {
+        // An address without an end, so that what follows still fits in.
+        let line = |padding: usize| {
+            let path = "ğ/".repeat(padding / 3);
+            let rest = "a".repeat(padding % 3);
+            format!(
+                r#"Get "https://example.org/{path}{rest}" for ATATT3xFfGF0abcdefghijk9 and more"#
+            )
+        };
+        assert_eq!(failure(&line(300)).message, r#"Get "…" for … and more"#);
+        let told: Vec<_> = (4_000..4_100)
+            .map(|padding| failure(&line(padding)).message)
+            .collect();
+        // Where the key is cut in half, that half is not told either.
+        assert!(told.iter().all(|told| !told.contains("AT")), "{told:?}");
+        for end in ["", " for", " for …", " for … and"] {
+            assert!(told.contains(&format!(r#"Get "…"{end}"#)), "{end}");
+        }
+        assert_eq!(
+            failure(&"ş".repeat(5_000)).message,
+            "acli ended with an error"
+        );
     }
 
     #[test]

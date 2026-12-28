@@ -133,6 +133,55 @@ it("names the project only when there are several, and at most eight files", asy
   expect(screen.getByText("and 2 more")).toBeVisible();
 });
 
+describe("files with the same path in several worktrees", () => {
+  const openIn = async (projectId: string, root: string, path: string) => {
+    await store().openFile({ projectId, root }, path);
+    const { id } = store().tabs.at(-1)!;
+    writeMine(id);
+    return id;
+  };
+  beforeEach(() =>
+    useProjectStore.setState(({ projects }) => ({
+      projects: projects.map((project) => ({
+        ...project,
+        canonicalPath: `/${project.id}`,
+      })),
+    })),
+  );
+
+  it("are told apart by the names of those", async () => {
+    const ids = [
+      await openIn("shop", "/shop", "src/a.ts"),
+      await openIn("shop", "/w/shop-fix", "src/a.ts"),
+      await openIn("shop", "/w/shop-fix", "src/b.ts"),
+    ];
+    const { unmount } = show(ids);
+    expect(names()).toEqual(["src/a.tsThe shop", "src/a.tsshop-fix", "src/b.ts"]);
+    unmount();
+
+    show([...ids, await openIn("blog", "/blog", "src/a.ts")]);
+    expect(names()).toEqual([
+      "src/a.tsThe shop",
+      "src/a.tsThe shop · shop-fix",
+      "src/b.tsThe shop",
+      "src/a.tsThe blog",
+    ]);
+  });
+
+  it("are told apart by their folders when those have one name", async () => {
+    show([
+      await openIn("shop", "/shop", "a.ts"),
+      await openIn("shop", "/w/1/shop", "a.ts"),
+      await openIn("shop", "/w/2/shop", "a.ts"),
+    ]);
+    expect(names()).toEqual([
+      "a.tsThe shop",
+      "/w/1/shop/a.tsshop",
+      "/w/2/shop/a.tsshop",
+    ]);
+  });
+});
+
 it("has its words in Turkish", async () => {
   await i18n.changeLanguage("tr");
   const [id] = await openUnsaved("shop", "a.ts");

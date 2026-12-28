@@ -12,8 +12,14 @@ import {
 import { Button } from "@/components/ui/button";
 import { useProjectStore } from "@/features/projects/projectStore";
 import { oneAnswerPerKey } from "@/lib/utils/dropHeldKey";
-import { fileName, useEditorStore } from "./editorStore";
+import {
+  absolutePath,
+  fileName,
+  useEditorStore,
+  type EditorTab,
+} from "./editorStore";
 import { saveAll } from "./saveTab";
+import { placeName } from "./treePlace";
 
 const SHOWN_FILES = 8;
 /** A disk that does not answer must not keep the user here. */
@@ -45,8 +51,25 @@ export function UnsavedDialog({
   const cancelRef = useRef<HTMLButtonElement>(null);
 
   const hasProjects = new Set(tabs.map(({ projectId }) => projectId)).size > 1;
-  const nameOf = (projectId: string) =>
-    projects.find(({ id }) => id === projectId)?.displayName;
+  /** The file, and where it is as far as that is needed to know which one. */
+  const describe = (tab: EditorTab) => {
+    const project = projects.find(({ id }) => id === tab.projectId);
+    const place = placeName(tab.root, project);
+    const sameElsewhere = tabs.filter(
+      ({ projectId, path, root }) =>
+        projectId === tab.projectId && path === tab.path && root !== tab.root,
+    );
+    const places = new Set<string | undefined>();
+    if (hasProjects) places.add(project?.displayName);
+    if (sameElsewhere.length > 0) places.add(place);
+    const isUnclear = sameElsewhere.some(
+      ({ root }) => placeName(root, project) === place,
+    );
+    return {
+      file: isUnclear ? absolutePath(tab) : tab.path,
+      where: [...places].filter(Boolean).join(" · "),
+    };
+  };
 
   useEffect(() => () => saving.current?.abort(), []);
   useEffect(() => {
@@ -94,21 +117,24 @@ export function UnsavedDialog({
             <div className="w-full min-w-0 space-y-2.5">
               <p>{t("editor.unsavedText.description")}</p>
               <ul className="max-h-56 overflow-y-auto rounded-lg border border-border/80 bg-surface-sunken/70 px-3 py-2 font-mono text-xs leading-5 text-foreground">
-                {tabs.slice(0, SHOWN_FILES).map(({ id, path, projectId }) => (
-                  <li key={id} className="flex items-baseline gap-3">
-                    <span className="min-w-0 flex-1 break-all" translate="no">
-                      {path}
-                    </span>
-                    {hasProjects ? (
-                      <span
-                        className="max-w-32 shrink-0 truncate font-sans text-muted-foreground"
-                        translate="no"
-                      >
-                        {nameOf(projectId)}
+                {tabs.slice(0, SHOWN_FILES).map((tab) => {
+                  const { file, where } = describe(tab);
+                  return (
+                    <li key={tab.id} className="flex items-baseline gap-3">
+                      <span className="min-w-0 flex-1 break-all" translate="no">
+                        {file}
                       </span>
-                    ) : null}
-                  </li>
-                ))}
+                      {where ? (
+                        <span
+                          className="max-w-44 shrink-0 text-right font-sans break-words text-muted-foreground"
+                          translate="no"
+                        >
+                          {where}
+                        </span>
+                      ) : null}
+                    </li>
+                  );
+                })}
               </ul>
               {tabs.length > SHOWN_FILES ? (
                 <p>

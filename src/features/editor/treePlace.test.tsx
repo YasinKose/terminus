@@ -1,6 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useGitStore } from "@/features/git/gitStore";
+import { useAttentionStore } from "@/features/notifications/attention";
 import { useProjectStore } from "@/features/projects/projectStore";
 import {
   resetSessionMemoryForTests,
@@ -10,8 +11,9 @@ import { useTerminalStore } from "@/features/terminal/terminalStore";
 import { useUiStore } from "@/features/ui/uiStore";
 import type { ProjectRecord } from "@/lib/tauri/contracts";
 import type { GitApi, GitPlace } from "@/lib/tauri/git";
+import { stubEditorApi } from "@/test/unsavedFiles";
 import { resetEditorForTests, useEditorStore } from "./editorStore";
-import { placeName, usePlace } from "./treePlace";
+import { LOOK_AGAIN_MS, placeName, usePlace } from "./treePlace";
 import { resetTreeForTests, useTreeStore } from "./treeStore";
 
 const locate = vi.fn<GitApi["locate"]>();
@@ -47,17 +49,25 @@ const pass = (ms = 100) =>
 const setPanel = (isOpen: boolean) =>
   act(() => useUiStore.getState().setSidePanel(isOpen ? "git" : null));
 
-type Input = { projectId: string; sessionId: string | null };
+type Input = {
+  projectId: string;
+  sessionId: string | null;
+  isShown?: boolean;
+};
 async function show(sessionId: string | null, projectId = "p") {
-  const hook = renderHook((input: Input) => usePlace(input.projectId, input.sessionId), {
-    initialProps: { projectId, sessionId } as Input,
-  });
+  const hook = renderHook(
+    ({ projectId, sessionId, isShown = true }: Input) =>
+      usePlace(projectId, sessionId, isShown),
+    { initialProps: { projectId, sessionId } as Input },
+  );
   await pass();
   return {
     ...hook,
     root: () => hook.result.current?.root ?? null,
     select: (next: string | null, nextProject = projectId) =>
       hook.rerender({ projectId: nextProject, sessionId: next }),
+    hide: (isHidden: boolean) =>
+      hook.rerender({ projectId, sessionId, isShown: !isHidden }),
   };
 }
 
@@ -69,6 +79,7 @@ beforeEach(() => {
   useGitStore.setState(useGitStore.getInitialState(), true);
   useUiStore.setState({ sidePanel: null, gitPanelOpen: false });
   useTerminalStore.setState({ sessions: {} });
+  useAttentionStore.setState(useAttentionStore.getInitialState(), true);
   useProjectStore.setState({
     projects: [project("p", "/shop"), project("q", "/blog")],
     activeProjectId: "p",
@@ -177,11 +188,117 @@ describe("without the Git panel", () => {
   it("is looked up again when the window gets the focus", async () => {
     const { root } = await show("main");
     work.main = "/shop-fix";
-    await pass(60_000);
+    await pass(1_000);
     expect(root()).toBe("/shop");
     act(() => void window.dispatchEvent(new Event("focus")));
-    await pass();
+    await pass(0);
     expect(root()).toBe("/shop-fix");
+  });
+
+  describe("while nothing but the files that Claude edits tells where it works", () => {
+    it("follows within five seconds, again and again", async () => {
+      const { root } = await show("main");
+      for (const next of ["/shop-fix", "/shop"]) {
+        work.main = next;
+        await pass(LOOK_AGAIN_MS);
+        expect(root()).toBe(next);
+      }
+    });
+
+    it("looks at once when Claude begins or ends something", async () => {
+      act(() => useTerminalStore.getState().ensureSession("main", "p"));
+      const { root } = await show("main");
+      work.main = "/shop-fix";
+      act(() =>
+        useAttentionStore.setState({
+          programs: { main: { state: "working", message: null, since: 1 } },
+        }),
+      );
+      await pass();
+      expect(root()).toBe("/shop-fix");
+    });
+
+    it("asks less often when the answer takes long, and never twice at a time", async () => {
+      await show("main");
+      const late = deferred<GitPlace>();
+      locate.mockClear().mockReturnValueOnce(late.promise);
+      await pass(LOOK_AGAIN_MS);
+      await pass(1_000);
+      expect(locate).toHaveBeenCalledOnce();
+      await act(async () => late.resolve(placeAt("/shop")));
+      // It took more than a second.
+      await pass(20_000);
+      expect(locate).toHaveBeenCalledOnce();
+      await pass(4_000);
+      expect(locate).toHaveBeenCalledTimes(2);
+    });
+
+    it("asks nothing while the window or the area is hidden", async () => {
+      const { hide, root } = await show("main");
+      locate.mockClear();
+      const visibility = vi
+        .spyOn(document, "visibilityState", "get")
+        .mockReturnValue("hidden");
+      await pass(3 * LOOK_AGAIN_MS);
+      expect(locate).not.toHaveBeenCalled();
+      visibility.mockReturnValue("visible");
+      hide(true);
+      await pass(3 * LOOK_AGAIN_MS);
+      expect(locate).not.toHaveBeenCalled();
+      expect(root()).toBe("/shop");
+      work.main = "/shop-fix";
+      hide(false);
+      await pass();
+      expect(root()).toBe("/shop-fix");
+    });
+
+    it("stays with a worktree that was picked", async () => {
+      useGitStore.setState({ pins: { p: "/shop-old" } });
+      const { root } = await show("main");
+      work.main = "/shop-fix";
+      await pass(3 * LOOK_AGAIN_MS);
+      expect(root()).toBe("/shop-old");
+    });
+
+    it("stays when a look fails that nobody asked for", async () => {
+      const { root } = await show("fixer");
+      locate.mockRejectedValue(new Error("no answer"));
+      await pass(3 * LOOK_AGAIN_MS);
+      expect(root()).toBe("/shop-fix");
+    });
+
+    it("changes nothing under the hands of the user in the tree", async () => {
+      const tree = document.createElement("div");
+      tree.dataset.editorTree = "";
+      tree.tabIndex = -1;
+      document.body.append(tree);
+      const { root, select } = await show("main");
+      tree.focus();
+      work.main = "/shop-fix";
+      await pass(2 * LOOK_AGAIN_MS);
+      expect(root()).toBe("/shop");
+      tree.blur();
+      await pass(LOOK_AGAIN_MS);
+      expect(root()).toBe("/shop-fix");
+      // Another terminal is the choice of the user.
+      tree.focus();
+      select("other");
+      await pass();
+      expect(root()).toBe("/shop");
+      tree.remove();
+    });
+
+    it("leaves the open files where they are", async () => {
+      stubEditorApi();
+      const { root, result } = await show("main");
+      await act(() => useEditorStore.getState().openFile(result.current!, "a.ts"));
+      work.main = "/shop-fix";
+      await pass(LOOK_AGAIN_MS);
+      expect(root()).toBe("/shop-fix");
+      expect(useEditorStore.getState().tabs.map((tab) => tab.root)).toEqual([
+        "/shop",
+      ]);
+    });
   });
 
   it("is looked up again when its folder is gone", async () => {

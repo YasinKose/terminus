@@ -111,6 +111,30 @@ describe("GitPanel with worktrees", () => {
     expect(screen.queryByTitle("shop.ts")).not.toBeInTheDocument();
   });
 
+  it("shows a file as Git names it, also with a backslash in the name", async () => {
+    const file = {
+      status: "modified",
+      staged: false,
+      unstaged: true,
+      untracked: false,
+    };
+    const status = vi.mocked(api.status).getMockImplementation()!;
+    vi.mocked(api.status).mockImplementation(async (root) => ({
+      ...(await status(root)),
+      files: [
+        { ...file, path: "src\\config.ts" },
+        { ...file, path: "src/config.ts" },
+      ],
+    }));
+    render(panel("main"));
+    const [apart, inside] = [
+      await screen.findByTitle("src\\config.ts"),
+      screen.getByTitle("src/config.ts"),
+    ];
+    expect(apart).toHaveTextContent(/^Msrc\\config\.ts$/);
+    expect(inside).toHaveTextContent(/^Mconfig\.tssrc$/);
+  });
+
   it("says while a branch is being named, not for a commit message", async () => {
     const holdsWork = () => useUiStore.getState().panelHoldsWork;
     const user = userEvent.setup();

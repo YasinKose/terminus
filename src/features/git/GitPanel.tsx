@@ -34,6 +34,7 @@ import { useWorkState } from "@/features/sessions/useWorkState";
 import { usePanelHoldsWork } from "@/features/ui/usePanelHoldsWork";
 import type { GitFileEntry } from "@/lib/tauri/git";
 import { cn } from "@/lib/utils/cn";
+import { keepLooking } from "@/lib/utils/keepLooking";
 import {
   FileMagnifyingGlassIcon,
   MinusIcon,
@@ -49,8 +50,6 @@ const LOOK_AGAIN_MS = 5_000;
 const MAX_ROWS = 500;
 /** Leaves time to go past the terminals with the keyboard. */
 const SETTLE_MS = 80;
-/** A large repository is read less often, so that it keeps nothing busy. */
-const REST_PER_LOOK = 20;
 
 export type GitPanelProps = {
   projectId: string | null;
@@ -61,16 +60,15 @@ export type GitPanelProps = {
   onOpenSource?: (root: string, file: GitFileEntry) => void;
 };
 
-function fileBaseName(path: string): string {
-  const parts = path.split(/[/\\]/).filter(Boolean);
-  return parts[parts.length - 1] ?? path;
+/** Of a path on this computer. */
+function folderName(path: string): string {
+  return path.split(/[/\\]/).filter(Boolean).at(-1) ?? path;
 }
 
-function fileDirName(path: string): string {
-  const normalized = path.replace(/\\/g, "/");
-  const idx = normalized.lastIndexOf("/");
-  if (idx <= 0) return "";
-  return normalized.slice(0, idx);
+/** Of a file. Git writes "/" everywhere: a "\" belongs to the name. */
+function nameAndFolder(path: string): [name: string, folder: string] {
+  const end = path.lastIndexOf("/");
+  return [path.slice(end + 1) || path, path.slice(0, Math.max(0, end))];
 }
 
 export function GitPanel({
@@ -140,9 +138,6 @@ export function GitPanel({
   }, [open, target]);
   useEffect(() => {
     if (!open || !target) return;
-    let timer = 0;
-    let isOver = false;
-
     // Nothing may change under the hands of the user.
     const isInUse = () => {
       const store = useGitStore.getState();
@@ -158,32 +153,15 @@ export function GitPanel({
     };
 
     const lookAgain = async () => {
-      window.clearTimeout(timer);
-      const began = performance.now();
       const store = useGitStore.getState();
       const isOccupied = store.busy || store.loading || store.diffLoading;
-      if (!isOccupied && document.visibilityState !== "hidden") {
-        await refresh(target, { quietly: true, isInUse });
-      }
-      if (isOver) return;
-      window.clearTimeout(timer);
-      const took = performance.now() - began;
-      timer = window.setTimeout(
-        () => void lookAgain(),
-        Math.max(LOOK_AGAIN_MS, took * REST_PER_LOOK),
-      );
+      if (!isOccupied) await refresh(target, { quietly: true, isInUse });
     };
-    const onFocus = () => void lookAgain();
 
     // Claude has just begun or ended something.
-    timer = window.setTimeout(onFocus, isFirst.current ? LOOK_AGAIN_MS : 0);
+    const firstAfter = isFirst.current ? LOOK_AGAIN_MS : 0;
     isFirst.current = false;
-    window.addEventListener("focus", onFocus);
-    return () => {
-      isOver = true;
-      window.clearTimeout(timer);
-      window.removeEventListener("focus", onFocus);
-    };
+    return keepLooking(lookAgain, LOOK_AGAIN_MS, firstAfter);
   }, [open, target, refresh, workState]);
 
   const staged = useMemo(
@@ -358,7 +336,7 @@ export function GitPanel({
                       {branch.openIn ? (
                         <span className="ml-1.5 font-sans text-[11px] text-muted-foreground">
                           {t("git.openIn", {
-                            name: fileBaseName(branch.openIn),
+                            name: folderName(branch.openIn),
                           })}
                         </span>
                       ) : null}
@@ -641,8 +619,7 @@ function FileRow({
   const status = statusOf(file);
   const { letter, tone, box } = STATUS_LOOK[status];
   const label = t(`git.status.${status}`);
-  const base = fileBaseName(file.path);
-  const dir = fileDirName(file.path);
+  const [base, dir] = nameAndFolder(file.path);
   const actionLabel =
     action === "stage" ? t("git.stage") : t("git.unstage");
 

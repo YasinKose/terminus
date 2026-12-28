@@ -119,7 +119,7 @@ pub fn status(project_root: &Path) -> Result<GitStatusSnapshot, AppError> {
     let index = repo.index().map_err(map_git)?;
 
     for entry in statuses.iter() {
-        let path = entry.path().unwrap_or("").replace('\\', "/");
+        let path = as_git_writes(entry.path().unwrap_or(""));
         if path.is_empty() {
             continue;
         }
@@ -171,6 +171,16 @@ pub fn status(project_root: &Path) -> Result<GitStatusSnapshot, AppError> {
         files,
         has_conflicts,
     })
+}
+
+/// Git has "/" between folders everywhere. Only Windows has `\` there: elsewhere it
+/// is a part of the name, and with "/" that would be another file.
+fn as_git_writes(path: &str) -> String {
+    if cfg!(windows) {
+        path.replace('\\', "/")
+    } else {
+        path.to_owned()
+    }
 }
 
 /// Another one as soon as a commit would be: on another branch, after another
@@ -225,7 +235,7 @@ pub fn diff_file(
 ) -> Result<GitDiffResult, AppError> {
     let repo = open_repo_at(project_root)?;
     let rel = safe_rel_path(project_root, pathspec)?;
-    let rel_str = rel.to_string_lossy().replace('\\', "/");
+    let rel_str = as_git_writes(&rel.to_string_lossy());
 
     let mut opts = DiffOptions::new();
     opts.pathspec(&rel_str)
@@ -268,7 +278,7 @@ pub fn diff_file(
 /// relative to the root.
 pub fn read_head(project_root: &Path, path: &Path) -> Result<Vec<u8>, AppError> {
     let repo = open_repo_at(project_root)?;
-    let shown = path.to_string_lossy().replace('\\', "/");
+    let shown = as_git_writes(&path.to_string_lossy());
     let missing = |_| AppError::git_op_failed(format!("source file not found: {shown}"));
     let head = repo
         .head()
@@ -310,7 +320,7 @@ pub fn unstage_paths(project_root: &Path, paths: &[String]) -> Result<(), AppErr
 
     for path in paths {
         let rel = safe_rel_path(project_root, path)?;
-        let rel_str = rel.to_string_lossy().to_string();
+        let rel_str = as_git_writes(&rel.to_string_lossy());
         match &head_tree {
             Some(tree) => match tree.get_path(&rel) {
                 Ok(entry) => {
@@ -574,6 +584,48 @@ mod tests {
             .files
             .iter()
             .any(|f| f.path == "README.md" && f.unstaged));
+    }
+
+    /// Else the editor would open and save another file than the changed one.
+    #[cfg(unix)]
+    #[test]
+    fn a_backslash_belongs_to_the_name_of_a_file() {
+        let (_dir, path) = init_repo();
+        let names = [r"src\config.ts", "src/config.ts"];
+        fs::create_dir(path.join("src")).unwrap();
+        for name in names {
+            fs::write(path.join(name), format!("of {name}\n")).unwrap();
+        }
+        stage_paths(&path, &names.map(String::from)).unwrap();
+        commit(&path, "both", &key(&path)).unwrap();
+        for name in names {
+            let text = read_head(&path, Path::new(name)).unwrap();
+            assert_eq!(text, format!("of {name}\n").into_bytes());
+        }
+        let missing = read_head(&path, Path::new(r"src\no.ts")).unwrap_err();
+        assert!(missing.to_string().contains(r"src\no.ts"), "{missing}");
+
+        let [changed, _] = names;
+        let changes = || {
+            let files = status(&path).unwrap().files.into_iter();
+            files
+                .map(|file| (file.path, file.staged, file.unstaged))
+                .collect::<Vec<_>>()
+        };
+        fs::write(path.join(changed), "newer\n").unwrap();
+        assert_eq!(changes(), [(changed.to_owned(), false, true)]);
+        let diff = diff_file(&path, changed, false).unwrap();
+        assert_eq!(diff.path, changed);
+        assert!(diff.patch.contains("+newer"), "{}", diff.patch);
+
+        stage_paths(&path, &[changed.into()]).unwrap();
+        assert_eq!(changes(), [(changed.to_owned(), true, false)]);
+        assert!(diff_file(&path, changed, true)
+            .unwrap()
+            .patch
+            .contains("+newer"));
+        unstage_paths(&path, &[changed.into()]).unwrap();
+        assert_eq!(changes(), [(changed.to_owned(), false, true)]);
     }
 
     #[test]

@@ -889,6 +889,24 @@ describe("the width", () => {
     expect(view().dom).toBe(dom);
   });
 
+  // The panel lies over its side of the window below 896 px, and stands there
+  // from that on.
+  it.each([
+    [892, 540],
+    [1000, 648],
+  ])("ends at a side panel that holds work, at %d px", async (space, width) => {
+    await show("a.ts");
+    act(() => useUiStore.setState({ sidePanel: "git", panelHoldsWork: true }));
+    resizeTo(space);
+    expect(store().covers).toBe(true);
+    expect(region()).toHaveClass("left-0");
+    expect(region()).toHaveStyle({ width: `${width}px` });
+    act(() => useUiStore.setState({ sidePanel: null, panelHoldsWork: false }));
+    resizeTo(464);
+    expect(store().covers).toBe(true);
+    expect(region()).toHaveStyle({ width: "464px" });
+  });
+
   it("does not change while the window has no size", async () => {
     await show("a.ts");
     resizeTo(0);

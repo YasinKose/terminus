@@ -60,6 +60,18 @@ describe("arrange", () => {
       { gives: null, tree: true, covers: true, width: 592 },
     ],
     [
+      "covers them up to a side panel that holds work in the first window",
+      {
+        ...both,
+        space: 892,
+        share: null,
+        wantsTree: true,
+        panel: 352,
+        panelHoldsWork: true,
+      },
+      { gives: null, tree: false, covers: true, width: 540 },
+    ],
+    [
       "folds the tree away first",
       { ...both, space: 800, share: null, wantsTree: true, panel: 0 },
       { gives: null, tree: false, covers: false, width: 400 },

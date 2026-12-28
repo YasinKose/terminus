@@ -71,7 +71,6 @@ export function EditorArea({ projectId, sessionId }: EditorAreaProps) {
   const project = useProjectStore((s) =>
     s.projects.find(({ id }) => id === projectId),
   );
-  const place = usePlace(projectId, sessionId);
   const wantsTree = useEditorStore((s) => s.wantsTree);
   // Without a file, no code needs the room.
   const room = useRoom(wantsTree || !selected);
@@ -91,6 +90,7 @@ export function EditorArea({ projectId, sessionId }: EditorAreaProps) {
   const isHidden = useUiStore((s) => s.previewed !== null) && covers;
   const isClosing = useEditorStore((s) => areFilesClosing(projectId, s));
   useLayoutEffect(noteShownArea, [isClosing]);
+  const place = usePlace(projectId, sessionId, !isHidden);
   useOutsideChanges(projectId, place, !isHidden && !isClosing);
 
   /** The code gets the keyboard, unless something else has it by now. */
@@ -131,11 +131,12 @@ export function EditorArea({ projectId, sessionId }: EditorAreaProps) {
       className={cn(
         "z-10 flex min-h-0 bg-background -outline-offset-2",
         covers
-          ? "absolute inset-0"
+          ? "absolute inset-y-0 left-0"
           : "relative shrink-0 border-l border-border/90",
         isHidden && "pointer-events-none invisible",
       )}
-      style={covers ? undefined : { width }}
+      // Up to the side panel, which lies over the terminals in a small window.
+      style={{ width }}
       aria-hidden={isHidden || undefined}
       inert={isHidden || isClosing || undefined}
       onMouseDownCapture={noteVisit}

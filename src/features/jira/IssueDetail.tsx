@@ -459,7 +459,7 @@ export const IssueDetail = memo(function IssueDetail({
   );
 });
 
-/** Where the newest comments would be. Those above would pass for all. */
+/** In place of the newest comments. Without it, those above would pass for all. */
 function NewerMissing() {
   const { t } = useTranslation();
   const refresh = useJiraStore((s) => s.refresh);
@@ -475,7 +475,10 @@ function NewerMissing() {
       {t("jira.detail.lacksComments")}{" "}
       <button
         type="button"
-        className={cn(LINK, "aria-disabled:cursor-default aria-disabled:opacity-50")}
+        className={cn(
+          LINK,
+          "aria-disabled:cursor-default aria-disabled:opacity-50",
+        )}
         aria-disabled={isReading || undefined}
         onClick={({ currentTarget }) => {
           if (!isReading) void readAgain(currentTarget);

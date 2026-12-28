@@ -770,6 +770,31 @@ describe("an issue", () => {
     expect(shown.closest("li")).not.toHaveAttribute("title");
   });
 
+  it("lets the name of a status turn nothing around it", async () => {
+    // It turns what follows, and is sent as it is.
+    const turned = { name: "\u202eDoing", category: "indeterminate" } as const;
+    const rows = [jiraRow("ABC-1", { status: turned })];
+    api.list.mockResolvedValue(page({ rows }));
+    let answer: (issue: JiraIssue) => void = () => undefined;
+    api.issue.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    api.statuses.mockResolvedValue([turned, DONE]);
+    const { user } = await show();
+    const isAlone = () => {
+      const shown = screen.getAllByText(turned.name, { ignore: ".sr-only" });
+      for (const name of shown) expect(name.closest("bdi")).not.toBeNull();
+      return shown.length;
+    };
+    await user.click(row("ABC-1"));
+    // Over the issues, and in the issue, also while that is read.
+    expect(isAlone()).toBe(2);
+    await act(async () => answer(jiraIssue("ABC-1", { status: turned })));
+    expect(isAlone()).toBe(2);
+    await user.click(screen.getByRole("button", { name: "Board" }));
+    expect(isAlone()).toBe(2);
+    await act(() => jira().chooseStatus("ABC-1"));
+    expect(isAlone()).toBeGreaterThan(2);
+  });
+
   it("leaves to Jira what cannot be shown", async () => {
     withText("a\n\n[[jira:unsupported]]\n\n[[jira:unsupported]]");
     const note = screen.getByText(/cannot be shown here/);

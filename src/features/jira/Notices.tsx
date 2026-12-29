@@ -5,7 +5,8 @@ import { WarningIcon, XIcon } from "@/components/icons";
 import type { ErrorPayload } from "@/lib/tauri/commands";
 import { JiraButton } from "./JiraButton";
 import { neededStep, useJiraStore } from "./jiraStore";
-import { Reconnect, reasonOf } from "./Setup";
+import { reasonOf } from "./reasonOf";
+import { Reconnect } from "./Setup";
 
 const SMALL = "h-[26px] rounded-[7px] px-2.5 text-[12.5px]";
 

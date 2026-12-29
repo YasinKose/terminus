@@ -1425,7 +1425,30 @@
       "openIssue": "İşi aç: {{key}} {{title}}"
     },
     "link": {
-      "offer": "Bu terminali {{key}} işine bağla"
+      "offer": "Bu terminali {{key}} işine bağla",
+      "title": "Bu terminali bir Jira işine bağla",
+      "description": "Jira ekranı bundan sonra işin yanında “{{name}}” terminalini gösterir. Terminale bir şey yazılmaz, Jira'da bir şey değişmez.",
+      "looking": "Bu terminalde geçen işler aranıyor…",
+      "offered": "Bu terminalde geçen işler",
+      "none": "Bu terminalde projelerinizden bir iş geçmiyor.",
+      "times_one": "{{count}} kez",
+      "times_other": "{{count}} kez",
+      "missing": "Jira'da bulunamadı",
+      "other": "Başka numara",
+      "hint": "Başlığını okumak için Enter'a basın.",
+      "reading": "Başlığı okunuyor…",
+      "missingOther": "Jira'da bulunamadı: {{key}} yok ya da görme yetkiniz yok.",
+      "noKey": "Bu bir iş numarası değil. Örnek: ABC-123.",
+      "owner": "Şu an “{{name}}” terminaline bağlı. O terminal çalışmaya devam eder, yalnızca bağı buraya taşınır.",
+      "replaces": "{{key}} bağının yerine geçer.",
+      "refused": "Bağlanmadı: az önce bir şey değişti. Yeniden bakıp onaylayın.",
+      "needs": {
+        "install": "acli aracı bulunamadı. Nasıl kurulacağını Jira ekranı gösterir.",
+        "login": "Jira'da oturumunuz açık değil. Nasıl açılacağını Jira ekranı gösterir."
+      },
+      "openJira": "Jira'yı aç",
+      "confirm": "Bağla",
+      "move": "Buraya taşı"
     },
     "setup": {
       "title": "Jira'ya bağlanın",

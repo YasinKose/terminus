@@ -1428,7 +1428,30 @@
       "openIssue": "Open the issue: {{key}} {{title}}"
     },
     "link": {
-      "offer": "Link this terminal to {{key}}"
+      "offer": "Link this terminal to {{key}}",
+      "title": "Link this terminal to a Jira issue",
+      "description": "The Jira view then shows “{{name}}” with the issue. Nothing is written in the terminal or changed in Jira.",
+      "looking": "Looking for issues in this terminal…",
+      "offered": "Issues that come up in this terminal",
+      "none": "No issue of your projects comes up in this terminal.",
+      "times_one": "{{count}} time",
+      "times_other": "{{count}} times",
+      "missing": "Not found in Jira",
+      "other": "Another number",
+      "hint": "Press Enter to read its title.",
+      "reading": "Reading its title…",
+      "missingOther": "Not found in Jira: {{key}} does not exist, or you may not see it.",
+      "noKey": "This is not the number of an issue. One looks like this: ABC-123.",
+      "owner": "It is linked to the terminal “{{name}}” now. That terminal goes on; only its link moves here.",
+      "replaces": "This takes the place of the link to {{key}}.",
+      "refused": "Not linked: something changed just now. Look again, then confirm.",
+      "needs": {
+        "install": "The tool acli was not found. The Jira view shows how to install it.",
+        "login": "You are not logged in to Jira. The Jira view shows how to log in."
+      },
+      "openJira": "Open Jira",
+      "confirm": "Link",
+      "move": "Move here"
     },
     "setup": {
       "title": "Connect to Jira",

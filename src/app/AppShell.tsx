@@ -17,6 +17,7 @@ import { useEditorStore } from "@/features/editor/editorStore";
 import { focusEditor } from "@/features/editor/focusCode";
 import { goBehindJira } from "@/features/jira/goBehindJira";
 import { JiraArea } from "@/features/jira/JiraArea";
+import { LinkDialog } from "@/features/jira/LinkDialog";
 import { openProjectFolder } from "@/features/projects/openProjectFolder";
 import { useProjectStore } from "@/features/projects/projectStore";
 import { AgentQuestions } from "@/features/agents/AgentQuestions";
@@ -427,6 +428,7 @@ export function AppShell({
         <TerminalFinder />
         <AgentQuestions />
         <MoveSessionDialog projects={projects} workspaces={workspaces} />
+        <LinkDialog workspaces={workspaces} />
         <PasteQuestion />
         <ShortcutHost context={commandContext} />
         <TerminalSwitcher />

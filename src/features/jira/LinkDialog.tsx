@@ -1,0 +1,330 @@
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
+import { useTranslation } from "react-i18next";
+import { Spinner } from "@/components/Spinner";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { findTerminal } from "@/features/notifications/findTerminal";
+import { terminalOf, useSessionMemory } from "@/features/sessions/sessionMemory";
+import { currentSessionTitle } from "@/features/sessions/sessionTitle";
+import { focusTerminal } from "@/features/terminal/focusTerminal";
+import { useUiStore } from "@/features/ui/uiStore";
+import type { WorkspaceView } from "@/lib/tauri/contracts";
+import { cn } from "@/lib/utils/cn";
+import { oneAnswerPerKey } from "@/lib/utils/dropHeldKey";
+import { rankKeys, type RankedKey } from "./issueKeys";
+import { neededStep } from "./jiraStore";
+import { reasonOf } from "./reasonOf";
+import { readFoundKeys } from "./useFoundKeys";
+import { useTitles } from "./useTitles";
+
+const MAX_OFFERED = 5;
+const ISSUE_KEY = /^[A-Z][A-Z0-9_]*-[0-9]+$/;
+
+/** Links a terminal that is there already to an issue of Jira. */
+export function LinkDialog({ workspaces }: { workspaces: WorkspaceView[] }) {
+  const sessionId = useUiStore((s) => s.linking);
+  if (!sessionId || !findTerminal(workspaces, sessionId)) return null;
+  return (
+    <LinkQuestion key={sessionId} sessionId={sessionId} workspaces={workspaces} />
+  );
+}
+
+/** Jira is asked only while this is there, and nothing is changed in it. */
+function LinkQuestion({
+  sessionId,
+  workspaces,
+}: {
+  sessionId: string;
+  workspaces: WorkspaceView[];
+}) {
+  const { t } = useTranslation();
+  const entries = useSessionMemory((s) => s.entries);
+  const now = entries[sessionId]?.jira;
+  const [offered, setOffered] = useState<RankedKey[] | null>(null);
+  const [picked, setPicked] = useState<string | null>(null);
+  const [typed, setTyped] = useState("");
+  /** The issue of the field, once the user has asked for it. */
+  const [other, setOther] = useState<string | null>(null);
+  const [isNoKey, setIsNoKey] = useState(false);
+  /** The issue that could not be linked, as something had changed. */
+  const [refused, setRefused] = useState<string | null>(null);
+
+  useEffect(() => {
+    let isCurrent = true;
+    void readFoundKeys(sessionId).then((found) => {
+      if (!isCurrent) return;
+      // It has that one already.
+      const linked = useSessionMemory.getState().entries[sessionId]?.jira?.key;
+      const others = rankKeys(found).filter(({ key }) => key !== linked);
+      setOffered(others.slice(0, MAX_OFFERED));
+    });
+    return () => {
+      isCurrent = false;
+    };
+  }, [sessionId]);
+
+  const keys = offered?.map(({ key }) => key) ?? [];
+  // That of the field first: the user waits for it.
+  const { context, titles, error, again } = useTitles(
+    other ? [other, ...keys] : keys,
+  );
+  const canBe = (key: string) => titles[key] !== null;
+  const isTyping = typed.trim() !== "";
+  const chosen = isTyping
+    ? other
+    : ([picked, ...keys].find((key) => key !== null && canBe(key)) ?? null);
+  const title = chosen ? titles[chosen] : null;
+  const link = context && chosen && title
+    ? { site: context.site, key: chosen, title }
+    : null;
+  const owner = link && terminalOf(entries, link);
+  const previous = owner === sessionId ? null : owner;
+  const step = neededStep(error);
+
+  const nameOf = (id: string) => {
+    const leaf = findTerminal(workspaces, id)?.leaf;
+    return leaf ? currentSessionTitle(leaf) : t("terminal.defaultTitle");
+  };
+  const close = () => useUiStore.getState().setLinking(null);
+  const confirm = () => {
+    if (!link) return;
+    const { linkIssue } = useSessionMemory.getState();
+    if (linkIssue(sessionId, link, previous)) close();
+    else setRefused(link.key);
+  };
+  const readTyped = () => {
+    const key = typed.trim().toUpperCase();
+    const isKey = ISSUE_KEY.test(key);
+    setIsNoKey(!isKey);
+    if (isKey) setOther(key);
+  };
+
+  const field = useRef<HTMLInputElement>(null);
+  const choice = useRef<HTMLInputElement>(null);
+  const isRead = offered !== null;
+  useEffect(() => {
+    if (!isRead) return;
+    const at = document.activeElement;
+    // The user is somewhere else in the window by now.
+    const isTheirs = at?.matches("button, input:not([type=radio])");
+    if (!isTheirs) (choice.current ?? field.current)?.focus();
+  }, [chosen, isRead]);
+
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    const isOnButton = (event.target as Element).closest("button") !== null;
+    if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+    if (event.repeat || isOnButton) return;
+    event.preventDefault();
+    if (isTyping && !other) readTyped();
+    else confirm();
+  };
+
+  const names = useId();
+  const fieldId = useId();
+  const underField = useId();
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) close();
+      }}
+    >
+      <DialogContent
+        className="sm:max-w-md"
+        {...oneAnswerPerKey}
+        onKeyDown={onKeyDown}
+        onOpenAutoFocus={(event) => {
+          // Until it is known what there is to choose from.
+          event.preventDefault();
+          (event.currentTarget as HTMLElement).focus();
+        }}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          if (!useUiStore.getState().jira) focusTerminal(sessionId);
+        }}
+      >
+        <DialogHeader>
+          <DialogTitle>{t("jira.link.title")}</DialogTitle>
+          <DialogDescription>
+            {t("jira.link.description", { name: nameOf(sessionId) })}
+          </DialogDescription>
+        </DialogHeader>
+
+        {offered === null ? (
+          <p role="status" className="flex h-9 items-center gap-2 text-sm">
+            <Spinner />
+            {t("jira.link.looking")}
+          </p>
+        ) : offered.length > 0 ? (
+          <div
+            role="radiogroup"
+            aria-label={t("jira.link.offered")}
+            className="space-y-0.5"
+          >
+            {offered.map(({ key, times }) => (
+              <label
+                key={key}
+                className="flex h-9 min-w-0 cursor-pointer items-center gap-2.5 rounded-lg px-2.5 text-sm transition-colors duration-150 hover:bg-accent/55 has-checked:bg-accent has-disabled:cursor-default has-disabled:text-muted-foreground has-disabled:hover:bg-transparent has-focus-visible:ring-2 has-focus-visible:ring-ring/35"
+              >
+                <input
+                  ref={key === chosen ? choice : undefined}
+                  type="radio"
+                  name={names}
+                  value={key}
+                  checked={key === chosen}
+                  disabled={!canBe(key)}
+                  className="size-3.5 shrink-0 accent-primary outline-none"
+                  // In WebKit, a click gives it no keyboard, and arrows go on
+                  // from the one that has it.
+                  onClick={(event) => event.currentTarget.focus()}
+                  onChange={() => {
+                    setPicked(key);
+                    setTyped("");
+                    setOther(null);
+                    setIsNoKey(false);
+                    setRefused(null);
+                  }}
+                />
+                <span translate="no" className="shrink-0 tabular-nums">
+                  {key}
+                </span>{" "}
+                <span className="min-w-0 flex-1 truncate text-muted-foreground">
+                  {canBe(key) ? titles[key] : t("jira.link.missing")}
+                </span>{" "}
+                <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                  {t("jira.link.times", { count: times })}
+                </span>
+              </label>
+            ))}
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">{t("jira.link.none")}</p>
+        )}
+
+        <div className="space-y-1.5">
+          <Label htmlFor={fieldId}>{t("jira.link.other")}</Label>
+          <Input
+            ref={field}
+            id={fieldId}
+            value={typed}
+            placeholder="ABC-123"
+            autoComplete="off"
+            autoCapitalize="off"
+            autoCorrect="off"
+            spellCheck={false}
+            aria-invalid={isNoKey || undefined}
+            aria-describedby={underField}
+            onChange={(event) => {
+              setTyped(event.target.value);
+              setOther(null);
+              setIsNoKey(false);
+              setRefused(null);
+            }}
+          />
+          <p
+            id={underField}
+            role="status"
+            className={cn(
+              "flex min-h-5 items-center gap-2 text-xs text-pretty text-muted-foreground",
+              isNoKey && "text-destructive",
+            )}
+          >
+            {isNoKey ? (
+              t("jira.link.noKey")
+            ) : !other ? (
+              t("jira.link.hint")
+            ) : !canBe(other) ? (
+              t("jira.link.missingOther", { key: other })
+            ) : titles[other] ? (
+              <span className="text-foreground">{titles[other]}</span>
+            ) : error ? null : (
+              <>
+                <Spinner />
+                {t("jira.link.reading")}
+              </>
+            )}
+          </p>
+        </div>
+
+        {error ? (
+          <Problem
+            action={
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  if (!step) return again();
+                  close();
+                  useUiStore.getState().openJira();
+                }}
+              >
+                {t(step ? "jira.link.openJira" : "common.actions.retry")}
+              </Button>
+            }
+          >
+            {step ? t(`jira.link.needs.${step}`) : reasonOf(error, t)}
+          </Problem>
+        ) : null}
+        {refused !== null && refused === chosen ? (
+          <Problem>{t("jira.link.refused")}</Problem>
+        ) : null}
+        {previous ? (
+          <p className="text-sm text-pretty">
+            {t("jira.link.owner", { name: nameOf(previous) })}
+          </p>
+        ) : null}
+        {link && now && (now.key !== link.key || now.site !== link.site) ? (
+          <p className="text-sm text-pretty">
+            {t("jira.link.replaces", { key: now.key })}
+          </p>
+        ) : null}
+
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={close}>
+            {t("common.actions.cancel")}
+          </Button>
+          <Button type="button" disabled={!link} onClick={confirm}>
+            {t(previous ? "jira.link.move" : "jira.link.confirm")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function Problem({
+  action,
+  children,
+}: {
+  action?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      role="alert"
+      className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-status-warning/30 bg-status-warning/10 px-3 py-2 text-sm"
+    >
+      <p className="min-w-0 flex-1 basis-56 text-pretty break-words">
+        {children}
+      </p>
+      {action}
+    </div>
+  );
+}

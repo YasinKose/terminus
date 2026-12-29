@@ -335,6 +335,12 @@ export function getJiraApi(): JiraApi {
 
 /** That of the last request, of whatever kind. */
 let lastNumber = 0;
+/** For a request, higher than those of all others, wherever they come from. */
+export function nextJiraNumber(): number {
+  // Also higher than those from before the page was loaded again.
+  lastNumber = Math.max(lastNumber + 1, Date.now());
+  return lastNumber;
+}
 let isOpen = false;
 /** It was checked in this opening whose Jira it is, and nothing speaks against it. */
 let isCertain = false;
@@ -445,9 +451,7 @@ function noteProjects(site: string, rows: JiraRow[]): void {
 
 export const useJiraStore = create<JiraState>((set, get) => {
   const begin = (lane: Lane): number => {
-    // Also higher than those from before the page was loaded again.
-    const number = Math.max(lastNumber + 1, Date.now());
-    lastNumber = number;
+    const number = nextJiraNumber();
     set(({ pending }) => ({ pending: { ...pending, [lane]: number } }));
     return number;
   };

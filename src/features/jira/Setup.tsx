@@ -1,4 +1,3 @@
-import type { TFunction } from "i18next";
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { CheckIcon } from "@/components/icons";
@@ -6,7 +5,6 @@ import { Spinner } from "@/components/Spinner";
 import { Button } from "@/components/ui/button";
 import { useSnippetStore } from "@/features/snippets/snippetStore";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
-import { errorMessage } from "@/lib/errors";
 import { copyText } from "@/lib/tauri/clipboard";
 import type { ErrorPayload } from "@/lib/tauri/commands";
 import { openWebUrl } from "@/lib/tauri/links";
@@ -14,6 +12,7 @@ import { cn } from "@/lib/utils/cn";
 import { dropHeldKey } from "@/lib/utils/dropHeldKey";
 import { detectDesktopPlatform } from "@/platform/detection";
 import { neededStep, useJiraStore } from "./jiraStore";
+import { reasonOf } from "./reasonOf";
 
 /**
  * With the whole name, Homebrew also adds the list of Atlassian. From version 7 on
@@ -23,13 +22,6 @@ const INSTALL_COMMAND = "brew install atlassian/acli/acli";
 const LOGIN_COMMAND = "acli jira auth login --web";
 const INSTALL_PAGE =
   "https://developer.atlassian.com/cloud/acli/guides/how-to-get-started/";
-
-/** Why Jira could not be read; what `acli` said when only that is known. */
-export function reasonOf(error: ErrorPayload, t: TFunction): string {
-  if (error.code === "JIRA_NETWORK") return t("jira.problem.network");
-  if (error.code === "JIRA_TIMEOUT") return t("jira.problem.timeout");
-  return errorMessage(error);
-}
 
 /** Stands in the Jira view until there is something to show. */
 export function Setup() {

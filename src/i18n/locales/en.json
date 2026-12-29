@@ -1437,7 +1437,7 @@
       "times_one": "{{count}} time",
       "times_other": "{{count}} times",
       "missing": "Not found in Jira",
-      "elsewhere": "What comes up here are issues of {{site}}, and you are logged in to another Jira. After you have opened Jira once, its issues are looked for.",
+      "elsewhere": "The issues that come up here are of {{site}}, and you are logged in to another Jira. Open the Jira view once to look for the issues of the new one.",
       "other": "Another number",
       "hint": "Press Enter to read its title.",
       "reading": "Reading its title…",

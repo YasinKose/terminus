@@ -1,7 +1,7 @@
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { Terminal } from "@xterm/xterm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { countWords, findText, revealText } from "./findText";
+import { collectKeys, countWords, findText, revealText } from "./findText";
 
 describe("text in the output", () => {
   let term: Terminal;
@@ -61,6 +61,22 @@ describe("text in the output", () => {
     await write(`${"x".repeat(20 * 3100)} vpn`);
     expect(countWords(term, ["vpn"])).toEqual([1]);
     expect(countWords(term, [])).toEqual([]);
+  });
+
+  it("has the keys of issues, the newest first and once for each line", async () => {
+    // A row has 20 cells, so the second key goes on below.
+    await write("ABC-1 and abc-1\r\nfix the bug in XYZ-1234\r\nABC-1 UTF-8\r\n");
+    expect(collectKeys(term, ["ABC", "XYZ"])).toEqual([
+      { key: "ABC-1", lines: 2 },
+      { key: "XYZ-1234", lines: 1 },
+    ]);
+    await write("XYZ-1234\r\nXYZ-9\r\n");
+    expect(collectKeys(term, ["ABC", "XYZ"]).map(({ key }) => key)).toEqual([
+      "XYZ-9",
+      "XYZ-1234",
+      "ABC-1",
+    ]);
+    expect(collectKeys(term, [])).toEqual([]);
   });
 
   it("is found across the end of a row", async () => {

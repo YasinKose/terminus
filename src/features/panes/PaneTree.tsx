@@ -44,6 +44,7 @@ import {
   requestCloseSession,
 } from "@/features/sessions/sessionActions";
 import { IssueChip } from "@/features/jira/IssueChip";
+import { LinkButton } from "@/features/jira/LinkButton";
 import { startAgain } from "@/features/terminal/stopped";
 import { reportError } from "@/lib/errors";
 import { detectDesktopPlatform } from "@/platform/detection";
@@ -59,6 +60,8 @@ export type PaneTreeProps = {
   workspaceId: string;
   activePaneId?: string | null;
   focusedPaneId?: string | null;
+  /** Another workspace can be in front of this one. */
+  isShown?: boolean;
   onTreeChange: (
     change: LayoutChange,
     options?: { activePaneId?: string },
@@ -75,6 +78,7 @@ function TerminalLeafView({
   activePaneId,
   focusedLeafId,
   singleLeaf,
+  isShown,
   profiles,
   onActivate,
   onDragCommit,
@@ -89,6 +93,7 @@ function TerminalLeafView({
   activePaneId?: string | null;
   focusedLeafId: string | null;
   singleLeaf: boolean;
+  isShown: boolean;
   profiles: ProfileRecord[];
   onActivate?: (paneId: string) => void;
   onDragCommit?: () => void;
@@ -391,6 +396,12 @@ function TerminalLeafView({
                   <EyeSlashIcon aria-hidden className="size-3.5" />
                 </button>
               </div>
+              <LinkButton
+                sessionId={leaf.id}
+                title={displayTitle}
+                // Another one can be large, in place of this one.
+                isShown={isShown && (focusedLeafId === null || isFocused)}
+              />
               <TerminalInfo sessionId={leaf.id} title={displayTitle} />
               <button
                 type="button"
@@ -444,6 +455,7 @@ export function PaneTree({
   workspaceId,
   activePaneId = null,
   focusedPaneId = null,
+  isShown = true,
   onTreeChange,
   onActivatePane,
   onToggleFocusPane,
@@ -493,6 +505,7 @@ export function PaneTree({
             activePaneId={activePaneId}
             focusedLeafId={focusedLeafId}
             singleLeaf={collectTerminalIds(visible).length === 1}
+            isShown={isShown}
             profiles={profiles}
             onActivate={onActivatePane}
             onDragCommit={onDragCommit}
@@ -519,6 +532,7 @@ export function PaneTree({
       handleRenameTerminal,
       handleSelectProfile,
       handleSplit,
+      isShown,
       onActivatePane,
       onDragCommit,
       onToggleFocusPane,

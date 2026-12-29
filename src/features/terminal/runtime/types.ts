@@ -57,6 +57,7 @@ export type TerminalAdapter = {
   goToCommand?: (direction: TerminalSearchDirection) => boolean;
   findText?: (text: string, limit: number) => TextFindings;
   countWords?: (words: string[]) => number[];
+  collectKeys?: (codes: readonly string[]) => { key: string; lines: number }[];
   reveal?: (match: TextMatch) => void;
   getProposedSize?: () => { cols: number; rows: number };
   applyTheme?: (theme: Record<string, string>) => void;
@@ -113,6 +114,13 @@ export type TerminalRuntimeHandle = {
   findText: (text: string, limit: number) => TextFindings | null;
   /** How many of the newest lines have each word, or null when it is closed. */
   countWords: (words: string[]) => number[] | null;
+  /**
+   * The issues of these projects in the newest lines, the newest one first, or
+   * null when it is closed.
+   */
+  collectKeys: (
+    codes: readonly string[],
+  ) => { key: string; lines: number }[] | null;
   /** Selects a match and brings it into view. */
   reveal: (match: TextMatch) => void;
   getProposedSize: () => { cols: number; rows: number };

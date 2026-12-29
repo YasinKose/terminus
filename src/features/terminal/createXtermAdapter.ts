@@ -18,7 +18,13 @@ import { copyText } from "@/lib/tauri/clipboard";
 import { findFiles, openFile } from "@/lib/tauri/files";
 import { openWebUrl } from "@/lib/tauri/links";
 import { createCommandMarks, type CommandMarks } from "./commandMarks";
-import { countWords, findText, revealText, type TextMatch } from "./findText";
+import {
+  collectKeys,
+  countWords,
+  findText,
+  revealText,
+  type TextMatch,
+} from "./findText";
 import { createImageLayer, type ImageLayer } from "./images/imageLayer";
 import { createFileLinks, parseFileUrl } from "./links/fileLinks";
 import { isOptionMeta, type OptionAsMeta } from "./optionKey";
@@ -519,6 +525,9 @@ export function createLiveXtermAdapter(
     },
     countWords(words: string[]) {
       return countWords(ensure(), words);
+    },
+    collectKeys(codes: readonly string[]) {
+      return collectKeys(ensure(), codes);
     },
     reveal(match: TextMatch) {
       if (term) revealText(term, match);

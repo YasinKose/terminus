@@ -250,6 +250,15 @@ export class TerminalRuntime implements TerminalRuntimeHandle {
     return this.adapter.countWords?.(words) ?? null;
   }
 
+  collectKeys(
+    codes: readonly string[],
+  ): { key: string; lines: number }[] | null {
+    if (this.disposed) {
+      return null;
+    }
+    return this.adapter.collectKeys?.(codes) ?? null;
+  }
+
   reveal(match: TextMatch): void {
     if (this.disposed) {
       return;

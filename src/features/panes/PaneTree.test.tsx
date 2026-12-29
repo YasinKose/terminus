@@ -19,6 +19,7 @@ import {
 } from "@/features/terminal/terminalStore";
 import { resetJiraStoreForTests, useJiraStore } from "@/features/jira/jiraStore";
 import { useSessionMemory } from "@/features/sessions/sessionMemory";
+import { useSettingsStore } from "@/features/settings/settingsStore";
 import { useUiStore } from "@/features/ui/uiStore";
 import { whoHasKeyboard } from "@/lib/utils/keyboardPlace";
 import {
@@ -156,6 +157,38 @@ describe("the issue that a terminal works on", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     act(() => useSessionMemory.setState({ entries: { t1: { title: "x" } } }));
     expect(chip()).toBeNull();
+  });
+
+  it("is offered where the user sees the name that has its key", () => {
+    useSessionMemory.setState({ entries: {} });
+    useSettingsStore.setState({
+      jiraProjects: { site: jira.site, codes: ["ABC"] },
+    });
+    const root = split("s", "row", [
+      createTerminalLeaf("t1", { titleOverride: "ABC-1" }),
+      createTerminalLeaf("t2", { titleOverride: "ABC-2" }),
+    ]);
+    const tree = (props: Partial<PaneTreeProps>) => (
+      <PaneTree
+        root={root}
+        projectId="p1"
+        workspaceId="ws-1"
+        onTreeChange={() => undefined}
+        {...props}
+      />
+    );
+    const offers = () =>
+      screen
+        .queryAllByRole("button", { name: /^Link this terminal/, hidden: true })
+        .map((button) => button.textContent);
+    const { rerender } = render(tree({}));
+    expect(offers()).toEqual(["ABC-1?", "ABC-2?"]);
+    // One is large, so nobody sees the other.
+    rerender(tree({ focusedPaneId: "t2" }));
+    expect(offers()).toEqual(["ABC-2?"]);
+    rerender(tree({ isShown: false }));
+    expect(offers()).toEqual([]);
+    useSettingsStore.setState(useSettingsStore.getInitialState());
   });
 
   it("has the sign of its type once that was read from the same site", () => {

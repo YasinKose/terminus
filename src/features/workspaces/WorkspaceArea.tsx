@@ -212,6 +212,7 @@ export function WorkspaceArea({
                 workspaceId={ws.id}
                 activePaneId={visible ? layout.activePaneId : null}
                 focusedPaneId={layout.maximisedPaneId}
+                isShown={visible}
                 onTreeChange={(change, options) =>
                   handleTreeChange(ws.id, change, options)
                 }

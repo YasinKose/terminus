@@ -202,6 +202,31 @@ describe("PaneContextMenu", () => {
     });
   });
 
+  it("links the terminal to an issue once projects of Jira are known", async () => {
+    const setLinking = vi.fn();
+    useUiStore.setState({ setLinking });
+    const site = "https://example.atlassian.net";
+    useSettingsStore.setState({ jiraProjects: { site, codes: ["ABC"] } });
+    open();
+    await choose("Link to a Jira issue…");
+    // Its window takes the keyboard, not the terminal.
+    await waitFor(() => expect(setLinking).toHaveBeenCalledWith("t"));
+    expect(terminal.focus).not.toHaveBeenCalled();
+    cleanup();
+
+    const jira = { site, key: "ABC-1", title: "Refund twice" };
+    useSessionMemory.setState({ entries: { t: { jira } } });
+    open();
+    expect(screen.queryByText("Link to a Jira issue…")).toBeNull();
+    expect(screen.getByText("Link to another issue…")).toBeInTheDocument();
+    cleanup();
+
+    useSettingsStore.setState({ jiraProjects: null });
+    open();
+    expect(screen.queryByRole("menuitem", { name: /issue/ })).toBeNull();
+    useSessionMemory.setState({ entries: {} });
+  });
+
   it("keeps the info open until it is hidden, and leads to Git", async () => {
     open();
     await choose("Show info");

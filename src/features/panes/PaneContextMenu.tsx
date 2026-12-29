@@ -13,6 +13,7 @@ import {
   ContextMenuSubTrigger,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
+import { useSessionMemory } from "@/features/sessions/sessionMemory";
 import { paneProfileLabel } from "@/features/profiles/profileModel";
 import { useSettingsStore } from "@/features/settings/settingsStore";
 import {
@@ -142,6 +143,11 @@ function Items({
   const isStopped = useIsStopped(sessionId);
   const isInfoShown = useUiStore((s) => s.shownInfo[sessionId] === true);
   const hasOtherWorkspaces = useWorkspaceStore((s) => s.workspaces.length > 1);
+  // Without one, no issue of the user can be told from other words.
+  const knowsJira = useSettingsStore((s) => s.jiraProjects !== null);
+  const isLinked = useSessionMemory(
+    (s) => s.entries[sessionId]?.jira !== undefined,
+  );
   const ui = useUiStore.getState();
 
   return (
@@ -216,6 +222,11 @@ function Items({
       <ContextMenuItem onSelect={leave(onRename)}>
         {t("panes.menu.rename")}
       </ContextMenuItem>
+      {knowsJira ? (
+        <ContextMenuItem onSelect={leave(() => ui.setLinking(sessionId))}>
+          {t(isLinked ? "panes.menu.linkOther" : "panes.menu.linkIssue")}
+        </ContextMenuItem>
+      ) : null}
       {profiles.length > 0 ? (
         <ContextMenuSub>
           <ContextMenuSubTrigger>{t("panes.menu.profile")}</ContextMenuSubTrigger>

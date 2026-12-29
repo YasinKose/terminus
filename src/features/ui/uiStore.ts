@@ -66,6 +66,9 @@ export interface UiStoreState extends JiraNavigation {
   /** Terminal that the user wants in another workspace. */
   moving: string | null;
   setMoving: (sessionId: string | null) => void;
+  /** Terminal that the user wants to link to an issue of Jira. */
+  linking: string | null;
+  setLinking: (sessionId: string | null) => void;
   /** Lines that a shell would run one by one, until the user has agreed. */
   pasteQuestion: PasteRequest | null;
   setPasteQuestion: (question: UiStoreState["pasteQuestion"]) => void;
@@ -151,6 +154,8 @@ export const useUiStore = create<UiStoreState>((set, get) => ({
     }),
   moving: null,
   setMoving: (sessionId) => set({ moving: sessionId }),
+  linking: null,
+  setLinking: (sessionId) => set({ linking: sessionId }),
   pasteQuestion: null,
   setPasteQuestion: (question) => set({ pasteQuestion: question }),
   previewed: null,

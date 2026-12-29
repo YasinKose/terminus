@@ -558,6 +558,8 @@
       "hide": "Gizle",
       "move": "Taşı…",
       "rename": "Terminali yeniden adlandır…",
+      "linkIssue": "Jira işine bağla…",
+      "linkOther": "Başka bir işe bağla…",
       "profile": "Profil",
       "globalDefault": "Genel varsayılan — {{name}}",
       "close": "Terminali kapat…",
@@ -1421,6 +1423,9 @@
       "stopWaiting": "Beklemeyi bırak",
       "goesOn": "Terminal açık kalır. Claude orada yine de başlarsa iş o terminale bağlanır.",
       "openIssue": "İşi aç: {{key}} {{title}}"
+    },
+    "link": {
+      "offer": "Bu terminali {{key}} işine bağla"
     },
     "setup": {
       "title": "Jira'ya bağlanın",

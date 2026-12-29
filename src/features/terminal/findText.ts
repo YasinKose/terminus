@@ -1,4 +1,5 @@
 import type { Terminal } from "@xterm/xterm";
+import { keyFinder } from "@/features/jira/issueKeys";
 import { foldCase } from "@/lib/utils/foldCase";
 
 /** A place in the output. Lines move as output comes, so it keeps the text. */
@@ -83,6 +84,25 @@ export function countWords(term: Terminal, words: string[]): number[] {
     });
   });
   return counts;
+}
+
+/**
+ * The issues of these projects in the newest lines, the newest one first, and how
+ * many lines have each of them.
+ */
+export function collectKeys(
+  term: Terminal,
+  codes: readonly string[],
+): { key: string; lines: number }[] {
+  const lines = new Map<string, number>();
+  if (codes.length === 0) return [];
+  const find = keyFinder(codes);
+  eachLine(term, COUNTED_ROWS, (line) => {
+    for (const key of new Set(find(line))) {
+      lines.set(key, (lines.get(key) ?? 0) + 1);
+    }
+  });
+  return Array.from(lines, ([key, count]) => ({ key, lines: count }));
 }
 
 /** Selects a match and brings it into view. */

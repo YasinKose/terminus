@@ -558,6 +558,8 @@
       "hide": "Hide",
       "move": "Move…",
       "rename": "Rename terminal…",
+      "linkIssue": "Link to a Jira issue…",
+      "linkOther": "Link to another issue…",
       "profile": "Profile",
       "globalDefault": "Global default — {{name}}",
       "close": "Close terminal…",
@@ -1424,6 +1426,9 @@
       "stopWaiting": "Stop waiting",
       "goesOn": "The terminal stays open. If Claude still starts there, the issue is linked to it.",
       "openIssue": "Open the issue: {{key}} {{title}}"
+    },
+    "link": {
+      "offer": "Link this terminal to {{key}}"
     },
     "setup": {
       "title": "Connect to Jira",

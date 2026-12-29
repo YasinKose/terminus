@@ -1,5 +1,14 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- The X of a workspace asks again whether to stop its terminals or to close it,
+  also when you had turned the question off before 0.8.0. Until now it closed the
+  workspace with all its terminals at once, without offering to stop them. You can
+  turn the question off again in **Settings → Confirmations**.
+
 ## 0.8.0 — 2026-12-29
 
 ### Added

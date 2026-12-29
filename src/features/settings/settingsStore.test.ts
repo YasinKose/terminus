@@ -36,10 +36,26 @@ describe("settingsStore", () => {
   it("hydrates terminal and workspace close confirmations independently", () => {
     useSettingsStore.getState().hydrateFromBootstrap({
       "confirmClose.stopOrClose": false,
-      "confirmClose.workspace": true,
+      "confirmClose.stopOrCloseWorkspace": true,
     });
 
     expect(useSettingsStore.getState().confirmTerminalClose).toBe(false);
+    expect(useSettingsStore.getState().confirmWorkspaceClose).toBe(true);
+
+    useSettingsStore.getState().hydrateFromBootstrap({
+      "confirmClose.stopOrCloseWorkspace": false,
+    });
+    expect(useSettingsStore.getState().confirmTerminalClose).toBe(true);
+    expect(useSettingsStore.getState().confirmWorkspaceClose).toBe(false);
+  });
+
+  it("asks again when a question was turned off before it offered to stop", () => {
+    useSettingsStore.getState().hydrateFromBootstrap({
+      "confirmClose.terminal": false,
+      "confirmClose.workspace": false,
+    });
+
+    expect(useSettingsStore.getState().confirmTerminalClose).toBe(true);
     expect(useSettingsStore.getState().confirmWorkspaceClose).toBe(true);
   });
 
@@ -219,7 +235,7 @@ describe("settingsStore", () => {
     await setConfirmWorkspaceClose?.(false);
 
     expect(api.saveSetting).toHaveBeenCalledWith(
-      "confirmClose.workspace",
+      "confirmClose.stopOrCloseWorkspace",
       false,
     );
     expect(useSettingsStore.getState().confirmWorkspaceClose).toBe(false);

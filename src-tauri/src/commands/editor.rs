@@ -184,6 +184,7 @@ mod tests {
 
     use super::*;
     use crate::git::worktrees;
+    use crate::platform::without_verbatim_prefix;
     use crate::text_files::{
         FolderEntry, FolderListing, Known, LineEnding, ReadOnly, TextFile, Written,
     };
@@ -191,6 +192,11 @@ mod tests {
     fn assert_denied(roots: &GitRoots, project: Option<&str>, root: &str) {
         let error = allowed_root(roots, project, root).expect_err(root);
         assert!(matches!(error, AppError::FileDenied(_)), "{root}: {error}");
+    }
+
+    /// The way that Git and the page write it: on Windows without `\\?\`.
+    fn shown(path: &Path) -> PathBuf {
+        without_verbatim_prefix(path.canonicalize().unwrap())
     }
 
     /// The repository `shop` in `base`, and its second working tree.
@@ -209,7 +215,7 @@ mod tests {
     #[test]
     fn only_known_roots_are_allowed() {
         let dir = tempdir().unwrap();
-        let base = dir.path().canonicalize().unwrap();
+        let base = shown(dir.path());
         let project = base.join("project");
         fs::create_dir_all(project.join("src")).unwrap();
         let project_text = project.to_str().unwrap();
@@ -225,7 +231,7 @@ mod tests {
             assert_eq!(allowed, Path::new(root));
         }
         let allowed = allowed_root(&roots, Some(project_text), project_text).unwrap();
-        assert_eq!(allowed, project);
+        assert_eq!(allowed, project.canonicalize().unwrap());
 
         let below = project.join("src");
         let base_text = base.to_str().unwrap();
@@ -244,7 +250,7 @@ mod tests {
     #[test]
     fn a_root_that_was_removed_has_no_files_any_more() {
         let dir = tempdir().unwrap();
-        let base = dir.path().canonicalize().unwrap();
+        let base = shown(dir.path());
         let project = base.join("project");
         fs::create_dir_all(&project).unwrap();
         let (shop, fix) = shop_and_fix(&base);

@@ -1427,7 +1427,7 @@
     "link": {
       "offer": "Bu terminali {{key}} işine bağla",
       "title": "Bu terminali bir Jira işine bağla",
-      "description": "Jira ekranı bundan sonra işin yanında “{{name}}” terminalini gösterir. Terminale bir şey yazılmaz, Jira'da bir şey değişmez.",
+      "description": "Jira ekranında işin yanında “{{name}}” görünür. Terminalde ve Jira'da bir şey değişmez.",
       "looking": "Bu terminalde geçen işler aranıyor…",
       "offered": "Bu terminalde geçen işler",
       "none": "Bu terminalde projelerinizden bir iş geçmiyor.",

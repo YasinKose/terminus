@@ -339,7 +339,9 @@ function TerminalLeafView({
                 <button
                   type="button"
                   data-testid={`split-pane-h-${leaf.id}`}
-                  className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 outline-none transition duration-150 group-hover/pane:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/35"
+                  // There is no room for all of them in a narrow pane, which is
+                  // hardly split like this once more. The menu has it too.
+                  className="inline-flex size-6 shrink-0 @max-[240px]/header:hidden items-center justify-center rounded-md text-muted-foreground opacity-0 outline-none transition duration-150 group-hover/pane:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/35"
                   aria-label={t("panes.menu.splitRight")}
                   onClick={(e) => {
                     e.stopPropagation();

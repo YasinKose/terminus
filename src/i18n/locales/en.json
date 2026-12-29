@@ -1430,7 +1430,7 @@
     "link": {
       "offer": "Link this terminal to {{key}}",
       "title": "Link this terminal to a Jira issue",
-      "description": "The Jira view then shows “{{name}}” with the issue. Nothing is written in the terminal or changed in Jira.",
+      "description": "The Jira view then shows “{{name}}” beside the issue. Nothing changes in the terminal or in Jira.",
       "looking": "Looking for issues in this terminal…",
       "offered": "Issues that come up in this terminal",
       "none": "No issue of your projects comes up in this terminal.",

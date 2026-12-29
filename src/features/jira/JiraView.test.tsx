@@ -128,6 +128,9 @@ const detail = () => screen.queryByRole("complementary");
 const hints = () => screen.getByTestId("jira-hints").textContent;
 
 beforeEach(() => {
+  // Hints and keys differ by system. Each test sees macOS, wherever it runs, unless
+  // it asks for another one.
+  vi.spyOn(detection, "detectDesktopPlatform").mockReturnValue("macos");
   resetJiraStoreForTests();
   api = fakeJiraApi();
   api.list.mockImplementation(async () => page());

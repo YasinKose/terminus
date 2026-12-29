@@ -110,7 +110,7 @@ describe("the button that links a terminal to an issue", () => {
     expect(button()).toBeNull();
   });
 
-  it("is there when only the conversation has it, which is read once", async () => {
+  it("is there when only the conversation has it, which is not read all the time", async () => {
     countKeys
       .mockResolvedValueOnce({ "ABC-5": 3 })
       .mockResolvedValueOnce({ "XYZ-6": 1 });
@@ -131,6 +131,28 @@ describe("the button that links a terminal to an issue", () => {
     await claudeIs(OTHER_CLAUDE);
     expect(countKeys).toHaveBeenCalledTimes(2);
     expect(button()).toHaveTextContent("XYZ-6?");
+  });
+
+  it("comes for what is said after the conversation has begun", async () => {
+    const now = vi.spyOn(performance, "now").mockReturnValue(1_000_000);
+    const quietAgainAfter = async (ms: number) => {
+      now.mockReturnValue(performance.now() + ms);
+      turns("active");
+      turns("quiet");
+      await act(async () => undefined);
+    };
+    useSessionMemory.setState({ entries: { t: { claude: CLAUDE } } });
+    await show();
+    expect(button()).toBeNull();
+    countKeys.mockResolvedValue({ "ABC-5": 6 });
+    await quietAgainAfter(59_000);
+    expect(button()).toBeNull();
+    await quietAgainAfter(1_000);
+    expect(button()).toHaveTextContent("ABC-5?");
+    // It is not in the output any more, or never was.
+    await quietAgainAfter(1_000);
+    expect(button()).toHaveTextContent("ABC-5?");
+    expect(countKeys).toHaveBeenCalledTimes(2);
   });
 
   it("goes on without a conversation that cannot be read, and tries again", async () => {
@@ -226,7 +248,10 @@ describe("the button that links a terminal to an issue", () => {
     document.body.append(terminal);
     terminal.focus();
     await userEvent.click(button()!);
-    expect(setLinking).toHaveBeenCalledExactlyOnceWith("t");
+    expect(setLinking).toHaveBeenCalledExactlyOnceWith({
+      sessionId: "t",
+      key: "ABC-1",
+    });
     expect(terminal).toHaveFocus();
     terminal.remove();
   });

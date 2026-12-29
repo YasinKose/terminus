@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { WarningIcon, XIcon } from "@/components/icons";
 import type { ErrorPayload } from "@/lib/tauri/commands";
+import { hostOf } from "./hostOf";
 import { JiraButton } from "./JiraButton";
 import { neededStep, useJiraStore } from "./jiraStore";
 import { reasonOf } from "./reasonOf";
@@ -81,8 +82,6 @@ function Elsewhere() {
     </Notice>
   );
 }
-
-const hostOf = (site: string) => site.replace(/^https:\/\//, "");
 
 function Notice({ children }: { children: ReactNode }) {
   return (

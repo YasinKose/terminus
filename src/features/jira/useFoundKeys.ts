@@ -18,19 +18,24 @@ type Said = FoundKeys["said"];
 
 const NO_CODES: readonly string[] = [];
 
+type Reading = { codes: readonly string[]; since: number; said: Promise<Said> };
+
 /** What each conversation said when it was read last, or is about to say. */
-const conversations = new Map<string, { codes: readonly string[]; said: Promise<Said> }>();
+const conversations = new Map<string, Reading>();
+/** It is read from its beginning each time, and can be hundreds of MB long. */
+const KEPT_MS = 60_000;
 
 /** Rejects when there is no answer; the next one who asks tries again. */
 function readConversation(
   claude: string,
   codes: readonly string[],
-  again = false,
+  keptMs = KEPT_MS,
 ): Promise<Said> {
   const known = conversations.get(claude);
-  if (known?.codes === codes && !again) return known.said;
+  const now = performance.now();
+  if (known?.codes === codes && now - known.since < keptMs) return known.said;
   const said = getClaudeApi().countKeys(claude, [...codes]);
-  const reading = { codes, said };
+  const reading = { codes, since: now, said };
   conversations.set(claude, reading);
   said.catch(() => {
     if (conversations.get(claude) === reading) conversations.delete(claude);
@@ -48,8 +53,8 @@ const isUnread = (error: unknown) =>
 
 /**
  * Where issues of the user's projects come up in a terminal: in its name at once,
- * in the output whenever no more of it comes, in the conversation once. While it
- * is not wanted, that stays as it was.
+ * in the output and in the conversation whenever no more output comes. While it is
+ * not wanted, that stays as it was.
  */
 export function useFoundKeys(
   sessionId: string,
@@ -71,7 +76,7 @@ export function useFoundKeys(
   }, [codes, isLooking, isQuiet, sessionId]);
 
   useEffect(() => {
-    if (!isLooking || !claude) return;
+    if (!isLooking || !isQuiet || !claude) return;
     let isCurrent = true;
     readConversation(claude, codes)
       .then((said) => {
@@ -81,7 +86,7 @@ export function useFoundKeys(
     return () => {
       isCurrent = false;
     };
-  }, [claude, codes, isLooking]);
+  }, [claude, codes, isLooking, isQuiet]);
 
   const find = useMemo(() => keyFinder(codes), [codes]);
   const said = claude && told?.claude === claude ? told.said : NO_KEYS.said;
@@ -105,7 +110,7 @@ export async function readFoundKeys(sessionId: string): Promise<FoundKeys> {
   let said = NO_KEYS.said;
   try {
     const claude = await currentClaude(sessionId);
-    if (claude) said = await readConversation(claude, codes, true);
+    if (claude) said = await readConversation(claude, codes, 0);
   } catch (error) {
     isUnread(error);
   }

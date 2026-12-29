@@ -31,6 +31,10 @@ export function parseJiraProjects(saved: unknown): JiraProjects {
   return known.length > 0 ? { site, codes: [...new Set(known)] } : null;
 }
 
+/** A key as Jira writes it. The capital of i is İ on a Turkish keyboard. */
+export const canonicalKey = (key: string): string =>
+  key.toUpperCase().replaceAll("İ", "I");
+
 /**
  * Finds the keys of issues of these projects in a text, whatever their case, in
  * the order in which they are there. Not a part of a longer word or number, so
@@ -39,13 +43,15 @@ export function parseJiraProjects(saved: unknown): JiraProjects {
 export function keyFinder(
   codes: readonly string[],
 ): (text: string) => string[] {
-  const known = codes.filter((code) => CODE.test(code));
+  const known = codes
+    .filter((code) => CODE.test(code))
+    .map((code) => code.replaceAll("I", "[Iİı]"));
   if (known.length === 0) return () => [];
   const key = new RegExp(
     `(?<![\\p{L}\\p{N}])(?:${known.join("|")})-[0-9]+`,
     "giu",
   );
-  return (text) => (text.match(key) ?? []).map((found) => found.toUpperCase());
+  return (text) => (text.match(key) ?? []).map(canonicalKey);
 }
 
 /**

@@ -223,7 +223,7 @@ function Items({
         {t("panes.menu.rename")}
       </ContextMenuItem>
       {knowsJira ? (
-        <ContextMenuItem onSelect={leave(() => ui.setLinking(sessionId))}>
+        <ContextMenuItem onSelect={leave(() => ui.setLinking({ sessionId }))}>
           {t(isLinked ? "panes.menu.linkOther" : "panes.menu.linkIssue")}
         </ContextMenuItem>
       ) : null}

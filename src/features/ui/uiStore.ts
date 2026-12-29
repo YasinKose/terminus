@@ -19,6 +19,9 @@ export type PasteRequest = {
 /** What is over the terminals. They keep their size and go on behind it. */
 export type TerminalCover = "jira" | "editor" | null;
 
+/** With the issue that the user has seen there, unless it is only the terminal. */
+export type LinkRequest = { sessionId: string; key?: string };
+
 /** A new object each time, so that the same issue can be asked for again. */
 export type JiraRequest = { target?: JiraTarget };
 
@@ -67,8 +70,8 @@ export interface UiStoreState extends JiraNavigation {
   moving: string | null;
   setMoving: (sessionId: string | null) => void;
   /** Terminal that the user wants to link to an issue of Jira. */
-  linking: string | null;
-  setLinking: (sessionId: string | null) => void;
+  linking: LinkRequest | null;
+  setLinking: (linking: LinkRequest | null) => void;
   /** Lines that a shell would run one by one, until the user has agreed. */
   pasteQuestion: PasteRequest | null;
   setPasteQuestion: (question: UiStoreState["pasteQuestion"]) => void;
@@ -155,7 +158,7 @@ export const useUiStore = create<UiStoreState>((set, get) => ({
   moving: null,
   setMoving: (sessionId) => set({ moving: sessionId }),
   linking: null,
-  setLinking: (sessionId) => set({ linking: sessionId }),
+  setLinking: (linking) => set({ linking }),
   pasteQuestion: null,
   setPasteQuestion: (question) => set({ pasteQuestion: question }),
   previewed: null,

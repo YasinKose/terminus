@@ -83,7 +83,7 @@ beforeEach(() => {
   useSessionMemory.setState({ linkIssue, entries: { t: { claude: CLAUDE } } });
   useSettingsStore.setState({ jiraProjects: { site: SITE, codes: ["ABC"] } });
   useWorkspaceStore.setState({ workspaces: [BOTH] });
-  useUiStore.setState({ linking: "t" });
+  useUiStore.setState({ linking: { sessionId: "t" } });
 });
 afterEach(async () => {
   cleanup();
@@ -154,6 +154,18 @@ describe("the window that links a terminal to an issue", () => {
     expect(linkButton()).toBeEnabled();
   });
 
+  it("chooses the issue that the button has named", async () => {
+    // What comes up most can be another one by now, and this one can be gone.
+    said = { "ABC-1": 12, "ABC-2": 4, "ABC-3": 3, "ABC-4": 2, "ABC-5": 1 };
+    useUiStore.setState({ linking: { sessionId: "t", key: "ABC-9" } });
+    await show();
+    expect(screen.getAllByRole("radio")).toHaveLength(5);
+    expect(row("ABC-9")).toBeChecked();
+    expect(row("ABC-9")).toHaveFocus();
+    await press("Enter");
+    expect(linkIssue).toHaveBeenCalledExactlyOnceWith("t", titled("ABC-9"), null);
+  });
+
   it("links the terminal, and gives it the keyboard back", async () => {
     await show();
     await userEvent.click(linkButton());
@@ -201,6 +213,15 @@ describe("the window that links a terminal to an issue", () => {
     fireEvent.keyUp(document.body, { key: "Enter", code: "Enter" });
   });
 
+  it("leaves the keys of an input method alone", async () => {
+    await show();
+    // As WebKit tells it.
+    fireEvent.keyDown(field(), { key: "Enter", code: "Enter", keyCode: 229 });
+    expect(linkIssue).not.toHaveBeenCalled();
+    fireEvent.keyDown(field(), { key: "Escape", code: "Escape", keyCode: 229 });
+    expect(dialog()).not.toBeNull();
+  });
+
   it("changes nothing with Escape", async () => {
     await show();
     await press("Escape");
@@ -231,6 +252,25 @@ describe("the window that links a terminal to an issue", () => {
         titled("ABC-7"),
         null,
       );
+    });
+
+    it("can be typed on a Turkish keyboard", async () => {
+      await show();
+      await userEvent.type(field(), "WİN-3{Enter}");
+      expect(await screen.findByText("Title of WIN-3")).toBeInTheDocument();
+    });
+
+    it("is tried again with Enter after a failure", async () => {
+      api.titles.mockRejectedValueOnce(jiraError("JIRA_RESPONSE"));
+      await show();
+      expect(screen.getByRole("alert")).toBeVisible();
+      api.titles.mockRejectedValueOnce(jiraError("JIRA_RESPONSE"));
+      await userEvent.type(field(), "ABC-7{Enter}");
+      expect(await screen.findByRole("alert")).toBeVisible();
+      await press("Enter");
+      expect(await screen.findByText("Title of ABC-7")).toBeInTheDocument();
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(linkIssue).not.toHaveBeenCalled();
     });
 
     it("asks nothing for what is no number of an issue", async () => {
@@ -306,6 +346,14 @@ describe("the window that links a terminal to an issue", () => {
       expect(entries.other?.jira).toBeUndefined();
     });
 
+    it("says so before its title is there", async () => {
+      ownedBy("other");
+      api.titles.mockReturnValueOnce(later<JiraRef[]>().promise);
+      await show();
+      expect(screen.getByText(/“Old terminal”/)).toBeVisible();
+      expect(screen.getByRole("button", { name: "Move here" })).toBeDisabled();
+    });
+
     it("is taken from nobody unseen", async () => {
       await show();
       act(() => {
@@ -337,18 +385,26 @@ describe("the window that links a terminal to an issue", () => {
     expect(useSessionMemory.getState().entries.t.jira).toEqual(titled("ABC-2"));
   });
 
-  it("links to the site that has answered, and to what is there", async () => {
+  it("offers nothing of a Jira that the user is not logged in to", async () => {
     const elsewhere = jiraContext(1, OTHER_SITE);
     api.check.mockResolvedValue(elsewhere);
-    api.titles.mockResolvedValue([{ key: "ABC-2", title: "Of another team" }]);
+    useUiStore.setState({ linking: { sessionId: "t", key: "ABC-1" } });
     await show();
-    expect(api.titles.mock.lastCall![0]).toEqual(elsewhere);
-    expect(row("ABC-1")).toBeDisabled();
-    await userEvent.click(linkButton());
+    expect(screen.queryAllByRole("radio")).toHaveLength(0);
+    expect(screen.getByText(/another Jira/)).toHaveTextContent(
+      new URL(SITE).host,
+    );
+    expect(api.titles).not.toHaveBeenCalled();
+    expect(linkButton()).toBeDisabled();
+    expect(field()).toHaveFocus();
+    // The user can still say which one they mean there.
+    await userEvent.type(field(), "ABC-2{Enter}");
+    await screen.findByText("Title of ABC-2");
+    await press("Enter");
     expect(linkIssue.mock.lastCall![1]).toEqual({
       site: OTHER_SITE,
       key: "ABC-2",
-      title: "Of another team",
+      title: "Title of ABC-2",
     });
   });
 
@@ -417,7 +473,7 @@ describe("the window that links a terminal to an issue", () => {
     await show();
     await userEvent.type(field(), "hello");
     await press("Escape");
-    act(() => useUiStore.getState().setLinking("other"));
+    act(() => useUiStore.getState().setLinking({ sessionId: "other" }));
     await act(async () => undefined);
     expect(field()).toHaveValue("");
     // Nothing comes up in that one.

@@ -8,6 +8,7 @@ describe("the keys in a text", () => {
     ["ABC-12, abc-12 and feature/web_2-7-login", ["ABC-12", "ABC-12", "WEB_2-7"]],
     ["ABC-1234'ün", ["ABC-1234"]],
     ["(win-3)", ["WIN-3"]],
+    ["WİN-3 wın-4", ["WIN-3", "WIN-4"]],
     ["fix_abc-4", ["ABC-4"]],
     ["ABC-1-2", ["ABC-1"]],
   ])("%s", (text, keys) => {

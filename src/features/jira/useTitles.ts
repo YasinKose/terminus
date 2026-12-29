@@ -19,19 +19,18 @@ export type ReadTitles = {
 };
 
 /**
- * Checks whose Jira it is and reads the titles of these issues, the first ones
- * first, one request at a time. The one that is under way ends as soon as others
- * are wanted, or nobody is there any more.
+ * Checks whose Jira it is and reads the titles of the issues that are wanted from
+ * that one, the first ones first, one request at a time. The one that is under way
+ * ends as soon as others are wanted, or nobody is there any more.
  */
-export function useTitles(keys: string[]): ReadTitles {
+export function useTitles(keysOf: (site: string) => string[]): ReadTitles {
   const [context, setContext] = useState<JiraContext | null>(null);
   const [titles, setTitles] = useState<Titles>({});
   const [error, setError] = useState<ErrorPayload | null>(null);
-  const missing = [...new Set(keys)].filter((key) => !(key in titles));
+  const keys = context ? new Set(keysOf(context.site)) : [];
+  const missing = [...keys].filter((key) => !(key in titles));
   const wanted = missing.slice(0, MAX_AT_ONCE).join(" ");
   const isDone = error !== null || (context !== null && wanted === "");
-  // Before that is known, it does not matter which ones are wanted.
-  const asked = context ? wanted : "";
 
   useEffect(() => {
     if (isDone) return;
@@ -49,7 +48,7 @@ export function useTitles(keys: string[]): ReadTitles {
     if (!context) {
       api.check(number).then(settle(setContext), fail);
     } else {
-      const those = asked.split(" ");
+      const those = wanted.split(" ");
       api.titles(context, those, number).then(
         settle((found) => {
           const known = new Map(found.map(({ key, title }) => [key, title]));
@@ -66,7 +65,7 @@ export function useTitles(keys: string[]): ReadTitles {
         .cancel(number)
         .catch((why) => console.warn("could not end the Jira request", why));
     };
-  }, [asked, context, isDone]);
+  }, [context, isDone, wanted]);
 
   return {
     context,

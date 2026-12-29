@@ -16,6 +16,12 @@
   for one that has an issue already. An issue has one terminal: before it is taken
   from another one, the window says from which.
 
+### Changed
+
+- In a very narrow terminal, the button that splits it to the right does not come
+  any more, so that the X always has room. The menu of the right mouse button and
+  the keys still split it.
+
 ## 0.8.1 — 2026-12-29
 
 ### Fixed

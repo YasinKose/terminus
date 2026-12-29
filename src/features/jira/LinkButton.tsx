@@ -48,7 +48,7 @@ export function LinkButton({
       onKeyDown={dropMenuKey}
       onClick={(event) => {
         event.stopPropagation();
-        useUiStore.getState().setLinking(sessionId);
+        useUiStore.getState().setLinking({ sessionId, key });
       }}
     >
       <LinkSimpleIcon aria-hidden className="size-3.5 shrink-0" />

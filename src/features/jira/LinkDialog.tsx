@@ -22,12 +22,15 @@ import { Label } from "@/components/ui/label";
 import { findTerminal } from "@/features/notifications/findTerminal";
 import { terminalOf, useSessionMemory } from "@/features/sessions/sessionMemory";
 import { currentSessionTitle } from "@/features/sessions/sessionTitle";
+import { useSettingsStore } from "@/features/settings/settingsStore";
 import { focusTerminal } from "@/features/terminal/focusTerminal";
 import { useUiStore } from "@/features/ui/uiStore";
 import type { WorkspaceView } from "@/lib/tauri/contracts";
 import { cn } from "@/lib/utils/cn";
-import { oneAnswerPerKey } from "@/lib/utils/dropHeldKey";
-import { rankKeys, type RankedKey } from "./issueKeys";
+import { dropHeldKey, oneAnswerPerKey } from "@/lib/utils/dropHeldKey";
+import { isComposing } from "@/lib/utils/isComposing";
+import { canonicalKey, rankKeys, type RankedKey } from "./issueKeys";
+import { hostOf } from "./hostOf";
 import { neededStep } from "./jiraStore";
 import { reasonOf } from "./reasonOf";
 import { readFoundKeys } from "./useFoundKeys";
@@ -38,26 +41,36 @@ const ISSUE_KEY = /^[A-Z][A-Z0-9_]*-[0-9]+$/;
 
 /** Links a terminal that is there already to an issue of Jira. */
 export function LinkDialog({ workspaces }: { workspaces: WorkspaceView[] }) {
-  const sessionId = useUiStore((s) => s.linking);
-  if (!sessionId || !findTerminal(workspaces, sessionId)) return null;
+  const linking = useUiStore((s) => s.linking);
+  if (!linking || !findTerminal(workspaces, linking.sessionId)) return null;
   return (
-    <LinkQuestion key={sessionId} sessionId={sessionId} workspaces={workspaces} />
+    <LinkQuestion
+      key={linking.sessionId}
+      sessionId={linking.sessionId}
+      named={linking.key}
+      workspaces={workspaces}
+    />
   );
 }
 
 /** Jira is asked only while this is there, and nothing is changed in it. */
 function LinkQuestion({
   sessionId,
+  named,
   workspaces,
 }: {
   sessionId: string;
+  /** The issue that the button has offered. */
+  named: string | undefined;
   workspaces: WorkspaceView[];
 }) {
   const { t } = useTranslation();
   const entries = useSessionMemory((s) => s.entries);
   const now = entries[sessionId]?.jira;
-  const [offered, setOffered] = useState<RankedKey[] | null>(null);
-  const [picked, setPicked] = useState<string | null>(null);
+  /** The Jira whose issues are looked for in terminals. */
+  const site = useSettingsStore((s) => s.jiraProjects?.site);
+  const [found, setFound] = useState<RankedKey[] | null>(null);
+  const [picked, setPicked] = useState(named);
   const [typed, setTyped] = useState("");
   /** The issue of the field, once the user has asked for it. */
   const [other, setOther] = useState<string | null>(null);
@@ -69,31 +82,44 @@ function LinkQuestion({
     let isCurrent = true;
     void readFoundKeys(sessionId).then((found) => {
       if (!isCurrent) return;
-      // It has that one already.
-      const linked = useSessionMemory.getState().entries[sessionId]?.jira?.key;
-      const others = rankKeys(found).filter(({ key }) => key !== linked);
-      setOffered(others.slice(0, MAX_OFFERED));
+      const ranked = rankKeys(found);
+      const isNamed = ({ key }: RankedKey) => key === named;
+      // It can be gone from there since the button has offered it.
+      const first = ranked.find(isNamed) ?? (named && { key: named, times: 1 });
+      const others = ranked.filter((one) => !isNamed(one));
+      setFound(first ? [first, ...others] : others);
     });
     return () => {
       isCurrent = false;
     };
-  }, [sessionId]);
+  }, [named, sessionId]);
 
-  const keys = offered?.map(({ key }) => key) ?? [];
-  // That of the field first: the user waits for it.
-  const { context, titles, error, again } = useTitles(
-    other ? [other, ...keys] : keys,
-  );
+  // The terminal has that one already.
+  const isLinked = (key: string) => now?.key === key && now.site === site;
+  const ofSite = found
+    ?.filter(({ key }) => !isLinked(key))
+    .slice(0, MAX_OFFERED);
+  const { context, titles, error, again } = useTitles((at) => [
+    // The user waits for that of the field.
+    ...(other ? [other] : []),
+    ...(at === site ? (ofSite ?? []).map(({ key }) => key) : []),
+  ]);
+  const isElsewhere = context !== null && context.site !== site;
+  const offered = isElsewhere && ofSite ? [] : ofSite;
   const canBe = (key: string) => titles[key] !== null;
+  const choices = (offered ?? []).map(({ key }) => key).filter(canBe);
   const isTyping = typed.trim() !== "";
   const chosen = isTyping
     ? other
-    : ([picked, ...keys].find((key) => key !== null && canBe(key)) ?? null);
-  const title = chosen ? titles[chosen] : null;
-  const link = context && chosen && title
-    ? { site: context.site, key: chosen, title }
-    : null;
-  const owner = link && terminalOf(entries, link);
+    : (choices.find((key) => key === picked) ?? choices[0] ?? null);
+  const issue =
+    context && chosen && canBe(chosen)
+      ? { site: context.site, key: chosen }
+      : null;
+  const title = issue && titles[issue.key];
+  const link = issue && title ? { ...issue, title } : null;
+  // Said before it can be moved, so that nobody does so without having seen it.
+  const owner = issue && terminalOf(entries, issue);
   const previous = owner === sessionId ? null : owner;
   const step = neededStep(error);
 
@@ -109,15 +135,17 @@ function LinkQuestion({
     else setRefused(link.key);
   };
   const readTyped = () => {
-    const key = typed.trim().toUpperCase();
+    const key = canonicalKey(typed.trim());
     const isKey = ISSUE_KEY.test(key);
     setIsNoKey(!isKey);
-    if (isKey) setOther(key);
+    if (!isKey) return;
+    setOther(key);
+    if (error) again();
   };
 
   const field = useRef<HTMLInputElement>(null);
   const choice = useRef<HTMLInputElement>(null);
-  const isRead = offered !== null;
+  const isRead = offered !== undefined;
   useEffect(() => {
     if (!isRead) return;
     const at = document.activeElement;
@@ -128,10 +156,10 @@ function LinkQuestion({
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     const isOnButton = (event.target as Element).closest("button") !== null;
-    if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+    if (event.key !== "Enter" || isComposing(event.nativeEvent)) return;
     if (event.repeat || isOnButton) return;
     event.preventDefault();
-    if (isTyping && !other) readTyped();
+    if (isTyping && (!other || error)) readTyped();
     else confirm();
   };
 
@@ -149,6 +177,10 @@ function LinkQuestion({
         className="sm:max-w-md"
         {...oneAnswerPerKey}
         onKeyDown={onKeyDown}
+        onEscapeKeyDown={(event) => {
+          if (isComposing(event)) event.preventDefault();
+          else dropHeldKey(event);
+        }}
         onOpenAutoFocus={(event) => {
           // Until it is known what there is to choose from.
           event.preventDefault();
@@ -166,7 +198,7 @@ function LinkQuestion({
           </DialogDescription>
         </DialogHeader>
 
-        {offered === null ? (
+        {offered === undefined ? (
           <p role="status" className="flex h-9 items-center gap-2 text-sm">
             <Spinner />
             {t("jira.link.looking")}
@@ -214,7 +246,11 @@ function LinkQuestion({
             ))}
           </div>
         ) : (
-          <p className="text-sm text-muted-foreground">{t("jira.link.none")}</p>
+          <p className="text-sm text-pretty text-muted-foreground">
+            {isElsewhere && site && ofSite?.length
+              ? t("jira.link.elsewhere", { site: hostOf(site) })
+              : t("jira.link.none")}
+          </p>
         )}
 
         <div className="space-y-1.5">
@@ -290,7 +326,7 @@ function LinkQuestion({
             {t("jira.link.owner", { name: nameOf(previous) })}
           </p>
         ) : null}
-        {link && now && (now.key !== link.key || now.site !== link.site) ? (
+        {issue && now && (now.key !== issue.key || now.site !== issue.site) ? (
           <p className="text-sm text-pretty">
             {t("jira.link.replaces", { key: now.key })}
           </p>

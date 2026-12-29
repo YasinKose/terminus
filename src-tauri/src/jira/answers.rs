@@ -272,6 +272,12 @@ pub(super) fn has_no_sprints(error: &ErrorPayload) -> bool {
         && error.message.to_lowercase().contains("sprint")
 }
 
+/// Whether Jira may have said that there is no such issue. That is in the language of
+/// the account, so it is what is left when nothing has gone wrong on the way.
+pub(super) fn may_be_missing(error: &ErrorPayload) -> bool {
+    error.code == "JIRA_RESPONSE" && error.message != NO_REASON && !is_of_acli(&error.message)
+}
+
 /// Without colours, and without all that nobody sees.
 fn plain(said: &[u8]) -> String {
     let said = String::from_utf8_lossy(said);

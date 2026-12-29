@@ -411,12 +411,12 @@ impl Jira {
         let mut found = match self.search(&run, env, &query, TITLE_FIELDS, MAX_TITLES) {
             Ok(said) => answers::titles(&said)?,
             // It has none of them. That can also be said when it lacks only one.
-            Err(error) if error.code == "JIRA_RESPONSE" => {
+            Err(error) if answers::may_be_missing(&error) => {
                 let mut found = Vec::new();
                 for key in keys {
                     match self.view(&run, env, key, TITLE_FIELDS) {
                         Ok(said) => found.push(answers::title(&said)?),
-                        Err(error) if error.code == "JIRA_RESPONSE" => {}
+                        Err(error) if answers::may_be_missing(&error) => {}
                         Err(error) => return Err(error),
                     }
                 }
@@ -1111,7 +1111,12 @@ mod tests {
         let jira = Jira::default();
         let env = |fails: &str| jira_env(&stage, &[("JIRA_CLI_FAILS", fails)]);
         let context = jira.check(&env(""), 1).unwrap();
-        for (fails, expected) in [("login", "JIRA_AUTH"), ("network", "JIRA_NETWORK")] {
+        for (fails, expected) in [
+            ("login", "JIRA_AUTH"),
+            ("network", "JIRA_NETWORK"),
+            // Nobody has said that there is no such issue.
+            ("server", "JIRA_RESPONSE"),
+        ] {
             let found = jira.titles(&env(fails), &context, &keys(&["ABC-1"]), 2);
             assert_eq!(code(found), expected);
         }

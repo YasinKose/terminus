@@ -1434,6 +1434,7 @@
       "times_one": "{{count}} kez",
       "times_other": "{{count}} kez",
       "missing": "Jira'da bulunamadı",
+      "elsewhere": "Burada geçen işler {{site}} sitesine ait, ama başka bir Jira'da oturum açmışsınız. Jira ekranını bir kez açın, sonra o sitenin işleri aranır.",
       "other": "Başka numara",
       "hint": "Başlığını okumak için Enter'a basın.",
       "reading": "Başlığı okunuyor…",

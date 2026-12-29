@@ -210,7 +210,7 @@ describe("PaneContextMenu", () => {
     open();
     await choose("Link to a Jira issue…");
     // Its window takes the keyboard, not the terminal.
-    await waitFor(() => expect(setLinking).toHaveBeenCalledWith("t"));
+    await waitFor(() => expect(setLinking).toHaveBeenCalledWith({ sessionId: "t" }));
     expect(terminal.focus).not.toHaveBeenCalled();
     cleanup();
 

@@ -28,7 +28,7 @@
 //!   - `JIRA_CLI_COMMENTS`: two numbers, `given,all`. An issue has all of them,
 //!     and gives the first ones; `2,2` without it.
 //!   - `JIRA_CLI_FAILS`: what goes wrong, with commas: there is no `login` or no
-//!     `network`; Jira refuses each `sprint`, `issue`, list of `comments`, or
+//!     `network`; the `server` has no answer; Jira refuses each `sprint`, `issue`, list of `comments`, or
 //!     query for `projects` or `statuses`, or a query for `keys` with one that is
 //!     gone, which the real one leaves out as long as it has another one. Its sentences are Turkish with
 //!     `turkish`, as for an account in that language.
@@ -247,6 +247,7 @@ fn jira() -> ExitCode {
             Err("unauthorized: use 'acli jira auth login' to authenticate".to_owned())
         }
         ["jira", "auth", "status"] => who(),
+        _ if fails("server") => Err("request failed with status 503".to_owned()),
         ["jira", "workitem", "search", "--jql", query, "--fields", _, "--limit", limit, "--paginate", "--json"] => {
             search(query, limit.parse().unwrap())
         }

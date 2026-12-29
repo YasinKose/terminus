@@ -25,6 +25,10 @@ import {
   parseJiraFolders,
   type JiraFolders,
 } from "@/features/jira/folders";
+import {
+  parseJiraProjects,
+  type JiraProjects,
+} from "@/features/jira/issueKeys";
 import { EDITORS, type EditorId } from "@/lib/tauri/files";
 import { detectDesktopPlatform } from "@/platform/detection";
 import {
@@ -52,6 +56,7 @@ const CLAUDE_SKIP_PERMISSIONS_KEY = "claude.skipPermissions";
 const OPTION_AS_META_KEY = "terminal.optionAsMeta";
 const EDITOR_KEY = "files.editor";
 const JIRA_FOLDERS_KEY = "jira.folders";
+const JIRA_PROJECTS_KEY = "jira.projects";
 /** Rust follows this one itself, from the start of Terminus. */
 const KEEP_AWAKE_KEY = "system.keepAwake";
 
@@ -86,6 +91,8 @@ export interface SettingsStoreState {
   editor: EditorId | null;
   /** Where Claude works on the issues of a Jira project. It can be gone. */
   jiraFolders: JiraFolders;
+  /** What tells the key of an issue from other text, without asking Jira. */
+  jiraProjects: JiraProjects;
   /** The computer does not go to sleep by itself while Terminus is open. */
   keepAwake: boolean;
   language: SupportedLanguage;
@@ -111,6 +118,8 @@ export interface SettingsStoreState {
     project: string,
     projectId: string,
   ) => Promise<void>;
+  /** Adds to those of the same site. Fails when they could not be saved. */
+  noteJiraProjects: (site: string, codes: string[]) => Promise<void>;
   setKeepAwake: (keep: boolean) => Promise<void>;
   setLanguage: (language: SupportedLanguage) => Promise<void>;
   setShortcut: (
@@ -124,6 +133,9 @@ let api: SettingsApi = tauriSettingsApi;
 
 /** All folders are saved as one, so each save begins with what the last left. */
 let lastJiraFolder: Promise<void> = Promise.resolve();
+
+/** What is on the disk, as those that are known could not always be saved. */
+let savedJiraProjects: JiraProjects = null;
 
 export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
   shortcuts: defaultShortcutsForPlatform(detectDesktopPlatform()),
@@ -141,6 +153,7 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
   optionAsMeta: "off",
   editor: null,
   jiraFolders: {},
+  jiraProjects: null,
   keepAwake: true,
   language: detectSystemLanguage(),
 
@@ -150,6 +163,7 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
   setShortcutRecording: (recording) => set({ shortcutRecording: recording }),
 
   hydrateFromBootstrap: (settings) => {
+    savedJiraProjects = parseJiraProjects(settings[JIRA_PROJECTS_KEY]);
     const platform = detectDesktopPlatform();
     const saved = parseShortcutMap(
       settings[SHORTCUTS_KEY],
@@ -190,6 +204,7 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
         "off",
       editor: EDITORS.find((editor) => editor === settings[EDITOR_KEY]) ?? null,
       jiraFolders: parseJiraFolders(settings[JIRA_FOLDERS_KEY]),
+      jiraProjects: savedJiraProjects,
       keepAwake: settings[KEEP_AWAKE_KEY] !== false,
       language,
     });
@@ -234,6 +249,17 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
   setEditor: async (editor) => {
     await api.saveSetting(EDITOR_KEY, editor);
     set({ editor });
+  },
+  noteJiraProjects: async (site, codes) => {
+    const { jiraProjects: known } = get();
+    const before = known?.site === site ? known.codes : [];
+    const all = [...new Set([...before, ...codes])];
+    const isNew = all.length > before.length;
+    if (isNew) set({ jiraProjects: { site, codes: all } });
+    const { jiraProjects } = get();
+    if (jiraProjects === savedJiraProjects) return;
+    await api.saveSetting(JIRA_PROJECTS_KEY, jiraProjects);
+    savedJiraProjects = jiraProjects;
   },
   setJiraFolder: (site, project, projectId) => {
     const saved = lastJiraFolder.then(async () => {

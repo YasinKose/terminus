@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { useSettingsStore } from "@/features/settings/settingsStore";
 import { errorCode, errorMessage } from "@/lib/errors";
 import type { ErrorPayload } from "@/lib/tauri/commands";
 import {
@@ -431,6 +432,17 @@ function cancel(through: number): void {
     .catch((error) => console.warn("could not end the Jira requests", error));
 }
 
+/** So that their keys are found in the terminals without asking Jira. */
+function noteProjects(site: string, rows: JiraRow[]): void {
+  useSettingsStore
+    .getState()
+    .noteJiraProjects(
+      site,
+      rows.map(({ key }) => projectOf(key)),
+    )
+    .catch((error) => console.warn("could not save the Jira projects", error));
+}
+
 export const useJiraStore = create<JiraState>((set, get) => {
   const begin = (lane: Lane): number => {
     // Also higher than those from before the page was loaded again.
@@ -686,6 +698,7 @@ export const useJiraStore = create<JiraState>((set, get) => {
         else if (isOutdated) outdated.delete(tab);
         return { pages: { ...get().pages, [tab]: page } };
       },
+      ({ rows }) => noteProjects(context.site, rows),
     );
   };
 

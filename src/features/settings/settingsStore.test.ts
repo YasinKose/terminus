@@ -171,6 +171,54 @@ describe("settingsStore", () => {
     );
   });
 
+  describe("the codes of the projects of Jira", () => {
+    const SITE = "https://example.atlassian.net";
+    const OTHER = "https://other.atlassian.net";
+    const known = () => useSettingsStore.getState().jiraProjects;
+    const note = (site: string, codes: string[]) =>
+      useSettingsStore.getState().noteJiraProjects(site, codes);
+    const saveSetting = vi.fn<SettingsApi["saveSetting"]>(async () => {});
+
+    beforeEach(() => {
+      saveSetting.mockReset().mockResolvedValue(undefined);
+      useSettingsStore.getState().setApi({
+        saveProfile: vi.fn(async (p) => p),
+        deleteProfile: vi.fn(async () => {}),
+        saveSetting,
+      });
+      useSettingsStore.getState().hydrateFromBootstrap({});
+    });
+
+    it("add up for one site, and are saved only when there is a new one", async () => {
+      expect(known()).toBeNull();
+      await note(SITE, ["WEB", "ABC", "ABC"]);
+      await note(SITE, ["ABC"]);
+      await note(SITE, []);
+      expect(saveSetting).toHaveBeenCalledTimes(1);
+      await note(SITE, ["XYZ"]);
+      const all = { site: SITE, codes: ["WEB", "ABC", "XYZ"] };
+      expect(known()).toEqual(all);
+      expect(saveSetting).toHaveBeenLastCalledWith("jira.projects", all);
+      useSettingsStore.getState().hydrateFromBootstrap({ "jira.projects": all });
+      expect(known()).toEqual(all);
+    });
+
+    it("begin anew for another site", async () => {
+      await note(SITE, ["ABC"]);
+      await note(OTHER, ["XYZ"]);
+      expect(known()).toEqual({ site: OTHER, codes: ["XYZ"] });
+    });
+
+    it("are known although they could not be saved", async () => {
+      saveSetting.mockRejectedValueOnce(new Error("refused"));
+      await expect(note(SITE, ["ABC"])).rejects.toThrow("refused");
+      expect(known()).toEqual({ site: SITE, codes: ["ABC"] });
+      // So that they are there after a restart, too.
+      await note(SITE, ["ABC"]);
+      expect(saveSetting).toHaveBeenCalledTimes(2);
+    });
+  });
+
   it("hydrates and persists the application language", async () => {
     const api: SettingsApi = {
       saveProfile: vi.fn(async (p) => p),

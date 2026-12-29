@@ -2,6 +2,8 @@ import { render } from "@testing-library/react";
 import { createElement, StrictMode, useEffect } from "react";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useSettingsStore } from "@/features/settings/settingsStore";
+import type { SettingsApi } from "@/lib/tauri/settings";
 import type {
   JiraContext,
   JiraIssue,
@@ -101,6 +103,19 @@ describe("opening", () => {
     expect(api.check).toHaveBeenCalledTimes(2);
     expect(api.list).toHaveBeenCalledTimes(times);
     expect(api.issue).toHaveBeenCalledTimes(times);
+  });
+
+  it("notes the codes of the projects, and nothing else of the issues", async () => {
+    const saveSetting = vi.fn(async () => {});
+    useSettingsStore.getState().setApi({ saveSetting } as Partial<SettingsApi> as SettingsApi);
+    useSettingsStore.getState().hydrateFromBootstrap({});
+    api.list.mockResolvedValue(jiraPage("ABC-1", "WEB_2-7", "ABC-2"));
+    await jira().open();
+    await jira().refresh(true);
+    expect(api.list).toHaveBeenCalledTimes(2);
+    expect(saveSetting.mock.calls).toEqual([
+      ["jira.projects", { site: SITE, codes: ["ABC", "WEB_2"] }],
+    ]);
   });
 
   it("reads nothing before it is certain whose Jira it is", async () => {

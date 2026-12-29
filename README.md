@@ -181,10 +181,10 @@ Linux `.deb` installations are told about new versions but are updated by hand.
   does what it always does. On battery, Windows may let some laptops sleep anyway
   after a while. Turn it off in **Settings → Terminal**.
 - **Your Jira issues** — read them as a list or a board with **⌘J** (elsewhere
-  Ctrl+Shift+O), give one to Claude Code in a new terminal, and change its status
-  after you have confirmed it. This needs Atlassian's own `acli` with your login;
-  Terminus never sees your password or a key. Claude cannot be started from an
-  issue on Windows yet.
+  Ctrl+Shift+O), give one to Claude Code in a new terminal, link a terminal that
+  you already work in to its issue, and change a status after you have confirmed
+  it. This needs Atlassian's own `acli` with your login; Terminus never sees your
+  password or a key. Claude cannot be started from an issue on Windows yet.
 - **Project-local tasks** — maintain a small board stored with the project. It
   opens from the command palette.
 - **Reusable snippets** — manage snippets, discover optional Makefile targets,

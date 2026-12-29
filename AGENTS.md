@@ -66,17 +66,24 @@ cargo test --manifest-path src-tauri/Cargo.toml
   version that the user has seen, so another one is not replaced. Only Rust
   touches the files, after it has checked the path. The text of files stays out
   of Zustand. CodeMirror is loaded when the editor is first shown, not at start.
-- **Jira**: the user's issues in a view over the terminals, read and changed only
-  through Atlassian's own `acli`, which keeps the login. Terminus sees no
-  password or key and asks Jira nothing while the view is closed; only a change
-  of status that was confirmed before goes on. On disk it keeps only which issue
-  a terminal works on (site, key, and title), which project belongs to which
-  folder, and for a moment the text on its way to Claude; the names of terminals
-  and Claude sessions are saved as always and can hold words of the issue. A
-  status changes only after the user confirms. It is sent once, and only what the
-  issue itself says afterwards counts as changed. The commands that install `acli`
-  and log in are shown, and run in a new terminal only when the user presses the
-  button beside them.
+- **Jira**: the user's issues in a view over the terminals, read and changed
+  only through Atlassian's own `acli`, which keeps the login. Terminus sees no
+  password or key and asks Jira nothing while the view and the dialog that links
+  a terminal to an issue are closed; only a change of status that was confirmed
+  before goes on. On disk it keeps only which issue a terminal works on (site,
+  key, and title), which project belongs to which folder, the codes of the
+  projects whose issues were read, and for a moment the text on its way to
+  Claude; the names of terminals and Claude sessions are saved as always and can
+  hold words of the issue. A status changes only after the user confirms. It is
+  sent once, and only what the issue itself says afterwards counts as changed.
+  The commands that install `acli` and log in are shown, and run in a new
+  terminal only when the user presses the button beside them.
+- **Linking a terminal to an issue**: only when the user presses the button. The
+  terminals on screen are looked through for the numbers of issues of the known
+  projects: their names, their output once no more of it comes, and what was
+  said in their Claude Code session. All of that stays on the computer. An issue
+  has one terminal, and a terminal one issue; it is taken from another terminal
+  only when the user has seen which one. Nothing is written in the terminal.
 - **Giving an issue to Claude**: only when the user presses the button or its keys,
   a new terminal starts Claude Code with the text that they can see and change
   first. It never starts by itself, and Terminus decides nothing for it afterwards.

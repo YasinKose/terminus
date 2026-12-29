@@ -1,5 +1,21 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- Link a terminal that you already work in to its Jira issue. When the number of an
+  issue comes up in it, a button such as `ABC-123?` stands in its header. It opens a
+  window with the issues that come up there and their titles; you can also type
+  another number. Nothing is linked before you confirm it.
+- The number is looked for in the name of the terminal, in the last 3000 lines of its
+  output, and in what you and Claude wrote in its Claude Code session. All of that
+  stays on your computer. Only projects whose issues Terminus has read in Jira count,
+  so open Jira once after the update.
+- **Link to a Jira issue…** in the menu of the right mouse button on a terminal, also
+  for one that has an issue already. An issue has one terminal: before it is taken
+  from another one, the window says from which.
+
 ## 0.8.1 — 2026-12-29
 
 ### Fixed

@@ -34,6 +34,7 @@ import type { WorkspaceApi } from "@/lib/tauri/workspaces";
 import {
   addTerminal,
   dropSession,
+  enlargeSession,
   goBack,
   hideSession,
   moveSession,
@@ -189,6 +190,29 @@ it.each([
   const id = await addTerminal("w1");
   expect(collectTerminalIds(root("w1"))).toContain(id);
   expect(useEditorStore.getState().isOpen).toBe(isOpen);
+});
+
+it("enlarges no terminal that the user has left meanwhile", async () => {
+  const opened: (() => void)[] = [];
+  const { projects } = useProjectStore.getState();
+  useProjectStore.getState().setApi({
+    saveWorkspace,
+    saveTwoWorkspaces,
+    setLastActiveWorkspace: async (id: string) => {
+      await new Promise<void>((resolve) => opened.push(resolve));
+      return projects.find((item) => item.id === id);
+    },
+  } as Partial<WorkspaceApi> as WorkspaceApi);
+  const enlarging = enlargeSession("a");
+  await waitFor(() => expect(opened).toHaveLength(1));
+  const showing = showSession("b");
+  opened[0]!();
+  await enlarging;
+  await waitFor(() => expect(opened).toHaveLength(2));
+  opened[1]!();
+  await showing;
+  expect(workspace("w1").activePaneId).toBe("b");
+  expect(useUiStore.getState().focusedPanes.w1).toBeFalsy();
 });
 
 describe("moving", () => {

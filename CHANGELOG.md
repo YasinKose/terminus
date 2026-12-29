@@ -15,6 +15,11 @@
 - **Link to a Jira issue…** in the menu of the right mouse button on a terminal, also
   for one that has an issue already. An issue has one terminal: before it is taken
   from another one, the window says from which.
+- A double click on a terminal in the list on the left shows it large: it fills the
+  workspace, as with **Focus pane**. Another double click brings back the terminals
+  beside it.
+- **My agents**: one click on an agent shows its terminal alone, without the others
+  of its workspace. A double click brings them back.
 
 ### Changed
 

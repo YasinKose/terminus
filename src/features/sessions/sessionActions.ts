@@ -163,6 +163,10 @@ export function hideSession(sessionId: string): Promise<void> {
 
 export const showSession = (sessionId: string) => openTerminal(sessionId);
 
+/** Shows a terminal and lets it fill its workspace. */
+export const enlargeSession = (sessionId: string) =>
+  openTerminal(sessionId, { enlarges: true });
+
 /** Back through the terminals the user came from. False: there is none. */
 export async function goBack(): Promise<boolean> {
   const sessionId = previousTerminal();

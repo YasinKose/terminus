@@ -24,7 +24,7 @@ import { usePaneDragStore } from "@/features/panes/paneDragStore";
 import { useProjectStore } from "@/features/projects/projectStore";
 import { useIsStopped } from "@/features/terminal/stopped";
 import { useTerminalStore } from "@/features/terminal/terminalStore";
-import { useUiStore } from "@/features/ui/uiStore";
+import { terminalCover, useUiStore } from "@/features/ui/uiStore";
 import { useWorkspaceStore } from "@/features/workspaces/workspaceStore";
 import { reportError } from "@/lib/errors";
 import type { WorkspaceView } from "@/lib/tauri/contracts";
@@ -32,6 +32,7 @@ import { cn } from "@/lib/utils/cn";
 import { rowState, workState } from "./rowState";
 import {
   continueSession,
+  enlargeSession,
   hideSession,
   requestCloseSession,
   showSession,
@@ -44,6 +45,12 @@ import { useSessionDrag } from "./useSessionDrag";
 
 const SIDE_BUTTON =
   "my-1.5 inline-flex size-6 shrink-0 items-center justify-center rounded-md outline-none transition duration-150 hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset";
+
+/**
+ * The last first click on a row. The list can move under the pointer, so a second
+ * one counts only for the same terminal.
+ */
+let firstClick: { id: string; wasEnlarged: boolean } | null = null;
 
 /** A row that goes to another group must not take the keyboard with it. */
 function focusNeighbour(button: HTMLElement): void {
@@ -126,6 +133,21 @@ export const SessionRow = memo(function SessionRow({
   const run = (action: Promise<void>) => {
     action.catch((error) => reportError(t("errors.changeLayout"), error));
   };
+  const show = (clicks: number) => {
+    if (clicks !== 2 || firstClick?.id !== id) {
+      const isEnlarged =
+        current && maximised === id && terminalCover() === null;
+      firstClick = { id, wasEnlarged: isEnlarged };
+      // Who picks an agent wants to see it, not what else is in its workspace.
+      run(view === "waiting" ? enlargeSession(id) : showSession(id));
+    } else if (firstClick.wasEnlarged) {
+      useUiStore.getState().setFocusedPane(workspace.id, null);
+      // Ends what the first click began, and gives the keyboard to the terminal.
+      run(showSession(id));
+    } else {
+      run(enlargeSession(id));
+    }
+  };
   const toggle = () => run(eyeOpen ? hideSession(id) : showSession(id));
   const putOff = () => (snooze ? wakeTerminal(id) : snoozeTerminal(id));
 
@@ -151,7 +173,8 @@ export const SessionRow = memo(function SessionRow({
               eyeOpen || current ? "text-foreground" : "text-muted-foreground",
             )}
             onPointerDown={startDrag}
-            onClick={() => run(showSession(id))}
+            // Not the double click itself, which also comes after a drag.
+            onClick={(event) => show(event.detail)}
           >
             <span className="flex h-lh shrink-0 items-center">
               <StateMark state={state} />

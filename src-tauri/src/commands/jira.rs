@@ -4,7 +4,7 @@ use std::sync::Arc;
 use tauri::{AppHandle, Manager, State};
 
 use crate::jira::{
-    can_start, clean_prompts, launch, project_is_gone, JiraContext, JiraIssue, JiraPage,
+    can_start, clean_prompts, launch, project_is_gone, JiraContext, JiraIssue, JiraPage, JiraRef,
     JiraStatus, JiraTab, PROMPT_LIFE,
 };
 use crate::state::{AppState, SharedAppState};
@@ -51,6 +51,22 @@ pub async fn jira_issue(
     blocking(state, move |state| {
         let env = state.login_environment();
         state.jira().issue(env, &context, &key, number)
+    })
+    .await
+}
+
+/// The titles of at most five issues, for a terminal that can be about one of them.
+/// Those that there are not are missing.
+#[tauri::command]
+pub async fn jira_titles(
+    state: State<'_, SharedAppState>,
+    context: JiraContext,
+    keys: Vec<String>,
+    number: u64,
+) -> Result<Vec<JiraRef>, ErrorPayload> {
+    blocking(state, move |state| {
+        let env = state.login_environment();
+        state.jira().titles(env, &context, &keys, number)
     })
     .await
 }

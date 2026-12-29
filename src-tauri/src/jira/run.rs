@@ -33,6 +33,8 @@ pub(crate) enum Lane {
     Connection,
     List,
     Detail,
+    /// Of issues that a terminal can be about.
+    Titles,
     /// To read the statuses of a project. That of an issue is changed by a
     /// [`Change`], which has no lane.
     Status,
@@ -475,7 +477,13 @@ mod tests {
 
     type Outcome = Result<Output, ErrorPayload>;
 
-    const LANES: [Lane; 4] = [Lane::Connection, Lane::List, Lane::Detail, Lane::Status];
+    const LANES: [Lane; 5] = [
+        Lane::Connection,
+        Lane::List,
+        Lane::Detail,
+        Lane::Titles,
+        Lane::Status,
+    ];
 
     /// For what takes no time, also on a loaded computer.
     const SOON: Duration = Duration::from_secs(20);
@@ -495,7 +503,7 @@ mod tests {
     fn two_slots_and_independent_lanes() {
         let stage = Stage::new();
         let runs = &JiraRuns::default();
-        let [check, list, detail, status] = LANES.map(|lane| runs.begin(lane, 1));
+        let [check, list, detail, _, status] = LANES.map(|lane| runs.begin(lane, 1));
         std::thread::scope(|scope| {
             let call = |run: &Arc<Run>, name: &'static str| {
                 let run = Arc::clone(run);
@@ -571,7 +579,7 @@ mod tests {
         }
         let late_spawn_count = stage.starts("late");
         assert_eq!(late_spawn_count, 0);
-        assert_eq!(stage.starts("list"), 5);
+        assert_eq!(stage.starts("list"), 1 + LANES.len());
     }
 
     #[test]

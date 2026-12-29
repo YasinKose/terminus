@@ -27,10 +27,13 @@ const MAX_ROWS: usize = 200;
 const MAX_OWN: usize = 100;
 /// Of a project, to know which statuses there are. `acli` cannot list them.
 const MAX_WITH_STATUS: usize = 100;
+/// The issues that a terminal can be about, whose titles are read together.
+const MAX_TITLES: usize = 5;
 /// How long it is remembered in which projects that is, and whether Jira has
 /// sprints.
 const MEMORY: Duration = Duration::from_secs(10 * 60);
 const ROW_FIELDS: &str = "key,summary,status,issuetype,priority,assignee";
+const TITLE_FIELDS: &str = "key,summary";
 const ISSUE_FIELDS: &str = "key,summary,status,issuetype,priority,assignee,parent,reporter,\
                             description,subtasks,attachment,updated,comment";
 
@@ -384,6 +387,49 @@ impl Jira {
             ],
         ];
         self.ask(run, env, &args.concat())
+    }
+
+    /// The titles of these issues, in the order of `keys`. Those that Jira does not
+    /// have, or does not show to the user, are missing.
+    pub fn titles(
+        &self,
+        env: &LoginEnvironment,
+        context: &JiraContext,
+        keys: &[String],
+        number: u64,
+    ) -> Result<Vec<JiraRef>, ErrorPayload> {
+        keys.iter().try_for_each(|key| checked_key(key))?;
+        if keys.len() > MAX_TITLES {
+            return Err(error("JIRA_KEY", "these are too many issues"));
+        }
+        let run = self.runs.begin(Lane::Titles, number);
+        self.expect(context)?;
+        if keys.is_empty() {
+            return Ok(Vec::new());
+        }
+        let query = format!("key in (\"{}\")", keys.join("\",\""));
+        let mut found = match self.search(&run, env, &query, TITLE_FIELDS, MAX_TITLES) {
+            Ok(said) => answers::titles(&said)?,
+            // It has none of them. That can also be said when it lacks only one.
+            Err(error) if error.code == "JIRA_RESPONSE" => {
+                let mut found = Vec::new();
+                for key in keys {
+                    match self.view(&run, env, key, TITLE_FIELDS) {
+                        Ok(said) => found.push(answers::title(&said)?),
+                        Err(error) if error.code == "JIRA_RESPONSE" => {}
+                        Err(error) => return Err(error),
+                    }
+                }
+                found
+            }
+            Err(error) => return Err(error),
+        };
+        self.expect(context)?;
+        let place = |of: &JiraRef| keys.iter().position(|key| *key == of.key);
+        // One that was moved to another project has another key now.
+        found.retain(|of| place(of).is_some());
+        found.sort_by_key(place);
+        Ok(found)
     }
 
     pub fn issue(
@@ -984,6 +1030,91 @@ mod tests {
         let bob = of("bob@example.com");
         let context = jira.check(&bob, next()).unwrap();
         assert_eq!(read(&bob, &context, false), all);
+    }
+
+    fn title_query(keys: &str) -> String {
+        search(&format!("key in ({keys})"), "key,summary", "5")
+    }
+
+    fn titled(refs: Vec<JiraRef>) -> Vec<(String, String)> {
+        refs.into_iter().map(|of| (of.key, of.title)).collect()
+    }
+
+    fn keys(of: &[&str]) -> Vec<String> {
+        of.iter().map(|key| (*key).to_owned()).collect()
+    }
+
+    #[test]
+    fn titles_come_in_the_order_of_the_keys() {
+        let stage = Stage::new();
+        let jira = Jira::default();
+        let env = jira_env(&stage, &[("JIRA_CLI_GONE", "ABC-9")]);
+        let context = jira.check(&env, 1).unwrap();
+        let asked = keys(&["DEF-3", "ABC-9", "ABC-1"]);
+        let found = jira.titles(&env, &context, &asked, 2).unwrap();
+        let title = |key: &str| (key.to_owned(), format!("Title of {key}"));
+        assert_eq!(titled(found), [title("DEF-3"), title("ABC-1")]);
+        let query = title_query(r#""DEF-3","ABC-9","ABC-1""#);
+        assert_eq!(calls(&stage)[1..], [query]);
+        assert!(jira.titles(&env, &context, &[], 3).unwrap().is_empty());
+        assert_eq!(calls(&stage).len(), 2);
+    }
+
+    /// Jira does so when it has none of them, and can do so for one alone.
+    #[test]
+    fn one_unknown_key_does_not_hide_the_others() {
+        for language in ["", ",turkish"] {
+            let stage = Stage::new();
+            let jira = Jira::default();
+            let fails = format!("keys{language}");
+            let set = [("JIRA_CLI_GONE", "ABC-9"), ("JIRA_CLI_FAILS", &*fails)];
+            let env = jira_env(&stage, &set);
+            let context = jira.check(&env, 1).unwrap();
+            let found = jira.titles(&env, &context, &keys(&["ABC-9", "ABC-1"]), 2);
+            let found = titled(found.unwrap());
+            assert_eq!(found, [("ABC-1".into(), "Title of ABC-1".into())]);
+            assert_eq!(calls(&stage).len(), 4);
+            let found = jira.titles(&env, &context, &keys(&["ABC-9"]), 3);
+            assert!(found.unwrap().is_empty());
+        }
+    }
+
+    #[test]
+    fn titles_refuse_what_is_no_key_and_more_than_five() {
+        let stage = Stage::new();
+        let jira = Jira::default();
+        let env = jira_env(&stage, &[]);
+        let context = jira.check(&env, 1).unwrap();
+        let read = |of: &[&str]| code(jira.titles(&env, &context, &keys(of), 2));
+        assert_eq!(read(&["ABC-1", r#"ABC-1") OR key in ("X-1"#]), "JIRA_KEY");
+        assert_eq!(
+            read(&["A-1", "A-2", "A-3", "A-4", "A-5", "A-6"]),
+            "JIRA_KEY"
+        );
+        assert_eq!(calls(&stage).len(), 1);
+    }
+
+    #[test]
+    fn titles_fail_for_another_account() {
+        let stage = Stage::new();
+        let jira = Jira::default();
+        let env = |email: &str| jira_env(&stage, &[("JIRA_CLI_EMAIL", email)]);
+        let ada = jira.check(&env("ada@example.com"), 1).unwrap();
+        jira.check(&env("bob@example.com"), 2).unwrap();
+        let found = jira.titles(&env("bob@example.com"), &ada, &keys(&["ABC-1"]), 3);
+        assert_eq!(code(found), "JIRA_CONTEXT");
+    }
+
+    #[test]
+    fn titles_say_why_there_are_none() {
+        let stage = Stage::new();
+        let jira = Jira::default();
+        let env = |fails: &str| jira_env(&stage, &[("JIRA_CLI_FAILS", fails)]);
+        let context = jira.check(&env(""), 1).unwrap();
+        for (fails, expected) in [("login", "JIRA_AUTH"), ("network", "JIRA_NETWORK")] {
+            let found = jira.titles(&env(fails), &context, &keys(&["ABC-1"]), 2);
+            assert_eq!(code(found), expected);
+        }
     }
 
     /// One can be deleted, or hidden from the user.

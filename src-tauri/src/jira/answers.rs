@@ -538,6 +538,32 @@ pub(super) fn rows(
 }
 
 #[derive(Deserialize)]
+struct Titled {
+    #[serde(deserialize_with = "visible")]
+    summary: String,
+}
+
+impl From<Record<Titled>> for JiraRef {
+    fn from(record: Record<Titled>) -> Self {
+        Self {
+            key: record.key,
+            title: record.fields.summary,
+        }
+    }
+}
+
+/// The issues of a search for nothing but this.
+pub(super) fn titles(said: &[u8]) -> Result<Vec<JiraRef>, ErrorPayload> {
+    let records = records::<Titled>(said)?;
+    Ok(records.into_iter().map(JiraRef::from).collect())
+}
+
+/// One issue, looked at for nothing but this.
+pub(super) fn title(said: &[u8]) -> Result<JiraRef, ErrorPayload> {
+    parsed::<Record<Titled>>(said).map(JiraRef::from)
+}
+
+#[derive(Deserialize)]
 struct StatusAlone {
     status: Status,
 }

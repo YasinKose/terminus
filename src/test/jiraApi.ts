@@ -87,6 +87,9 @@ export function fakeJiraApi() {
         : teamPage("sprint", "ABC-3"),
     ),
     issue: vi.fn<JiraApi["issue"]>(async (_context, key) => jiraIssue(key)),
+    titles: vi.fn<JiraApi["titles"]>(async (_context, keys) =>
+      keys.map((key) => ({ key, title: `Title of ${key}` })),
+    ),
     statuses: vi.fn<JiraApi["statuses"]>(async () => STATUSES),
     move: vi.fn<JiraApi["move"]>(
       async (_context, _key, status) =>

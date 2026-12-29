@@ -29,7 +29,7 @@ pub use ask::{Asker, SearchAnswer, SearchError, SearchMatch, SearchRuns, Tell};
 pub use asked::{answers, is_unchanged, look, Answers, Asked, Look, Seen};
 pub use calls::{last_calls, Call};
 pub use explain::{explain, Language};
-pub use mentions::{find_mentions, Mentions};
+pub use mentions::{count_keys, find_mentions, Mentions};
 pub use place::Place;
 pub use places::{last_work_places, work_places, WorkPlaces};
 #[cfg(windows)]

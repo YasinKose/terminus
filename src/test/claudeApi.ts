@@ -11,6 +11,7 @@ export const fakeClaudeApi = (given: Partial<ClaudeApi> = {}): ClaudeApi => ({
   cancelSearch: async () => undefined,
   findText: async () => ({}),
   findMentions: async () => ({}),
+  countKeys: async () => ({}),
   recap: async () => null,
   look: async () => null,
   type: async () => null,

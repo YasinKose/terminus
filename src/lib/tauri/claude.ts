@@ -270,6 +270,11 @@ export type ClaudeApi = {
     ids: string[],
     key: string,
   ) => Promise<Record<string, ClaudeMentions>>;
+  /**
+   * How many messages of the session `id` name each issue of the projects with
+   * these codes. It ends no `findText`, as nobody has asked for it.
+   */
+  countKeys: (id: string, codes: string[]) => Promise<Record<string, number>>;
   /** Of the session `id` in a terminal. Null when there is no record of it. */
   recap: (sessionId: string, id: string) => Promise<ClaudeRecap | null>;
   /** Null when no Claude runs in the terminal. */
@@ -345,6 +350,8 @@ export const tauriClaudeApi: ClaudeApi = {
       ids,
       key,
     }),
+  countKeys: (id, codes) =>
+    invoke<Record<string, number>>("claude_count_keys", { id, codes }),
   recap: (sessionId, id) =>
     invoke<ClaudeRecap | null>("claude_recap", { sessionId, id }),
   look: (sessionId) => invoke<ClaudeLook | null>("claude_look", { sessionId }),

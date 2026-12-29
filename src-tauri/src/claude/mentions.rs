@@ -8,7 +8,7 @@ use serde::Serialize;
 
 use super::digest::{each_message, excerpt, find_name, fold, is_notice, names, Said};
 use super::quotes::{around, in_sessions, Quote};
-use super::Place;
+use super::{records_in, Place};
 
 /// What one conversation says about it.
 #[derive(Debug, Default, Clone, Serialize, PartialEq, Eq)]
@@ -71,6 +71,53 @@ pub fn find_mentions(
         return HashMap::new();
     }
     in_sessions(places, ids, &goes_on, |path| mentions(path, &key, &goes_on))
+}
+
+/// How many messages of the session `id` name each issue of the projects with
+/// these `codes`, such as "ABC".
+pub fn count_keys(places: &[Place], id: &str, codes: &[String]) -> HashMap<String, u32> {
+    let mut counts = HashMap::new();
+    let codes: Vec<_> = codes.iter().map(|code| (&**code, fold(code))).collect();
+    // After a copy to another folder the newest is the one in use.
+    let records = records_in(places, id);
+    let Some(record) = records.first().filter(|_| !codes.is_empty()) else {
+        return counts;
+    };
+    let goes_on = || true;
+    each_message(&record.path, goes_on, |message| {
+        if message.from_user && is_notice(&message.text) {
+            return;
+        }
+        let keys: HashSet<_> = keys_in(&fold(&message.text), &codes).collect();
+        for key in keys {
+            *counts.entry(key).or_default() += 1;
+        }
+    });
+    counts
+}
+
+/// Each code with what [`fold`] makes of it, which also wrote `text`. Like
+/// [`names`], no part of a longer word or number.
+fn keys_in<'a>(
+    text: &'a str,
+    codes: &'a [(&str, String)],
+) -> impl Iterator<Item = String> + use<'a> {
+    text.match_indices('-').filter_map(|(at, _)| {
+        let (before, after) = (&text[..at], &text[at + 1..]);
+        let digits = after.bytes().take_while(u8::is_ascii_digit).count();
+        let ends_with = |code: &str| {
+            let rest = before.strip_suffix(code)?;
+            let is_part = rest.ends_with(char::is_alphanumeric);
+            (!code.is_empty() && !is_part).then_some(())
+        };
+        if digits == 0 {
+            return None;
+        }
+        let found = codes.iter().filter(|(_, code)| ends_with(code).is_some());
+        // One can end like another one after its underscore.
+        let (code, _) = found.max_by_key(|(code, _)| code.len())?;
+        Some(format!("{code}-{}", &after[..digits]))
+    })
 }
 
 #[cfg(test)]
@@ -139,6 +186,39 @@ mod tests {
         let found = found(&[line("assistant", 1, &text)], "ABC-123");
         let told = &found[ID].told.as_ref().unwrap().text;
         assert_eq!(*told, format!("…{}ABC-123 is blocked.", "x ".repeat(20)));
+    }
+
+    fn counted(lines: &[String], codes: &[&str]) -> HashMap<String, u32> {
+        let config = tempfile::tempdir().unwrap();
+        let folder = config.path().join("projects/-shop");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join(format!("{ID}.jsonl")), lines.join("\n")).unwrap();
+        let codes: Vec<_> = codes.iter().map(|code| (*code).to_owned()).collect();
+        count_keys(&[config.path().to_path_buf().into()], ID, &codes)
+    }
+
+    #[test]
+    fn counts_each_message_once_for_a_key() {
+        let lines = [
+            line("user", 1, "ABC-1 and abc-1"),
+            line("assistant", 2, "Tests\nfeature/abc-1-login, WEB_2-7'ye"),
+            line("user", 3, "<command-name>ABC-1</command-name>"),
+            line("user", 4, "ABC-12 XABC-1 ABC- ABC-x DEF-1 İABC-1"),
+            line("assistant", 5, "WIN-3, win-3"),
+        ];
+        let expected = [("ABC-1", 2), ("ABC-12", 1), ("WEB_2-7", 1), ("WIN-3", 1)];
+        assert_eq!(
+            counted(&lines, &["ABC", "WEB_2", "WIN", "no code", ""]),
+            expected.map(|(key, count)| (key.to_owned(), count)).into(),
+        );
+    }
+
+    #[test]
+    fn counts_nothing_without_codes_or_a_record() {
+        let lines = [line("user", 1, "ABC-1 -1")];
+        assert!(counted(&lines, &[]).is_empty());
+        assert!(counted(&[], &["ABC"]).is_empty());
+        assert!(count_keys(&[], ID, &["ABC".into()]).is_empty());
     }
 
     #[test]

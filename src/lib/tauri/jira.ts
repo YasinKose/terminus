@@ -91,6 +91,15 @@ export interface JiraApi {
   /** Fails as `list` does. */
   issue(context: JiraContext, key: string, number: number): Promise<JiraIssue>;
   /**
+   * The titles of at most five issues, in the order of `keys`. One that Jira does
+   * not have, or does not show to the user, is missing. Fails as `list` does.
+   */
+  titles(
+    context: JiraContext,
+    keys: string[],
+    number: number,
+  ): Promise<JiraRef[]>;
+  /**
    * The statuses that issues of its project have, the last changed ones first:
    * acli cannot say which there are. Rust asks once for each project. Fails as
    * `list` does.
@@ -156,6 +165,8 @@ export const tauriJiraApi: JiraApi = {
     invoke<JiraPage>("jira_list", { context, tab, force, number }),
   issue: (context, key, number) =>
     invoke<JiraIssue>("jira_issue", { context, key, number }),
+  titles: (context, keys, number) =>
+    invoke<JiraRef[]>("jira_titles", { context, keys, number }),
   statuses: (context, key, number) =>
     invoke<JiraStatus[]>("jira_statuses", { context, key, number }),
   move: (context, key, status, number) =>

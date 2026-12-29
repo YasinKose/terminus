@@ -24,11 +24,13 @@
 //!   - `JIRA_CLI_ISSUES`: how many issues each search finds; 12 without it.
 //!   - `JIRA_CLI_ASSIGNEE`: whose all issues are, `other` or `nobody`, or `mixed`
 //!     for every second one of another person.
+//!   - `JIRA_CLI_GONE`: the keys of issues that there are not, with commas.
 //!   - `JIRA_CLI_COMMENTS`: two numbers, `given,all`. An issue has all of them,
 //!     and gives the first ones; `2,2` without it.
 //!   - `JIRA_CLI_FAILS`: what goes wrong, with commas: there is no `login` or no
 //!     `network`; Jira refuses each `sprint`, `issue`, list of `comments`, or
-//!     query for `projects` or `statuses`. Its sentences are Turkish with
+//!     query for `projects` or `statuses`, or a query for `keys` with one that is
+//!     gone, which the real one leaves out as long as it has another one. Its sentences are Turkish with
 //!     `turkish`, as for an account in that language.
 //!   - `JIRA_CLI_MOVE`: how the change of a status goes, with commas. It works
 //!     without this, and the file `status-ABC-1` in the folder for the notes
@@ -339,6 +341,22 @@ fn search(query: &str, limit: usize) -> Answer {
             "'project' alanı için bu değer mevcut değil.",
         ));
     }
+    let keys = query.strip_prefix("key in (\"");
+    let keys = keys.and_then(|rest| rest.strip_suffix("\") ORDER BY updated DESC"));
+    if let Some(keys) = keys {
+        let all: Vec<&str> = keys.split("\",\"").collect();
+        let mut known: Vec<&str> = all.iter().copied().filter(|key| !is_gone(key)).collect();
+        if known.is_empty() || (fails("keys") && known.len() < all.len()) {
+            return refused(sentence(
+                "issue does not exist or you do not have permission to see it.",
+                "konu mevcut değil veya konuyu görme izniniz yok.",
+            ));
+        }
+        // By when they were changed, which is not how they were asked for.
+        known.sort_unstable();
+        let issues = known.iter().take(limit).map(|key| issue(key, true, ""));
+        return Ok(format!("[{}]", issues.collect::<Vec<_>>().join(",")));
+    }
     if !(is_own || only.is_some() || query.starts_with("project in (\""))
         || !query.ends_with(" ORDER BY updated DESC")
     {
@@ -354,6 +372,10 @@ fn search(query: &str, limit: usize) -> Answer {
             issue(&format!("{project}-{number}"), is_own, "")
         });
     Ok(format!("[{}]", issues.collect::<Vec<_>>().join(",")))
+}
+
+fn is_gone(key: &str) -> bool {
+    has("GONE", key)
 }
 
 fn number_of(key: &str) -> usize {
@@ -494,7 +516,7 @@ fn view(key: &str) -> Answer {
     if fails("network") || moves("lost") {
         return Err("failed to fetch work item details".into());
     }
-    if fails("issue") {
+    if fails("issue") || is_gone(key) {
         return Err(sentence(
             "Issue does not exist or you do not have permission to see it.",
             "Böyle bir iş yok ya da bu işi görme izniniz yok.",

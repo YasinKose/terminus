@@ -7,10 +7,10 @@ use serde::Serialize;
 use tauri::{AppHandle, State};
 
 use crate::claude::{
-    end_session, find_mentions, find_quotes, find_terminals, is_running, last_calls, list_sessions,
-    recap, resume_command, search, session_of_process, Asker, Call, ClaudeNow, ClaudeSessions,
-    Mentions, OpenTerminal, Place, ProjectFolders, Quotes, Recap, Remark, SearchAnswer,
-    SearchError, SearchMatch, Tell,
+    count_keys, end_session, find_mentions, find_quotes, find_terminals, is_running, last_calls,
+    list_sessions, recap, resume_command, search, session_of_process, Asker, Call, ClaudeNow,
+    ClaudeSessions, Mentions, OpenTerminal, Place, ProjectFolders, Quotes, Recap, Remark,
+    SearchAnswer, SearchError, SearchMatch, Tell,
 };
 #[cfg(windows)]
 use crate::claude::{find_claude, first_command, folder_of, shell_of};
@@ -551,6 +551,23 @@ pub async fn claude_find_mentions(
         }
         let known = ClaudePlaces::of(&app, &state, true)?.places;
         Ok(find_mentions(&known, &ids, &key, goes_on))
+    })
+    .await
+}
+
+/// How many messages of the session `id` name each issue of the projects with these
+/// `codes`. Nobody has asked for it, so it ends no search and wakes no system.
+#[tauri::command]
+pub async fn claude_count_keys(
+    app: AppHandle,
+    state: State<'_, SharedAppState>,
+    id: String,
+    codes: Vec<String>,
+) -> Result<HashMap<String, u32>, AppError> {
+    let state = Arc::clone(state.inner());
+    blocking(move || {
+        let known = ClaudePlaces::of(&app, &state, false)?.places;
+        Ok(count_keys(&known, &id, &codes))
     })
     .await
 }

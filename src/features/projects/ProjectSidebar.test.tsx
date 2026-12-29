@@ -19,6 +19,7 @@ import { usePaneDragStore } from "@/features/panes/paneDragStore";
 import { parseRoot } from "@/features/panes/parseRoot";
 import { collectTerminalIds, collectVisibleIds } from "@/features/panes/tree";
 import { MoveSessionDialog } from "@/features/sessions/MoveSessionDialog";
+import { hideSession, showSession } from "@/features/sessions/sessionActions";
 import {
   resetSessionMemoryForTests,
   useSessionMemory,
@@ -117,6 +118,9 @@ const root = (id: string) =>
   parseRoot(useWorkspaceStore.getState().getWorkspace(id)?.rootJson);
 const eye = (id: string) => screen.getByTestId(`session-eye-${id}`);
 const row = (id: string) => screen.getByTestId(`session-row-${id}`);
+/** Once nothing of what the clicks began goes on. */
+const settled = () =>
+  act(() => new Promise<void>((resolve) => setTimeout(resolve, 20)));
 
 const system = vi.spyOn(navigator, "userAgent", "get");
 
@@ -143,6 +147,7 @@ beforeEach(() => {
     sidebarCollapsed: false,
     focusedPanes: {},
     keptEmpty: {},
+    jira: null,
   });
   const projects = [project("shop", "Shop"), project("blog", "My blog")];
   const api = {
@@ -242,6 +247,216 @@ describe("the list of a project", () => {
     await waitFor(() =>
       expect(useWorkspaceStore.getState().activeWorkspaceId).toBe("w2"),
     );
+  });
+
+  describe("with a double click on a terminal", () => {
+    const enlarged = (id: string) => useUiStore.getState().focusedPanes[id];
+
+    beforeEach(async () => {
+      await showSession("b");
+    });
+
+    it("lets it fill the workspace, also in place of another one", async () => {
+      show();
+      await userEvent.dblClick(row("a"));
+      await waitFor(() => expect(enlarged("w1")).toBe("a"));
+      await userEvent.dblClick(row("b"));
+      await waitFor(() => expect(enlarged("w1")).toBe("b"));
+      expect(collectVisibleIds(root("w1"))).toEqual(["a", "b"]);
+    });
+
+    it("brings back the others when it fills the workspace already", async () => {
+      show();
+      await userEvent.dblClick(row("a"));
+      await waitFor(() => expect(enlarged("w1")).toBe("a"));
+      await userEvent.dblClick(row("a"));
+      await waitFor(() => expect(enlarged("w1")).toBeNull());
+    });
+
+    it("shows it large to who comes from another workspace", async () => {
+      show();
+      await userEvent.dblClick(row("a"));
+      await waitFor(() => expect(enlarged("w1")).toBe("a"));
+      await userEvent.click(row("c"));
+      await waitFor(() =>
+        expect(useWorkspaceStore.getState().activeWorkspaceId).toBe("w2"),
+      );
+      await userEvent.dblClick(row("a"));
+      await waitFor(() =>
+        expect(useWorkspaceStore.getState().activeWorkspaceId).toBe("w1"),
+      );
+      await settled();
+      expect(enlarged("w1")).toBe("a");
+    });
+
+    it("shows it large again to who comes from Jira", async () => {
+      show();
+      await userEvent.dblClick(row("a"));
+      await waitFor(() => expect(enlarged("w1")).toBe("a"));
+      act(() => useUiStore.getState().openJira());
+      await userEvent.dblClick(row("a"));
+      await settled();
+      expect(useUiStore.getState().jira).toBeNull();
+      expect(enlarged("w1")).toBe("a");
+    });
+
+    it("shows a hidden one first", async () => {
+      await hideSession("b");
+      show();
+      await userEvent.dblClick(row("b"));
+      await waitFor(() => expect(enlarged("w1")).toBe("b"));
+      expect(collectVisibleIds(root("w1"))).toEqual(["a", "b"]);
+    });
+
+    it("is no second click that ends a drag", async () => {
+      show();
+      const press = { button: 0, pointerId: 1, clientX: 10, clientY: 10 };
+      document.elementFromPoint = () => null;
+      fireEvent.click(row("a"), { detail: 1 });
+      fireEvent.pointerDown(row("a"), press);
+      fireEvent.pointerMove(window, { ...press, clientX: 40 });
+      fireEvent.pointerUp(window, press);
+      fireEvent.click(row("a"), { detail: 2 });
+      fireEvent.dblClick(row("a"), { detail: 2 });
+      await settled();
+      expect(enlarged("w1")).toBeFalsy();
+    });
+
+    it("needs both clicks on the same one, wherever the list has moved", async () => {
+      show();
+      fireEvent.click(row("c"), { detail: 1 });
+      fireEvent.click(row("a"), { detail: 2 });
+      fireEvent.dblClick(row("a"), { detail: 2 });
+      await waitFor(() =>
+        expect(useWorkspaceStore.getState().activeWorkspaceId).toBe("w1"),
+      );
+      await settled();
+      expect(enlarged("w1")).toBeFalsy();
+    });
+
+    it("has nothing to do for one that is alone, nor after a single click", async () => {
+      show();
+      await userEvent.dblClick(row("c"));
+      await settled();
+      expect(enlarged("w2")).toBeFalsy();
+      await userEvent.click(row("a"));
+      await settled();
+      expect(enlarged("w1")).toBeFalsy();
+    });
+  });
+
+  describe("of the agents", () => {
+    const ui = () => useUiStore.getState();
+    /** What fills the workspace whenever something changes while it is open. */
+    const watch = () => {
+      const seen: unknown[] = [];
+      const look = () => {
+        const { activeWorkspaceId } = useWorkspaceStore.getState();
+        if (activeWorkspaceId === "w1") seen.push(ui().focusedPanes.w1);
+      };
+      const stops = [useUiStore.subscribe(look), useWorkspaceStore.subscribe(look)];
+      return { seen, stop: () => stops.forEach((stop) => stop()) };
+    };
+
+    beforeEach(async () => {
+      await showSession("b");
+      await showSession("c");
+      useAttentionStore.setState({
+        waiting: { a: "blocked", b: "blocked", c: "blocked" },
+      });
+      useUiStore.setState({ sidebarView: "waiting" });
+    });
+
+    it("shows the one that is clicked alone, never those beside it", async () => {
+      show();
+      const { seen, stop } = watch();
+      await userEvent.click(row("a"));
+      await waitFor(() => expect(ui().focusedPanes.w1).toBe("a"));
+      await settled();
+      await userEvent.click(row("b"));
+      await waitFor(() => expect(ui().focusedPanes.w1).toBe("b"));
+      await settled();
+      stop();
+      expect(new Set(seen)).toEqual(new Set(["a", "b"]));
+      expect(useWorkspaceStore.getState().getWorkspace("w1")?.activePaneId).toBe("b");
+      expect(collectVisibleIds(root("w1"))).toEqual(["a", "b"]);
+    });
+
+    it("does so by the keyboard, and for a hidden one", async () => {
+      await hideSession("b");
+      show();
+      row("b").focus();
+      await userEvent.keyboard("{Enter}");
+      await waitFor(() => expect(ui().focusedPanes.w1).toBe("b"));
+      expect(collectVisibleIds(root("w1"))).toEqual(["a", "b"]);
+    });
+
+    it("keeps it large after a second click, and has a way back", async () => {
+      show();
+      await userEvent.click(row("a"));
+      await waitFor(() => expect(ui().focusedPanes.w1).toBe("a"));
+      await userEvent.click(row("a"));
+      await settled();
+      expect(ui().focusedPanes.w1).toBe("a");
+      await userEvent.dblClick(row("a"));
+      await settled();
+      expect(ui().focusedPanes.w1).toBeNull();
+    });
+
+    describe("while a change is still being saved", () => {
+      let release = () => {};
+      const large = () => ui().focusedPanes.w1;
+      const selected = () =>
+        useWorkspaceStore.getState().getWorkspace("w1")?.activePaneId;
+
+      beforeEach(async () => {
+        show();
+        await userEvent.click(row("a"));
+        await waitFor(() => expect(large()).toBe("a"));
+        const held = new Promise<void>((resolve) => (release = resolve));
+        useWorkspaceStore.getState().setApi({
+          saveWorkspace: async (record) => {
+            await held;
+            return record;
+          },
+        } as Partial<WorkspaceApi> as WorkspaceApi);
+        await userEvent.click(row("b"));
+      });
+
+      it("leaves the selected one large behind who goes on", async () => {
+        await userEvent.click(row("c"));
+        release();
+        await waitFor(() =>
+          expect(useWorkspaceStore.getState().activeWorkspaceId).toBe("w2"),
+        );
+        await settled();
+        expect([selected(), large()]).toEqual(["b", "b"]);
+      });
+
+      it("brings back the others for good after a double click", async () => {
+        await userEvent.dblClick(row("a"));
+        release();
+        await waitFor(() => expect(large()).toBeNull());
+        await settled();
+        expect([selected(), large()]).toEqual(["a", null]);
+      });
+    });
+
+    it("gives the keyboard to the terminal after the way back", async () => {
+      show();
+      render(
+        <div data-stopped-terminal="a">
+          <button type="button">In the terminal</button>
+        </div>,
+      );
+      const terminal = screen.getByText("In the terminal");
+      await userEvent.click(row("a"));
+      await waitFor(() => expect(terminal).toHaveFocus());
+      await userEvent.dblClick(row("a"));
+      await settled();
+      expect(ui().focusedPanes.w1).toBeNull();
+      expect(terminal).toHaveFocus();
+    });
   });
 
   it("opens a terminal in the workspace of the plus button", async () => {

@@ -7,7 +7,7 @@ import {
 } from "@/features/terminal/mayTakeKeyboard";
 import { revealTerminals, useUiStore } from "@/features/ui/uiStore";
 import { parseRoot } from "@/features/panes/parseRoot";
-import { setPaneHidden } from "@/features/panes/tree";
+import { collectVisibleIds, setPaneHidden } from "@/features/panes/tree";
 import {
   changeLayout,
   currentPane,
@@ -46,17 +46,18 @@ export function previousTerminal(): string | null {
 /**
  * Shows and selects a terminal wherever it is. Gives up when it was closed, or
  * when the user has selected something else meanwhile. In an editor to which
- * they have gone, they keep the keyboard.
+ * they have gone, they keep the keyboard. With `enlarges` it fills its workspace
+ * from the start, unless it is alone there.
  */
 export function openTerminal(
   sessionId: string,
-  { goesBack = false } = {},
+  { goesBack = false, enlarges = false } = {},
 ): Promise<void> {
   if (!goesBack) noteWhereFrom(sessionId);
-  return whileOpening(() => open(sessionId));
+  return whileOpening(() => open(sessionId, enlarges));
 }
 
-async function open(sessionId: string): Promise<void> {
+async function open(sessionId: string, enlarges: boolean): Promise<void> {
   const locate = () => {
     const found = findTerminal(
       useWorkspaceStore.getState().workspaces,
@@ -72,7 +73,7 @@ async function open(sessionId: string): Promise<void> {
     const found = await changeLayout(async () => {
       const current = superseded() ? null : locate();
       // Before its workspace is: that gives the keyboard to its selected pane.
-      if (current) await select(current);
+      if (current) await select(current, enlarges);
       return current;
     });
     if (!found || superseded()) return;
@@ -91,17 +92,28 @@ async function open(sessionId: string): Promise<void> {
   }
 }
 
-async function select({ leaf, workspace }: FoundTerminal): Promise<void> {
+async function select(
+  { leaf, workspace }: FoundTerminal,
+  enlarges: boolean,
+): Promise<void> {
   const ui = useUiStore.getState();
   const maximised = ui.focusedPanes[workspace.id];
-  if (maximised && maximised !== leaf.id) {
+  // One that is to be enlarged takes its place later, or those beside them would
+  // be seen for a moment.
+  if (maximised && maximised !== leaf.id && !enlarges) {
     ui.setFocusedPane(workspace.id, null);
   }
-  if (!leaf.hidden && workspace.activePaneId === leaf.id) return;
   const root = parseRoot(workspace.rootJson);
   const next = root && setPaneHidden(root, leaf.id, false);
   if (!next?.ok) return;
-  await useWorkspaceStore
-    .getState()
-    .saveWorkspace(toRecord(workspace, next.value, leaf.id));
+  if (leaf.hidden || workspace.activePaneId !== leaf.id) {
+    await useWorkspaceStore
+      .getState()
+      .saveWorkspace(toRecord(workspace, next.value, leaf.id));
+  }
+  // Also when the user has gone on meanwhile: it is the selected one there now.
+  if (enlarges) {
+    const isAlone = collectVisibleIds(next.value).length === 1;
+    ui.setFocusedPane(workspace.id, isAlone ? null : leaf.id);
+  }
 }

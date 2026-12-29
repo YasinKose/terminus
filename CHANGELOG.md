@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- A double click on a terminal in the list on the left shows it large: it fills the
+  workspace, as with **Focus pane**. Another double click brings back the terminals
+  beside it.
+- **My agents**: one click on an agent shows its terminal alone, without the others
+  of its workspace. A double click brings them back.
+
 ## 0.8.1 — 2026-12-29
 
 ### Fixed

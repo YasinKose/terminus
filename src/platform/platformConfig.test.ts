@@ -95,7 +95,7 @@ describe("desktop platform configuration", () => {
     );
 
     expect(packageJson.version).toBe("0.8.0");
-    expect(cargo).toMatch(/^version = "0\.7\.1"$/m);
+    expect(cargo).toMatch(/^version = "0\.8\.0"$/m);
     expect(cargo).toContain(
       'tauri = { version = "2", features = ["macos-private-api"] }',
     );

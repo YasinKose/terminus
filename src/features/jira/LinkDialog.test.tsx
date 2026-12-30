@@ -197,6 +197,7 @@ describe("the window that links a terminal to an issue", () => {
     it("links nothing when another one is chosen meanwhile", async () => {
       await show();
       await press("Enter");
+      expect(linkButton()).toHaveAttribute("aria-busy", "true");
       await userEvent.click(row("ABC-2"));
       expect(linkButton()).not.toHaveAttribute("aria-busy", "true");
       await answer("ABC-1", "ABC-2");
@@ -207,11 +208,31 @@ describe("the window that links a terminal to an issue", () => {
     it("links no other one when Jira does not have it", async () => {
       await show();
       await press("Enter");
+      expect(linkButton()).toHaveAttribute("aria-busy", "true");
       await answer("ABC-2");
+      expect(linkButton()).not.toHaveAttribute("aria-busy");
       expect(row("ABC-1")).toBeDisabled();
       expect(row("ABC-2")).toBeChecked();
       expect(linkIssue).not.toHaveBeenCalled();
       expect(dialog()).not.toBeNull();
+    });
+
+    it("links nothing after Escape", async () => {
+      await show();
+      await press("Enter");
+      expect(linkButton()).toHaveAttribute("aria-busy", "true");
+      await press("Escape");
+      await answer("ABC-1", "ABC-2");
+      expect(linkIssue).not.toHaveBeenCalled();
+    });
+
+    it("links nothing when the terminal is gone", async () => {
+      const { rerender } = await show();
+      await press("Enter");
+      expect(linkButton()).toHaveAttribute("aria-busy", "true");
+      rerender(<LinkDialog workspaces={[workspaceWith({ other: "x" })]} />);
+      await answer("ABC-1", "ABC-2");
+      expect(linkIssue).not.toHaveBeenCalled();
     });
 
     it("takes it from no terminal that got it meanwhile", async () => {
@@ -422,6 +443,9 @@ describe("the window that links a terminal to an issue", () => {
       await show();
       expect(screen.getByText(/“Old terminal”/)).toBeVisible();
       expect(screen.queryByRole("button", { name: "Link" })).toBeNull();
+      // Enter moves it from here too.
+      expect(row("ABC-1")).toHaveAccessibleDescription(/“Old terminal”/);
+      expect(row("ABC-2")).not.toHaveAccessibleDescription();
       await userEvent.click(screen.getByRole("button", { name: "Move here" }));
       expect(linkIssue).toHaveBeenCalledExactlyOnceWith(
         "t",

@@ -194,6 +194,7 @@ function LinkQuestion({
   const names = useId();
   const fieldId = useId();
   const underField = useId();
+  const ownerId = useId();
   return (
     <Dialog
       open
@@ -249,6 +250,9 @@ function LinkQuestion({
                   value={key}
                   checked={key === chosen}
                   disabled={!canBe(key)}
+                  aria-describedby={
+                    previous && key === chosen ? ownerId : undefined
+                  }
                   className="size-3.5 shrink-0 accent-primary outline-none"
                   // In WebKit, a click gives it no keyboard, and arrows go on
                   // from the one that has it.
@@ -356,7 +360,7 @@ function LinkQuestion({
           <Problem>{t("jira.link.refused")}</Problem>
         ) : null}
         {previous ? (
-          <p className="text-sm text-pretty">
+          <p id={ownerId} className="text-sm text-pretty">
             {t("jira.link.owner", { name: nameOf(previous) })}
           </p>
         ) : null}

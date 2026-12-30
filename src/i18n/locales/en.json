@@ -1464,7 +1464,8 @@
         "title": "Install the tool",
         "page": "Atlassian's page says how the tool is installed on this computer. If Terminus still does not find it afterwards, quit Terminus and open it again.",
         "about": "Homebrew installs the tool. If it asks in the terminal whether you trust this tool of Atlassian, press y to install it. Without Homebrew, Atlassian's page says how to install it.",
-        "runs": "“Install” opens a new terminal and runs this command there. When it is done, open Jira again.",
+        "aboutWindows": "winget, a part of Windows, installs the tool. If it asks about terms, read them; if you agree, press Y, then Enter. Without winget, download acli.exe from Atlassian's page into a folder in your PATH.",
+      "runs": "“Install” opens a new terminal and runs this command there. When it is done, open Jira again.",
         "run": "Install",
         "openPage": "Open the installation page"
       },

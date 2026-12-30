@@ -121,7 +121,7 @@ fn open_session_with_channel(
         .map(str::trim)
         .filter(|s| !s.is_empty())
     {
-        crate::tmux::tmux_profile(session_name, &project_root, state.login_environment())?
+        crate::tmux::tmux_profile(session_name, &project_root, &state.login_environment())?
     } else {
         let mut profile = state.with_repository(app, |repo| {
             Ok(repo
@@ -134,7 +134,7 @@ fn open_session_with_channel(
         }
         profile
     };
-    let login_env = state.login_environment();
+    let login_env = &state.login_environment();
     let resolved = resolve_profile(ResolveProfileInput {
         profile: &profile,
         project_root: &project_root,

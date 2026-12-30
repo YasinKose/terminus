@@ -1,4 +1,5 @@
-use std::collections::{BTreeMap, HashMap};
+use std::borrow::Cow;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use crate::persistence::ProfileRecord;
@@ -27,6 +28,54 @@ impl LoginEnvironment {
 
     pub fn as_map(&self) -> &HashMap<String, String> {
         &self.vars
+    }
+
+    /// As a program would get it that starts now: with what was installed since
+    /// Terminus has started. Only Windows says so without a new login.
+    pub fn as_of_now(&self) -> Cow<'_, Self> {
+        #[cfg(windows)]
+        let paths = crate::platform::registered_paths();
+        #[cfg(not(windows))]
+        let paths = Vec::new();
+        self.with_folders_of(&paths)
+    }
+
+    /// `paths` are such as PATH is. Their folders that it does not have yet come
+    /// after its own, whose order decides which of two programs is meant.
+    fn with_folders_of(&self, paths: &[String]) -> Cow<'_, Self> {
+        // Somebody can have typed the same folder in another way.
+        let name_of = |folder: &PathBuf| {
+            let name = folder.to_string_lossy();
+            let name = name.trim_end_matches(std::path::is_separator);
+            if cfg!(windows) {
+                name.to_lowercase()
+            } else {
+                name.to_owned()
+            }
+        };
+        let path = self.get("PATH").unwrap_or_default();
+        let mut known: HashSet<String> = std::env::split_paths(path)
+            .map(|dir| name_of(&dir))
+            .collect();
+        let new: Vec<PathBuf> = paths
+            .iter()
+            .flat_map(std::env::split_paths)
+            .filter(|dir| dir.is_absolute() && known.insert(name_of(dir)))
+            .collect();
+        let new = std::env::join_paths(new).ok();
+        let Some(new) = new.and_then(|new| new.into_string().ok()) else {
+            return Cow::Borrowed(self);
+        };
+        if new.is_empty() {
+            return Cow::Borrowed(self);
+        }
+        let separator = if cfg!(windows) { ";" } else { ":" };
+        let is_open = path.is_empty() || path.ends_with(separator);
+        let between = if is_open { "" } else { separator };
+        let path = format!("{path}{between}{new}");
+        let mut now = self.clone();
+        set_env_value(&mut now.vars, "PATH".to_owned(), path);
+        Cow::Owned(now)
     }
 }
 
@@ -265,8 +314,57 @@ fn apply_term_defaults(vars: &mut HashMap<String, String>) {
 
 #[cfg(test)]
 mod tests {
-    use super::apply_term_defaults;
+    use super::{apply_term_defaults, LoginEnvironment};
+    use std::borrow::Cow;
     use std::collections::HashMap;
+
+    fn joined(folders: &[&str]) -> String {
+        let folders = folders.iter().map(|name| {
+            let root = if cfg!(windows) { r"C:\" } else { "/" };
+            format!("{root}{name}")
+        });
+        let path = std::env::join_paths(folders).unwrap();
+        path.into_string().unwrap()
+    }
+
+    fn with_path(path: &str) -> LoginEnvironment {
+        // As Windows writes it.
+        let name = if cfg!(windows) { "Path" } else { "PATH" };
+        LoginEnvironment::from_map(HashMap::from([(name.to_owned(), path.to_owned())]))
+    }
+
+    #[test]
+    fn has_the_folders_of_what_was_installed_after_the_start() {
+        let env = with_path(&joined(&["b", "a"]));
+        let now = env.with_folders_of(&[joined(&["a", "c"]), joined(&["d", "b", "c"])]);
+        assert_eq!(now.get("PATH"), Some(&*joined(&["b", "a", "c", "d"])));
+        let paths = now
+            .iter()
+            .filter(|(name, _)| name.eq_ignore_ascii_case("path"));
+        assert_eq!(paths.count(), 1);
+
+        let empty = LoginEnvironment::from_map(HashMap::new());
+        let now = empty.with_folders_of(&[joined(&["a"])]);
+        assert_eq!(now.get("PATH"), Some(&*joined(&["a"])));
+    }
+
+    #[test]
+    fn stays_the_same_when_nothing_was_installed() {
+        let separator = std::path::MAIN_SEPARATOR;
+        let path = joined(&["b", "a"]);
+        let env = with_path(&path);
+        let elsewhere = format!("{}{separator}", joined(&["a"]));
+        // One that is not a whole path would be another one in each place.
+        for known in [vec![], vec![path, elsewhere], vec!["c".into(), "".into()]] {
+            let now = env.with_folders_of(&known);
+            assert!(matches!(now, Cow::Borrowed(_)), "{known:?}");
+        }
+        #[cfg(windows)]
+        assert!(matches!(
+            env.with_folders_of(&[r"c:\B;C:\A\".into()]),
+            Cow::Borrowed(_)
+        ));
+    }
 
     #[test]
     fn tells_claude_that_images_can_be_drawn_unless_the_profile_says_no() {

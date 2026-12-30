@@ -1461,7 +1461,8 @@
         "title": "Aracı kurun",
         "page": "Aracın bu bilgisayara nasıl kurulacağı Atlassian'ın sayfasında yazar. Kurduktan sonra Terminus onu yine bulamazsa Terminus'u kapatıp yeniden açın.",
         "about": "Aracı Homebrew kurar. Atlassian'ın bu aracına güvenip güvenmediğinizi terminalde sorarsa kurmak için y'ye basın. Homebrew yoksa kurulum Atlassian'ın sayfasında yazar.",
-        "runs": "“Kur” yeni bir terminal açar ve bu komutu orada çalıştırır. Bitince Jira'yı yeniden açın.",
+        "aboutWindows": "Kurulumu Windows'un winget aracı yapar. Koşulları sorarsa okuyun; kabul ediyorsanız Y'ye, sonra Enter'a basın. winget yoksa acli.exe'yi Atlassian'ın sayfasından indirip PATH'teki bir klasöre koyun.",
+      "runs": "“Kur” yeni bir terminal açar ve bu komutu orada çalıştırır. Bitince Jira'yı yeniden açın.",
         "run": "Kur",
         "openPage": "Kurulum sayfasını aç"
       },

@@ -20,12 +20,21 @@
   beside it.
 - **My agents**: one click on an agent shows its terminal alone, without the others
   of its workspace. A double click brings them back.
+- **Windows:** the Jira view installs Atlassian's `acli` with a button, as on macOS.
+  It shows the `winget` command that it runs in a new terminal. Until now it only
+  opened a page whose steps put the tool where Terminus did not find it.
 
 ### Changed
 
 - In a very narrow terminal, the button that splits it to the right does not come
   any more, so that the X always has room. The menu of the right mouse button and
   the keys still split it.
+
+### Fixed
+
+- **Windows:** a program that you install while Terminus is open is found in the
+  terminals that you open afterwards, and `acli` in the Jira view. Until now you had
+  to quit Terminus and open it again.
 
 ## 0.8.1 — 2026-12-29
 

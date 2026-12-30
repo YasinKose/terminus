@@ -14,14 +14,43 @@ import { detectDesktopPlatform } from "@/platform/detection";
 import { neededStep, useJiraStore } from "./jiraStore";
 import { reasonOf } from "./reasonOf";
 
-/**
- * With the whole name, Homebrew also adds the list of Atlassian. From version 7 on
- * it must be told that this tool in it is trusted, and asks for that itself.
- */
-const INSTALL_COMMAND = "brew install atlassian/acli/acli";
-const LOGIN_COMMAND = "acli jira auth login --web";
-const INSTALL_PAGE =
-  "https://developer.atlassian.com/cloud/acli/guides/how-to-get-started/";
+const GUIDES = "https://developer.atlassian.com/cloud/acli/guides";
+
+type SetupCommands = {
+  /** None where Atlassian's page has to say it. */
+  install?: { command: string; about: "about" | "aboutWindows" };
+  login: string;
+  page: string;
+};
+
+/** What the user runs to get the tool of Atlassian, on this computer. */
+function setupCommands(): SetupCommands {
+  const login = "acli jira auth login --web";
+  switch (detectDesktopPlatform()) {
+    case "macos":
+      return {
+        // With the whole name, Homebrew also adds the list of Atlassian. From
+        // version 7 on it must be told that this tool in it is trusted, and asks
+        // for that itself.
+        install: { command: "brew install atlassian/acli/acli", about: "about" },
+        login,
+        page: `${GUIDES}/how-to-get-started/`,
+      };
+    case "windows":
+      return {
+        // With ".exe" they are also found in a terminal that is inside WSL.
+        install: {
+          command:
+            "winget.exe install --id Atlassian.AtlassianCLI --exact --source winget",
+          about: "aboutWindows",
+        },
+        login: "acli.exe jira auth login --web",
+        page: `${GUIDES}/install-windows/`,
+      };
+    default:
+      return { login, page: `${GUIDES}/how-to-get-started/` };
+  }
+}
 
 /** Stands in the Jira view until there is something to show. */
 export function Setup() {
@@ -112,16 +141,17 @@ function Step({
 function Install() {
   const { t } = useTranslation();
   const hasWorkspace = useHasWorkspace();
-  if (detectDesktopPlatform() === "macos") {
+  const { install } = setupCommands();
+  if (install) {
     return (
       <>
         <p>
-          {t("jira.setup.install.about")}{" "}
+          {t(`jira.setup.install.${install.about}`)}{" "}
           {t(hasWorkspace ? "jira.setup.install.runs" : "jira.setup.noWorkspace")}
         </p>
-        <Shown command={INSTALL_COMMAND} />
+        <Shown command={install.command} />
         <Action>
-          <InstallButtons />
+          <InstallButtons command={install.command} />
         </Action>
       </>
     );
@@ -136,16 +166,22 @@ function Install() {
   );
 }
 
-function InstallButtons({ className }: { className?: string }) {
+function InstallButtons({
+  command,
+  className,
+}: {
+  command: string;
+  className?: string;
+}) {
   const { t } = useTranslation();
   return (
     <>
       <RunButton
-        command={INSTALL_COMMAND}
+        command={command}
         label={t("jira.setup.install.run")}
         className={className}
       />
-      <CopyButton command={INSTALL_COMMAND} className={className} />
+      <CopyButton command={command} className={className} />
       <InstallPageButton variant="outline" className={className} />
     </>
   );
@@ -165,7 +201,7 @@ function InstallPageButton({
       size="sm"
       variant={variant}
       className={className}
-      onClick={() => openWebUrl(INSTALL_PAGE)}
+      onClick={() => openWebUrl(setupCommands().page)}
     >
       {t("jira.setup.install.openPage")}
     </Button>
@@ -205,7 +241,7 @@ function Login() {
   return (
     <>
       <p>{t(hasWorkspace ? "jira.setup.runs" : "jira.setup.noWorkspace")}</p>
-      <Shown command={LOGIN_COMMAND} />
+      <Shown command={setupCommands().login} />
       <Action>
         <LoginButton />
       </Action>
@@ -288,14 +324,15 @@ function RunButton({
 
 function LoginButton({ className }: { className?: string }) {
   const { t } = useTranslation();
+  const { login } = setupCommands();
   return useHasWorkspace() ? (
     <RunButton
-      command={LOGIN_COMMAND}
+      command={login}
       label={t("jira.setup.login.run")}
       className={className}
     />
   ) : (
-    <CopyButton command={LOGIN_COMMAND} className={className} />
+    <CopyButton command={login} className={className} />
   );
 }
 
@@ -308,20 +345,21 @@ export function Reconnect({
   /** Of each button. */
   className?: string;
 }) {
-  if (step === "install" && detectDesktopPlatform() !== "macos") {
+  const { install, login } = setupCommands();
+  if (step === "install" && !install) {
     return <InstallPageButton className={className} />;
   }
-  const isInstall = step === "install";
+  const toInstall = step === "install" ? install?.command : undefined;
   return (
     <>
       <code
         translate="no"
         className="min-w-0 font-mono text-[12px] break-words text-muted-foreground select-text"
       >
-        {isInstall ? INSTALL_COMMAND : LOGIN_COMMAND}
+        {toInstall ?? login}
       </code>
-      {isInstall ? (
-        <InstallButtons className={className} />
+      {toInstall ? (
+        <InstallButtons command={toInstall} className={className} />
       ) : (
         <LoginButton className={className} />
       )}

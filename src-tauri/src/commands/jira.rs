@@ -18,7 +18,7 @@ pub async fn jira_check(
     number: u64,
 ) -> Result<JiraContext, ErrorPayload> {
     blocking(state, move |state| {
-        state.jira().check(state.login_environment(), number)
+        state.jira().check(&state.login_environment(), number)
     })
     .await
 }
@@ -34,7 +34,7 @@ pub async fn jira_list(
     number: u64,
 ) -> Result<JiraPage, ErrorPayload> {
     blocking(state, move |state| {
-        let env = state.login_environment();
+        let env = &state.login_environment();
         state.jira().list(env, &context, tab, force, number)
     })
     .await
@@ -49,7 +49,7 @@ pub async fn jira_issue(
     number: u64,
 ) -> Result<JiraIssue, ErrorPayload> {
     blocking(state, move |state| {
-        let env = state.login_environment();
+        let env = &state.login_environment();
         state.jira().issue(env, &context, &key, number)
     })
     .await
@@ -65,7 +65,7 @@ pub async fn jira_titles(
     number: u64,
 ) -> Result<Vec<JiraRef>, ErrorPayload> {
     blocking(state, move |state| {
-        let env = state.login_environment();
+        let env = &state.login_environment();
         state.jira().titles(env, &context, &keys, number)
     })
     .await
@@ -80,7 +80,7 @@ pub async fn jira_statuses(
     number: u64,
 ) -> Result<Vec<JiraStatus>, ErrorPayload> {
     blocking(state, move |state| {
-        let env = state.login_environment();
+        let env = &state.login_environment();
         state.jira().statuses(env, &context, &key, number)
     })
     .await
@@ -98,7 +98,7 @@ pub async fn jira_move(
     number: u64,
 ) -> Result<JiraStatus, ErrorPayload> {
     blocking(state, move |state| {
-        let env = state.login_environment();
+        let env = &state.login_environment();
         state.jira().change(env, &context, &key, &status, number)
     })
     .await

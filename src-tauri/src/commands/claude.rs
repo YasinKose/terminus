@@ -107,7 +107,7 @@ impl DefaultShell {
             });
         };
         Ok(Self {
-            env: resolve_env(&profile, state.login_environment())?,
+            env: resolve_env(&profile, &state.login_environment())?,
             // One that cannot be read is told when a terminal opens with it.
             args: serde_json::from_str(&profile.args_json).unwrap_or_default(),
             executable: profile.executable,

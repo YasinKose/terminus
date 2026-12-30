@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
@@ -85,8 +86,9 @@ impl AppState {
         &self.git_roots
     }
 
-    pub fn login_environment(&self) -> &LoginEnvironment {
-        self.login_env.get_or_init(capture_login_environment)
+    pub fn login_environment(&self) -> Cow<'_, LoginEnvironment> {
+        let from_start = self.login_env.get_or_init(capture_login_environment);
+        from_start.as_of_now()
     }
 
     pub fn database_path(&self, app: &AppHandle) -> Result<PathBuf, AppError> {

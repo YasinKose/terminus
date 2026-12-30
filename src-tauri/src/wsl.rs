@@ -12,14 +12,13 @@ use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
 use uuid::Uuid;
-use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_SZ};
 use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
 use crate::linux::{
     ask_for_facts, run_as_user, Facts, Process, Prompt, Shell, FIND_PROMPT, FIND_SHELL,
 };
 use crate::pipes::said_by;
-use crate::platform::{env_value, set_env_value, without_verbatim_prefix};
+use crate::platform::{env_value, set_env_value, text_of_user, without_verbatim_prefix};
 use crate::pty::ResolvedProfile;
 use crate::AppError;
 
@@ -226,30 +225,8 @@ fn with_system(args: &[String], default: impl FnOnce() -> Option<String>) -> Opt
 /// The system that `wsl.exe` opens by itself.
 fn default_system() -> Option<String> {
     const SYSTEMS: &str = r"Software\Microsoft\Windows\CurrentVersion\Lxss";
-    let id = registry_text(SYSTEMS, "DefaultDistribution")?;
-    registry_text(&format!(r"{SYSTEMS}\{id}"), "DistributionName")
-}
-
-fn registry_text(key: &str, name: &str) -> Option<String> {
-    let wide = |text: &str| -> Vec<u16> { text.encode_utf16().chain([0]).collect() };
-    let mut text = [0_u16; 512];
-    let mut bytes = std::mem::size_of_val(&text) as u32;
-    // SAFETY: both names end with a zero, and `bytes` is the size of `text`,
-    // which gets a text that ends with a zero, or nothing.
-    let result = unsafe {
-        RegGetValueW(
-            HKEY_CURRENT_USER,
-            wide(key).as_ptr(),
-            wide(name).as_ptr(),
-            RRF_RT_REG_SZ,
-            std::ptr::null_mut(),
-            text.as_mut_ptr().cast(),
-            &mut bytes,
-        )
-    };
-    let length = text.iter().position(|unit| *unit == 0)?;
-    let text = String::from_utf16(&text[..length]).ok()?;
-    (result == 0 && !text.is_empty()).then_some(text)
+    let id = text_of_user(SYSTEMS, "DefaultDistribution")?;
+    text_of_user(&format!(r"{SYSTEMS}\{id}"), "DistributionName")
 }
 
 /// The variables of a profile that go along into Linux, with the one that names

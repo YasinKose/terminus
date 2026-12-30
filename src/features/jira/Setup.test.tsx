@@ -13,8 +13,17 @@ import { Reconnect, Setup } from "./Setup";
 vi.mock("@/lib/tauri/clipboard", () => ({ copyText: vi.fn(async () => true) }));
 vi.mock("@/lib/tauri/links", () => ({ openWebUrl: vi.fn() }));
 
-const INSTALL = "brew install atlassian/acli/acli";
+const INSTALL = {
+  macos: "brew install atlassian/acli/acli",
+  // Inside WSL the programs of Windows are found only with their whole names.
+  windows: "winget.exe install --id Atlassian.AtlassianCLI --exact --source winget",
+};
 const LOGIN = "acli jira auth login --web";
+const WINDOWS_LOGIN = "acli.exe jira auth login --web";
+const PAGE = {
+  macos: "https://developer.atlassian.com/cloud/acli/guides/how-to-get-started/",
+  windows: "https://developer.atlassian.com/cloud/acli/guides/install-windows/",
+};
 
 const runInNewTerminal = vi.fn(async () => undefined);
 
@@ -53,25 +62,30 @@ describe("Setup", () => {
     expect(runInNewTerminal).toHaveBeenCalledExactlyOnceWith("w1", LOGIN);
   });
 
+  const inNotice = (platform: detection.DesktopPlatform) => {
+    vi.spyOn(detection, "detectDesktopPlatform").mockReturnValue(platform);
+    return render(<Reconnect step="install" />);
+  };
   describe.each([
-    ["on the page", () => show("JIRA_MISSING")],
-    [
-      "in a notice",
-      () => {
-        vi.spyOn(detection, "detectDesktopPlatform").mockReturnValue("macos");
-        return render(<Reconnect step="install" />);
-      },
-    ],
-  ])("the installation %s", (_where, showIt) => {
+    ["on the page", "macos", () => show("JIRA_MISSING")],
+    ["in a notice", "macos", () => inNotice("macos")],
+    ["on the page", "windows", () => show("JIRA_MISSING", "windows")],
+    ["in a notice", "windows", () => inNotice("windows")],
+  ] as const)("the installation %s of %s", (_where, platform, showIt) => {
     it("runs the one line that is shown", async () => {
       const { container } = showIt();
       const shown = [...container.querySelectorAll("code")];
-      expect(shown.map(({ textContent }) => textContent)).toEqual([INSTALL]);
+      expect(shown.map(({ textContent }) => textContent)).toEqual([
+        INSTALL[platform],
+      ]);
       expect(runInNewTerminal).not.toHaveBeenCalled();
 
       await act(async () => fireEvent.click(button("Install")));
 
-      expect(runInNewTerminal).toHaveBeenCalledExactlyOnceWith("w1", INSTALL);
+      expect(runInNewTerminal).toHaveBeenCalledExactlyOnceWith(
+        "w1",
+        INSTALL[platform],
+      );
     });
 
     it.each(["w1", null])(
@@ -85,13 +99,11 @@ describe("Setup", () => {
 
         await act(async () => fireEvent.click(button("Copy command")));
 
-        expect(copyText).toHaveBeenCalledExactlyOnceWith(INSTALL);
+        expect(copyText).toHaveBeenCalledExactlyOnceWith(INSTALL[platform]);
         expect(button("Copied")).toBeVisible();
-        // For who has no Homebrew.
+        // For who has no Homebrew or winget.
         fireEvent.click(button("Open the installation page"));
-        expect(openWebUrl).toHaveBeenCalledExactlyOnceWith(
-          "https://developer.atlassian.com/cloud/acli/guides/how-to-get-started/",
-        );
+        expect(openWebUrl).toHaveBeenCalledExactlyOnceWith(PAGE[platform]);
         expect(runInNewTerminal).not.toHaveBeenCalled();
       },
     );
@@ -151,7 +163,7 @@ describe("Setup", () => {
   );
 
   it("says that it looks again also where no command is offered", () => {
-    show("JIRA_MISSING", "windows");
+    show("JIRA_MISSING", "linux");
     act(() => useJiraStore.setState({ pending: { check: 1 } }));
     expect(currentStep()).toHaveTextContent("Connecting to Jira…");
     expect(button("Open the installation page")).toBeEnabled();
@@ -165,7 +177,14 @@ describe("Setup", () => {
     expect(button("Copy command")).toBeVisible();
   });
 
-  it.each(["windows", "linux", "unknown"] as const)(
+  it("logs in with the whole name of the program on Windows", async () => {
+    show("JIRA_AUTH", "windows");
+    expect(screen.getByText(WINDOWS_LOGIN)).toBeVisible();
+    await act(async () => fireEvent.click(button("Log in")));
+    expect(runInNewTerminal).toHaveBeenCalledExactlyOnceWith("w1", WINDOWS_LOGIN);
+  });
+
+  it.each(["linux", "unknown"] as const)(
     "on %s opens the page of Atlassian, and logs in the same way",
     async (platform) => {
       useWorkspaceStore.setState({ activeWorkspaceId: null });

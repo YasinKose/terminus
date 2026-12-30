@@ -138,20 +138,95 @@ describe("the window that links a terminal to an issue", () => {
     expect(row("ABC-1")).toBeChecked();
     expect(row("ABC-1")).toHaveFocus();
     expect(row("ABC-1")).toHaveAccessibleName(/7 times/);
-    expect(linkButton()).toBeDisabled();
+    expect(row("ABC-1")).toHaveAccessibleName(/Reading its title/);
     expect(api.titles).toHaveBeenCalledExactlyOnceWith(
       jiraContext(),
       ["ABC-1", "ABC-2", "ABC-3", "ABC-4", "ABC-5"],
       expect.any(Number),
     );
-    await press("Enter");
-    expect(linkIssue).not.toHaveBeenCalled();
 
     await act(async () =>
       titles.resolve([{ key: "ABC-1", title: "Refund twice" }]),
     );
     expect(row("ABC-1")).toHaveAccessibleName(/Refund twice/);
-    expect(linkButton()).toBeEnabled();
+    expect(screen.queryByText("Reading its title…")).toBeNull();
+    expect(linkIssue).not.toHaveBeenCalled();
+  });
+
+  // Jira takes some seconds, and the user knows by the number what is meant.
+  describe("before the titles are there", () => {
+    let titles: ReturnType<typeof later<JiraRef[]>>;
+    beforeEach(() => {
+      titles = later<JiraRef[]>();
+      api.titles.mockReturnValueOnce(titles.promise);
+    });
+    const answer = (...keys: string[]) =>
+      act(async () => titles.resolve(keys.map(titled)));
+
+    it.each([
+      ["the button", () => userEvent.click(linkButton())],
+      ["Enter", () => press("Enter")],
+    ])("links the chosen one with %s, once it has its title", async (_by, go) => {
+      await show();
+      await userEvent.click(row("ABC-2"));
+      expect(linkButton()).toBeEnabled();
+      await go();
+      expect(linkIssue).not.toHaveBeenCalled();
+      expect(linkButton()).toHaveAttribute("aria-busy", "true");
+
+      await answer("ABC-1", "ABC-2");
+      expect(linkIssue).toHaveBeenCalledExactlyOnceWith(
+        "t",
+        titled("ABC-2"),
+        null,
+      );
+      expect(dialog()).toBeNull();
+    });
+
+    it("can be asked even before it is known whose Jira it is", async () => {
+      const check = later<JiraContext>();
+      api.check.mockReturnValueOnce(check.promise);
+      await show();
+      await userEvent.click(row("ABC-2"));
+      await press("Enter");
+      await act(async () => check.resolve(jiraContext()));
+      await answer("ABC-1", "ABC-2");
+      expect(linkIssue.mock.lastCall![1]).toEqual(titled("ABC-2"));
+    });
+
+    it("links nothing when another one is chosen meanwhile", async () => {
+      await show();
+      await press("Enter");
+      await userEvent.click(row("ABC-2"));
+      expect(linkButton()).not.toHaveAttribute("aria-busy", "true");
+      await answer("ABC-1", "ABC-2");
+      expect(linkIssue).not.toHaveBeenCalled();
+      expect(dialog()).not.toBeNull();
+    });
+
+    it("links no other one when Jira does not have it", async () => {
+      await show();
+      await press("Enter");
+      await answer("ABC-2");
+      expect(row("ABC-1")).toBeDisabled();
+      expect(row("ABC-2")).toBeChecked();
+      expect(linkIssue).not.toHaveBeenCalled();
+      expect(dialog()).not.toBeNull();
+    });
+
+    it("takes it from no terminal that got it meanwhile", async () => {
+      await show();
+      await press("Enter");
+      act(() =>
+        useSessionMemory.setState((state) => ({
+          entries: { ...state.entries, other: { jira: titled("ABC-1") } },
+        })),
+      );
+      await answer("ABC-1", "ABC-2");
+      expect(useSessionMemory.getState().entries.t.jira).toBeUndefined();
+      expect(screen.getByRole("alert")).toHaveTextContent(/Not linked/);
+      expect(screen.getByRole("button", { name: "Move here" })).toBeEnabled();
+    });
   });
 
   it("chooses the issue that the button has named", async () => {
@@ -254,6 +329,18 @@ describe("the window that links a terminal to an issue", () => {
       );
     });
 
+    it("tells of Enter only who needs the field", async () => {
+      await show();
+      // Else it looks as if one of the list had to be typed as well.
+      expect(field()).not.toHaveAccessibleDescription();
+      await userEvent.type(field(), "abc-7");
+      expect(field()).toHaveAccessibleDescription(/Enter/);
+      cleanup();
+      said = {};
+      await show();
+      expect(field()).toHaveAccessibleDescription(/Enter/);
+    });
+
     it("can be typed on a Turkish keyboard", async () => {
       await show();
       await userEvent.type(field(), "WİN-3{Enter}");
@@ -351,7 +438,7 @@ describe("the window that links a terminal to an issue", () => {
       api.titles.mockReturnValueOnce(later<JiraRef[]>().promise);
       await show();
       expect(screen.getByText(/“Old terminal”/)).toBeVisible();
-      expect(screen.getByRole("button", { name: "Move here" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Move here" })).toBeEnabled();
     });
 
     it("is taken from nobody unseen", async () => {
@@ -439,12 +526,35 @@ describe("the window that links a terminal to an issue", () => {
       api.titles.mockRejectedValueOnce(jiraError("JIRA_CONTEXT"));
       await show();
       expect(screen.getByRole("alert")).toHaveTextContent("acli said");
-      expect(linkButton()).toBeDisabled();
+      expect(screen.queryByText("Reading its title…")).toBeNull();
       api.check.mockResolvedValue(jiraContext(2));
       await userEvent.click(screen.getByRole("button", { name: "Retry" }));
       expect(await screen.findByText("Title of ABC-1")).toBeInTheDocument();
       expect(screen.queryByRole("alert")).toBeNull();
       expect(api.titles.mock.lastCall![0]).toEqual(jiraContext(2));
+      expect(linkIssue).not.toHaveBeenCalled();
+    });
+
+    it("tries again for the one that is to be linked", async () => {
+      api.titles.mockRejectedValueOnce(jiraError("JIRA_CONTEXT"));
+      await show();
+      await userEvent.click(row("ABC-2"));
+      await userEvent.click(linkButton());
+      await waitFor(() => expect(dialog()).toBeNull());
+      expect(api.check).toHaveBeenCalledTimes(2);
+      expect(linkIssue.mock.lastCall![1]).toEqual(titled("ABC-2"));
+    });
+
+    it("links nothing later when it fails again", async () => {
+      api.titles
+        .mockRejectedValueOnce(jiraError("JIRA_CONTEXT"))
+        .mockRejectedValueOnce(jiraError("JIRA_CONTEXT"));
+      await show();
+      await userEvent.click(linkButton());
+      expect(await screen.findByRole("alert")).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+      expect(await screen.findByText("Title of ABC-1")).toBeInTheDocument();
+      expect(linkIssue).not.toHaveBeenCalled();
     });
   });
 

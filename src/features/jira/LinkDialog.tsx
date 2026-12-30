@@ -20,7 +20,11 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { findTerminal } from "@/features/notifications/findTerminal";
-import { terminalOf, useSessionMemory } from "@/features/sessions/sessionMemory";
+import {
+  terminalOf,
+  useSessionMemory,
+  type JiraLink,
+} from "@/features/sessions/sessionMemory";
 import { currentSessionTitle } from "@/features/sessions/sessionTitle";
 import { useSettingsStore } from "@/features/settings/settingsStore";
 import { focusTerminal } from "@/features/terminal/focusTerminal";
@@ -77,6 +81,14 @@ function LinkQuestion({
   const [isNoKey, setIsNoKey] = useState(false);
   /** The issue that could not be linked, as something had changed. */
   const [refused, setRefused] = useState<string | null>(null);
+  /**
+   * The one to link as soon as its title is there, and the terminal that had it
+   * when the user said so. Jira takes some seconds for the titles.
+   */
+  const [asked, setAsked] = useState<{
+    key: string;
+    previous: string | null;
+  } | null>(null);
 
   useEffect(() => {
     let isCurrent = true;
@@ -112,15 +124,17 @@ function LinkQuestion({
   const chosen = isTyping
     ? other
     : (choices.find((key) => key === picked) ?? choices[0] ?? null);
+  // What comes up in the terminal is taken for one of the known Jira, until it is
+  // known whose Jira this is.
+  const from = context?.site ?? (isTyping ? undefined : site);
   const issue =
-    context && chosen && canBe(chosen)
-      ? { site: context.site, key: chosen }
-      : null;
+    from && chosen && canBe(chosen) ? { site: from, key: chosen } : null;
   const title = issue && titles[issue.key];
   const link = issue && title ? { ...issue, title } : null;
   // Said before it can be moved, so that nobody does so without having seen it.
   const owner = issue && terminalOf(entries, issue);
   const previous = owner === sessionId ? null : owner;
+  const isAsked = asked !== null && asked.key === chosen && !error;
   const step = neededStep(error);
 
   const nameOf = (id: string) => {
@@ -128,12 +142,26 @@ function LinkQuestion({
     return leaf ? currentSessionTitle(leaf) : t("terminal.defaultTitle");
   };
   const close = () => useUiStore.getState().setLinking(null);
-  const confirm = () => {
-    if (!link) return;
+  const finish = (link: JiraLink, previous: string | null) => {
     const { linkIssue } = useSessionMemory.getState();
-    if (linkIssue(sessionId, link, previous)) close();
-    else setRefused(link.key);
+    if (linkIssue(sessionId, link, previous)) return close();
+    setRefused(link.key);
+    setAsked(null);
   };
+  const confirm = () => {
+    if (link) return finish(link, previous);
+    // The user can have mistyped the number, so its title is shown first.
+    if (!issue || isTyping) return;
+    setPicked(issue.key);
+    setAsked({ key: issue.key, previous });
+    if (error) again();
+  };
+  // Each time, as every part of it can be the last one to come.
+  useEffect(() => {
+    if (!asked) return;
+    if (error) setAsked(null);
+    else if (isAsked && link) finish(link, asked.previous);
+  });
   const readTyped = () => {
     const key = canonicalKey(typed.trim());
     const isKey = ISSUE_KEY.test(key);
@@ -231,13 +259,16 @@ function LinkQuestion({
                     setOther(null);
                     setIsNoKey(false);
                     setRefused(null);
+                    setAsked(null);
                   }}
                 />
                 <span translate="no" className="shrink-0 tabular-nums">
                   {key}
                 </span>{" "}
                 <span className="min-w-0 flex-1 truncate text-muted-foreground">
-                  {canBe(key) ? titles[key] : t("jira.link.missing")}
+                  {!canBe(key)
+                    ? t("jira.link.missing")
+                    : (titles[key] ?? (error ? null : t("jira.link.reading")))}
                 </span>{" "}
                 <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
                   {t("jira.link.times", { count: times })}
@@ -271,6 +302,7 @@ function LinkQuestion({
               setOther(null);
               setIsNoKey(false);
               setRefused(null);
+              setAsked(null);
             }}
           />
           <p
@@ -284,7 +316,9 @@ function LinkQuestion({
             {isNoKey ? (
               t("jira.link.noKey")
             ) : !other ? (
-              t("jira.link.hint")
+              isTyping || offered?.length === 0 ? (
+                t("jira.link.hint")
+              ) : null
             ) : !canBe(other) ? (
               t("jira.link.missingOther", { key: other })
             ) : titles[other] ? (
@@ -336,7 +370,13 @@ function LinkQuestion({
           <Button type="button" variant="outline" onClick={close}>
             {t("common.actions.cancel")}
           </Button>
-          <Button type="button" disabled={!link} onClick={confirm}>
+          <Button
+            type="button"
+            disabled={isTyping ? !link : !issue}
+            aria-busy={isAsked || undefined}
+            onClick={confirm}
+          >
+            {isAsked ? <Spinner className="text-primary-foreground" /> : null}
             {t(previous ? "jira.link.move" : "jira.link.confirm")}
           </Button>
         </DialogFooter>

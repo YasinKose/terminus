@@ -36,6 +36,12 @@
   terminals that you open afterwards, and `acli` in the Jira view. Until now you had
   to quit Terminus and open it again.
 
+### Security
+
+- **Linux:** two packages that Terminus uses for notifications are updated, as
+  messages from other programs could disturb them (RUSTSEC-2026-0740 and
+  RUSTSEC-2026-0741).
+
 ## 0.8.1 — 2026-12-29
 
 ### Fixed

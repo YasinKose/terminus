@@ -1,6 +1,16 @@
+import { homeDir } from "@tauri-apps/api/path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { addTerminal } from "@/features/sessions/sessionActions";
+import { reportError } from "@/lib/errors";
 import type { Snippet, SnippetsApi } from "@/lib/tauri/snippets";
 import { useSnippetStore } from "./snippetStore";
+
+vi.mock("@tauri-apps/api/path", () => ({ homeDir: vi.fn() }));
+vi.mock("@/features/sessions/sessionActions", () => ({ addTerminal: vi.fn() }));
+vi.mock("@/lib/errors", async (original) => ({
+  ...(await original<typeof import("@/lib/errors")>()),
+  reportError: vi.fn(),
+}));
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -50,6 +60,34 @@ describe("snippetStore", () => {
       draftName: "",
       draftBody: "",
     });
+  });
+
+  // cmd takes a program in the folder that it is in before those in the PATH, and
+  // a project can bring one along.
+  it("runs what is not about the project in the folder of the user", async () => {
+    const home = "C:\\Users\\ada";
+    vi.mocked(homeDir).mockResolvedValue(home);
+    vi.mocked(addTerminal).mockReset().mockResolvedValue(null);
+    const { runInNewTerminal } = useSnippetStore.getState();
+
+    await runInNewTerminal("w1", "make");
+    expect(addTerminal).toHaveBeenLastCalledWith("w1", {});
+    await runInNewTerminal("w1", "winget.exe", { atHome: true });
+    expect(addTerminal).toHaveBeenLastCalledWith("w1", {
+      leaf: { initialCwd: home },
+    });
+  });
+
+  it("runs nothing in the project when that folder is not known", async () => {
+    vi.mocked(homeDir).mockRejectedValue(new Error("unknown"));
+    vi.mocked(addTerminal).mockReset().mockResolvedValue(null);
+
+    await useSnippetStore
+      .getState()
+      .runInNewTerminal("w1", "winget.exe", { atHome: true });
+
+    expect(addTerminal).not.toHaveBeenCalled();
+    expect(reportError).toHaveBeenCalledOnce();
   });
 
   it("ignores a late list from the previously selected project", async () => {

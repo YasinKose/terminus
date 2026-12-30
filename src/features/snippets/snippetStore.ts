@@ -1,3 +1,4 @@
+import { homeDir } from "@tauri-apps/api/path";
 import { toast } from "sonner";
 import { create } from "zustand";
 import { addTerminal } from "@/features/sessions/sessionActions";
@@ -43,8 +44,16 @@ export interface SnippetStoreState {
    * could answer what another program asks. Whether any of it got there.
    */
   runInSession: (sessionId: string | null, body: string) => Promise<boolean>;
-  /** Runs it in a terminal that is opened beside the selected one. */
-  runInNewTerminal: (workspaceId: string, body: string) => Promise<void>;
+  /**
+   * Runs it in a terminal that is opened beside the selected one. `atHome`: in the
+   * folder of the user, for what is not about the project. The cmd of Windows
+   * would take a program with that name in the project before the one that is meant.
+   */
+  runInNewTerminal: (
+    workspaceId: string,
+    body: string,
+    options?: { atHome?: boolean },
+  ) => Promise<void>;
 }
 
 /**
@@ -294,9 +303,12 @@ export const useSnippetStore = create<SnippetStoreState>((set, get) => ({
     if (isWritten) toast(i18n.t("snippets.onlyWritten"));
     return isWritten;
   },
-  runInNewTerminal: async (workspaceId, body) => {
+  runInNewTerminal: async (workspaceId, body, options = {}) => {
     try {
-      const sessionId = await addTerminal(workspaceId);
+      const sessionId = await addTerminal(
+        workspaceId,
+        options.atHome ? { leaf: { initialCwd: await homeDir() } } : {},
+      );
       if (!sessionId) return;
       let hasRun = await hasStarted(sessionId);
       if (hasRun) {

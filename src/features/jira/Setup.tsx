@@ -286,7 +286,7 @@ function CopyButton({
   );
 }
 
-/** Runs what stands beside it. */
+/** Runs what stands beside it. That is about the computer, not the project. */
 function RunButton({
   command,
   label,
@@ -306,7 +306,7 @@ function RunButton({
     // The new terminal gets the keyboard while Enter can still be held down.
     dropHeldKey({ key: "Enter", code: "" });
     setStarting(true);
-    await runInNewTerminal(workspaceId, command);
+    await runInNewTerminal(workspaceId, command, { atHome: true });
     setStarting(false);
   };
   return (

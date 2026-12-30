@@ -299,7 +299,7 @@ describe("in a new terminal", () => {
   it("waits for its shell, and leaves the other one alone", async () => {
     show();
     await choose("Run in a new terminal");
-    expect(addTerminal).toHaveBeenCalledExactlyOnceWith("w1");
+    expect(addTerminal).toHaveBeenCalledExactlyOnceWith("w1", {});
     act(start);
     await act(async () => undefined);
     expect(runInPty).not.toHaveBeenCalled();

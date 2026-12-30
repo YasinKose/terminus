@@ -20,6 +20,8 @@ const INSTALL = {
 };
 const LOGIN = "acli jira auth login --web";
 const WINDOWS_LOGIN = "acli.exe jira auth login --web";
+/** Not in the project, which can have a program with the same name. */
+const AT_HOME = { atHome: true };
 const PAGE = {
   macos: "https://developer.atlassian.com/cloud/acli/guides/how-to-get-started/",
   windows: "https://developer.atlassian.com/cloud/acli/guides/install-windows/",
@@ -59,7 +61,7 @@ describe("Setup", () => {
 
     await act(async () => fireEvent.click(button("Log in")));
 
-    expect(runInNewTerminal).toHaveBeenCalledExactlyOnceWith("w1", LOGIN);
+    expect(runInNewTerminal).toHaveBeenCalledExactlyOnceWith("w1", LOGIN, AT_HOME);
   });
 
   const inNotice = (platform: detection.DesktopPlatform) => {
@@ -85,6 +87,7 @@ describe("Setup", () => {
       expect(runInNewTerminal).toHaveBeenCalledExactlyOnceWith(
         "w1",
         INSTALL[platform],
+        AT_HOME,
       );
     });
 
@@ -181,7 +184,11 @@ describe("Setup", () => {
     show("JIRA_AUTH", "windows");
     expect(screen.getByText(WINDOWS_LOGIN)).toBeVisible();
     await act(async () => fireEvent.click(button("Log in")));
-    expect(runInNewTerminal).toHaveBeenCalledExactlyOnceWith("w1", WINDOWS_LOGIN);
+    expect(runInNewTerminal).toHaveBeenCalledExactlyOnceWith(
+      "w1",
+      WINDOWS_LOGIN,
+      AT_HOME,
+    );
   });
 
   it.each(["linux", "unknown"] as const)(
@@ -199,7 +206,7 @@ describe("Setup", () => {
       useWorkspaceStore.setState({ activeWorkspaceId: "w1" });
       show("JIRA_AUTH", platform);
       await act(async () => fireEvent.click(button("Log in")));
-      expect(runInNewTerminal).toHaveBeenCalledWith("w1", LOGIN);
+      expect(runInNewTerminal).toHaveBeenCalledWith("w1", LOGIN, AT_HOME);
     },
   );
 
